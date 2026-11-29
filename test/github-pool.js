@@ -2,6 +2,7 @@
 const assert = require('assert');
 const crypto = require('crypto');
 const { createPool, MB } = require('../services/githubPool');
+const { migrate } = require('../services/githubMigrateCode');
 
 // ---- GitHub giả: mỗi repo là 1 Map(path → Buffer) ----
 const repos = new Map();            // tên repo → Map
@@ -246,7 +247,7 @@ const P = (name, fn) => fn().then(() => console.log('✓ ' + name), (e) => { con
         const act = (await pool.active()).repo;
         assert.notStrictEqual(act, MAIN, 'điều kiện test: repo chính đã đầy, repo đang dùng là repo phụ');
         pool.noteSize(MAIN, 200 * MB, 'webhook');
-        for (const f of ['m.cpp', 'm.asm', 'in.txt', 'h.h', 'p.html', 'p.htm', 's.css', 'a.js', 'i.svg', 'r.md', 'd/.keep']) {
+        for (const f of ['M.java', 'x.py', 'q.sql', 'm.cpp', 'm.asm', 'in.txt', 'h.h', 'p.html', 'p.htm', 's.css', 'a.js', 'i.svg', 'r.md', 'd/.keep']) {
             await gh.writeBinaryFile('u9/codes/html/' + f, Buffer.from('x'), 'm');
             assert(repos.get(MAIN).has('u9/codes/html/' + f), f + ' phải ở repo chính');
             assert(!repos.get(act).has('u9/codes/html/' + f), f + ' không được sang repo phụ');
@@ -278,6 +279,58 @@ const P = (name, fn) => fn().then(() => console.log('✓ ' + name), (e) => { con
         assert.strictEqual(pool.isText('u1/codes/_media/a/index.m3u8'), false);
         assert.strictEqual(pool.isText('u1/codes/html/a.PNG'), false);
         assert.strictEqual(pool.isText('u1/codes/html/A.HTML'), true);
+    });
+
+    await P('migrate: .java/.py/.sql đang ở repo phụ → chép về repo chính rồi xoá bản phụ; xem trước không sửa gì; ảnh/docx không đụng; lỗi ghi → không xoá', async () => {
+        const MAIN = 'repository-mnha-database';
+        const act = (await pool.active()).repo;
+        assert.notStrictEqual(act, MAIN);
+        const sec = repos.get(act), main = repos.get(MAIN);
+        sec.set('u7/codes/java/test/Test.java', Buffer.from('class A{}'));
+        sec.set('u7/codes/python/a.PY', Buffer.from('print(1)'));
+        sec.set('u7/codes/sql/q.sql', Buffer.from('select 1;'));
+        sec.set('u7/codes/sql/both.sql', Buffer.from('old'));            // có cả ở repo chính → chỉ xoá bản phụ
+        main.set('u7/codes/sql/both.sql', Buffer.from('new'));
+        sec.set('u7/codes/emu8086/bt/bai1.asm', Buffer.from('mov ax,1'));
+        sec.set('u7/codes/emu8086/bt/lib.inc', Buffer.from('; lib'));
+        sec.set('u7/codes/html/pic.png', Buffer.from('png'));
+        sec.set('u7/codes/cpp/keep.cpp', Buffer.from('int x;'));         // không thuộc đuôi mặc định
+        const before = new Map(sec);
+        // xem trước
+        const dry = await migrate(pool, { apply: false });
+        assert.strictEqual(dry.moved.length, 6);
+        assert.deepStrictEqual([...sec.keys()].sort(), [...before.keys()].sort(), 'xem trước không được sửa gì');
+        // lỗi ghi vào repo chính → không xoá bản phụ
+        const origCommit = baseClient.commitFiles;
+        baseClient.commitFiles = async () => { throw new Error('boom'); };
+        const bad = await migrate(pool, { apply: true });
+        baseClient.commitFiles = origCommit;
+        assert(bad.errors.length >= 1);
+        assert(sec.has('u7/codes/java/test/Test.java') && sec.has('u7/codes/python/a.PY'), 'lỗi → vẫn giữ bản phụ');
+        // chạy thật
+        const r = await migrate(pool, { apply: true });
+        assert.strictEqual(r.errors.length, 0, JSON.stringify(r.errors));
+        assert.strictEqual(r.moved.length, 6);
+        assert.strictEqual(main.get('u7/codes/java/test/Test.java').toString(), 'class A{}');
+        assert.strictEqual(main.get('u7/codes/python/a.PY').toString(), 'print(1)');
+        assert.strictEqual(main.get('u7/codes/sql/q.sql').toString(), 'select 1;');
+        assert.strictEqual(main.get('u7/codes/sql/both.sql').toString(), 'new', 'bản repo chính không bị ghi đè');
+        for (const f of ['java/test/Test.java', 'python/a.PY', 'sql/q.sql', 'sql/both.sql']) assert(!sec.has('u7/codes/' + f), f + ' phải hết ở repo phụ');
+        assert.strictEqual(main.get('u7/codes/emu8086/bt/bai1.asm').toString(), 'mov ax,1', 'emu8086 .asm cũng về repo chính');
+        assert(main.has('u7/codes/emu8086/bt/lib.inc') && !sec.has('u7/codes/emu8086/bt/bai1.asm') && !sec.has('u7/codes/emu8086/bt/lib.inc'));
+        assert(sec.has('u7/codes/html/pic.png') && !main.has('u7/codes/html/pic.png'), 'ảnh giữ nguyên ở repo phụ');
+        assert(sec.has('u7/codes/cpp/keep.cpp'), 'đuôi ngoài danh sách mặc định không bị chuyển');
+        // --all: chuyển cả đuôi chữ khác (cpp); ảnh vẫn ở lại
+        const all = await migrate(pool, { all: true, apply: true });
+        assert.strictEqual(all.errors.length, 0);
+        assert(main.has('u7/codes/cpp/keep.cpp') && !sec.has('u7/codes/cpp/keep.cpp'));
+        assert(sec.has('u7/codes/html/pic.png'), 'all không động tới file tải lên');
+        // chạy lại: không còn gì để chuyển
+        const again = await migrate(pool, { apply: true });
+        assert.strictEqual(again.moved.length, 0);
+        // đọc qua facade vẫn ra đúng
+        await gh.getRepoTree({ force: true });
+        assert.strictEqual((await gh.readBinaryFile('u7/codes/java/test/Test.java')).toString(), 'class A{}');
     });
 
     console.log('github-pool: tất cả test đạt');

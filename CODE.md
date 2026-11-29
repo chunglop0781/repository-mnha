@@ -311,11 +311,12 @@ Test dùng `githubService` giả qua `require.cache`, không gọi GitHub thật
 
 - `GITHUB_REPO=repository-mnha-database` là repo chính. Khi đạt `GITHUB_REPO_LIMIT_MB` (mặc định 200MB), server tự tạo `repository-mnha-database-1`, rồi `-2`, `-3`… và ghi tiếp vào repo mới nhất.
 - **Quy tắc chọn repo (ĐÃ CHỐT — Claude sau này KHÔNG sửa lại quy tắc này):**
-  - **File CHỮ (code) luôn ở repo chính**: `.asm .inc .c .cc .cpp .cxx .h .hh .hpp .hxx .inl .ipp .tpp .txt .html .htm .css .js .mjs .json .svg .md .xml .csv` và `.keep` — kể cả html/css/js của dạng HTML. Danh sách nằm ở `isText()` trong `services/githubPool.js`; dạng code mới có đuôi chữ khác thì thêm vào `TEXT_EXT_RE` ở đó.
+  - **File CHỮ (code) luôn ở repo chính**: `.asm .inc .c .cc .cpp .cxx .h .hh .hpp .hxx .inl .ipp .tpp .java .py .sql .txt .html .htm .css .js .mjs .json .svg .md .xml .csv` và `.keep` — kể cả html/css/js của dạng HTML. Danh sách nằm ở `isText()` trong `services/githubPool.js`; dạng code mới có đuôi chữ khác thì thêm vào `TEXT_EXT_RE` ở đó.
   - **Chỉ file TẢI LÊN** (ảnh, âm thanh, video, docx, pdf…) và đoạn media đã cắt trong `_media/` mới sang repo phụ `-1`, `-2`… (file mới → repo đang dùng; file đã có → ghi đè đúng repo đang chứa nó).
   - Dữ liệu hệ thống (`v-s/`, `cookies/`, `*/keys/*`, `mnha-media.json`, `*.json`) vẫn luôn ở repo chính như trước.
   - File chữ **cũ** đang nằm ở repo phụ (từ trước khi chốt quy tắc) vẫn đọc được; lần lưu kế tiếp sẽ ghi sang repo chính (bản ở repo chính được ưu tiên khi đọc), còn xoá thì xoá cả bản cũ sót ở repo phụ. Không có bước chuyển hàng loạt.
   - Link chia sẻ **thư mục** trỏ về repo chứa file chữ của thư mục (repo chính) nếu có; thư mục chỉ có file tải lên thì trỏ repo phụ chứa chúng.
+  - **Chuyển code cũ (.java .py .sql và .asm .inc của emu8086) về repo chính**: file lưu trước khi có đuôi java/py/sql trong quy tắc (hoặc .asm/.inc lưu thời repo chính chưa ghim file chữ) nằm ở repo phụ. Chạy `npm run migrate:code-to-main` (xem trước) rồi `node scripts/migrate-code-to-main.js --yes` (chạy thật; `--ext=java,py,sql,asm,inc` mặc định; `--all` = mọi file chữ). Chép sang repo chính trước, thành công mới xoá bản phụ; chạy lại nhiều lần không sao. Logic ở `services/githubMigrateCode.js`.
   - Test: `node test/github-pool.js` (mục "FILE CHỮ … luôn ở repo chính").
 - Đọc thì gộp mọi repo.
 - Sổ các repo đã tạo: `github/repos/index.json` (repo chính): `id`, tên repo, ngày tạo. **Không lưu dung lượng.**

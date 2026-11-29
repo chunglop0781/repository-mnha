@@ -8,7 +8,7 @@
 //         "repos": [ { "id": "1", "repo": "repository-mnha-database-1", "createdAt": "…" } ] }
 //     Dung lượng KHÔNG lưu trong JSON: lấy từ WEBHOOK push của GitHub (payload.repository.size, KB) và giữ trong RAM.
 //     Instance mới chưa nhận webhook nào → hỏi API GitHub 1 lần cho repo đó rồi nhớ (webhook sau đó ghi đè số mới).
-//   • FILE CHỮ (code: asm cpp h txt html css js json svg md … — xem isText) luôn GHI vào repo CHÍNH, kể cả html/css/js. [ĐÃ CHỐT — đừng đổi, xem CODE.md "Quy tắc chọn repo"]
+//   • FILE CHỮ (code: asm cpp h java py sql txt html css js json svg md … — xem isText) luôn GHI vào repo CHÍNH, kể cả html/css/js. [ĐÃ CHỐT — đừng đổi, xem CODE.md "Quy tắc chọn repo"]
 //   • Chỉ file TẢI LÊN (ảnh, âm thanh, video, docx, pdf…): MỚI → repo đang dùng (repo mới nhất chưa đầy); ĐÃ CÓ → ghi đè đúng repo đang chứa nó.
 //   • File chữ cũ đang nằm ở repo -1, -2… (từ trước khi sửa) vẫn đọc được; lần lưu kế tiếp sẽ ghi sang repo chính (bản ở repo chính được ưu tiên).
 //   • ĐỌC: gộp cây thư mục của mọi repo → file nằm ở repo nào cũng đọc được như cũ.
@@ -267,7 +267,7 @@ function createPool(deps) {
 
     // File CHỮ (code do người dùng soạn) → luôn ghi vào repo CHÍNH. Chỉ file tải lên (ảnh, âm thanh, video, docx, pdf…) mới sang repo phụ -1, -2…
     // Loại trừ thư mục _media (đoạn/m3u8 của media đã cắt) — đó là media, không phải code.
-    const TEXT_EXT_RE = /\.(asm|inc|c|cc|cpp|cxx|h|hh|hpp|hxx|inl|ipp|tpp|txt|html?|css|js|mjs|json|svg|md|xml|csv)$/i;
+    const TEXT_EXT_RE = /\.(asm|inc|c|cc|cpp|cxx|h|hh|hpp|hxx|inl|ipp|tpp|java|py|sql|txt|html?|css|js|mjs|json|svg|md|xml|csv)$/i;
     function isText(path) {
         const p = String(path || '').replace(/^\/+/, '');
         if (/(^|\/)_media\//.test(p)) return false;
@@ -593,7 +593,7 @@ function createPool(deps) {
 
     return {
         autoSetup, webhookSecret,
-        enabled, LIMIT, INDEX_PATH, facade, active, createNext, mergedTree, invalidateTree, isPinned, isText, loadDoc, allRecs,
+        enabled, LIMIT, INDEX_PATH, facade, active, createNext, mergedTree, invalidateTree, isPinned, isText, loadDoc, allRecs, clientFor, mainRec,
         noteSize, sizeOf, addBytes, handleWebhook, noteFromPayload, verifySignature, summary, registerWebhooks, webhookUrl
     };
 }
