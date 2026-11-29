@@ -209,6 +209,15 @@
         emuFinish(r);
     }
     var sqlGrid = window.SqlGrid && window.SqlGrid.grid, sqlTextToTables = window.SqlGrid && window.SqlGrid.fromText;   // dùng chung với trang lịch sử (public/js/sqlGrid.js)
+    var btnResetDb = $('btnResetDb');
+    if (btnResetDb) btnResetDb.onclick = function () {   // chỉ xóa database cục bộ; lịch sử chạy (raw trên GitHub) giữ nguyên
+        if (!window.SqlJs) return;
+        if (!confirm('Xóa toàn bộ bảng & dữ liệu của database file này?\nLịch sử chạy (dữ liệu raw) vẫn được giữ.')) return;
+        SqlJs.useDatabase((P.dir || 'root') + '/' + (P.file || 'main.sql')); SqlJs.reset();
+        var at = new Date().toLocaleString('vi-VN');
+        termOut.textContent = ''; var sp = document.createElement('span'); sp.className = 't-err'; sp.textContent = 'Database đã xóa lúc ' + at + ' (lịch sử chạy vẫn giữ dữ liệu raw).\n'; termOut.appendChild(sp);
+        info.innerHTML = '<span class="ok">Đã xóa database — bấm Chạy để tạo lại từ đầu.</span>';
+    };
     function runSourceJs() {
         if (!P.runnable || !window.SourceJs) return;
         termOut.textContent = ''; $('outFiles').innerHTML = ''; setRunning(true); info.textContent = 'Đang dịch mã nguồn sang JavaScript và chạy...';

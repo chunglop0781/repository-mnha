@@ -25,6 +25,8 @@ block content
                     button(type="button", class="code-btn", data-emu-tool="calc") Calculator
                     button(type="button", class="code-btn", data-emu-tool="conv") Convertor
                 if runnable
+                    if lang.key === "sql"
+                        button(id="btnResetDb", type="button", class="code-btn", title="Xóa toàn bộ bảng/dữ liệu của database file này. Lịch sử chạy (dữ liệu raw) vẫn giữ nguyên.") Xóa database
                     button(id="btnRun", class="code-btn code-btn-run") ▶ #{lang.key === "emu8086" ? "Emulate (F5)" : "Chạy (F5)"}
                     button(id="btnStop", class="code-btn code-btn-stop hidden") ■ Dừng
         div(class="code-body")
