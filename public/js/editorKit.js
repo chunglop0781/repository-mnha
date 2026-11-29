@@ -17,6 +17,7 @@
         var ext = String(file || '').split('.').pop().toLowerCase();
         var c = { unit: '    ', pairs: true, backtick: false, tags: false, comment: null };
         if (lang === 'emu8086') { c.comment = { line: ';' }; return c; }
+        if (lang === 'java' || lang === 'python' || lang === 'sql') { c.comment = { line: lang === 'python' || lang === 'sql' ? '#' : '//' }; if (lang === 'sql') c.comment = { line: '--' }; return c; }
         if (lang === 'cpp') {
             if (ext === 'txt') { c.pairs = false; return c; }          // file dữ liệu (input.txt...): không tự đóng ngoặc
             c.comment = { line: '//' }; return c;

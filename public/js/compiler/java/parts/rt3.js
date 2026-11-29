@@ -1,0 +1,234 @@
+  // ───────── Stream ─────────
+  var OPTK = { i: 'OptionalInt', l: 'OptionalLong', d: 'OptionalDouble' };
+  function optOf(v, k) { var o = new Optional(v); if (OPTK[k]) o.kind = OPTK[k]; return o; }
+  class Stream extends JObject {
+    constructor(a, k) { super(); this.a = a; this.k = k || 'o'; }
+    mk(a, k) { return new Stream(a, k || this.k); }
+    filter(p) { return this.mk(this.a.filter(function (x) { return p.test(x); })); }
+    map(f) { var k = this.k; return this.mk(this.a.map(function (x) { var r = f.apply ? f.apply(x) : f.applyAsInt(x); return k === 'd' ? (r instanceof D ? r : new D(r)) : r; })); }
+    mapToInt(f) { return this.mk(this.a.map(function (x) { return $.ub(f.applyAsInt(x)); }), 'i'); }
+    mapToLong(f) { return this.mk(this.a.map(function (x) { return f.applyAsLong(x); }), 'l'); }
+    mapToDouble(f) { return this.mk(this.a.map(function (x) { var r = f.applyAsDouble(x); return r instanceof D ? r : new D(+r); }), 'd'); }
+    mapToObj(f) { return this.mk(this.a.map(function (x) { return f.apply(x); }), 'o'); }
+    asDoubleStream() { return this.mk(this.a.map(function (x) { return new D(Number(x)); }), 'd'); } asLongStream() { return this.mk(this.a.map(function (x) { return BigInt(x); }), 'l'); }
+    boxed() { return this.mk(this.a, 'o'); } parallel() { return this; } sequential() { return this; } unordered() { return this; } onClose() { return this; } close() { }
+    forEach(f) { this.a.forEach(function (x) { f.accept(x); }); } forEachOrdered(f) { this.forEach(f); }
+    peek(f) { this.a.forEach(function (x) { f.accept(x); }); return this; }
+    collect(c) { return c(this.a); } toList() { var l = new ArrayList(this.a); l.ro = 2; return l; }
+    toArray() { return this.a.map(function (x) { return $.ub(x); }); }
+    count() { return BigInt(this.a.length); }
+    sum() { var k = this.k; if (k === 'd') { var s = 0; this.a.forEach(function (x) { s += +x; }); return new D(s); } if (k === 'l') { var t = 0n; this.a.forEach(function (x) { t = BigInt.asIntN(64, t + x); }); return t; } var r = 0; this.a.forEach(function (x) { r = (r + x) | 0; }); return r; }
+    average() { var k = this.k === 'o' ? 'd' : this.k; if (!this.a.length) return optOf(null, 'd'); var s = 0; this.a.forEach(function (x) { s += Number(+x); }); return optOf(new D(s / this.a.length), 'd'); }
+    max(c) { return this.ext(c, 1); } min(c) { return this.ext(c, -1); }
+    ext(c, sg) { if (!this.a.length) return optOf(null, this.k); var f = c ? $.fn(c) : $.cmp, b = this.a[0]; for (var i = 1; i < this.a.length; i++) if (sg * f(this.a[i], b) > 0) b = this.a[i]; return optOf(b, this.k); }
+    reduce(id, f) { if (arguments.length === 1) { f = id; if (!this.a.length) return optOf(null, this.k); var r = this.a[0]; for (var i = 1; i < this.a.length; i++) r = f.apply(r, this.a[i]); return optOf(r, this.k); } var acc = id; this.a.forEach(function (x) { acc = f.apply(acc, x); }); return acc; }
+    anyMatch(p) { return this.a.some(function (x) { return p.test(x); }); } allMatch(p) { return this.a.every(function (x) { return p.test(x); }); } noneMatch(p) { return !this.anyMatch(p); }
+    findFirst() { return optOf(this.a.length ? this.a[0] : null, this.k); } findAny() { return this.findFirst(); }
+    distinct() { var s = new LinkedHashSet(); this.a.forEach(function (x) { s.add(x); }); return this.mk(Array.from(s)); }
+    sorted(c) { var b = this.a.slice(); stableSort(b, c ? $.fn(c) : $.cmp); return this.mk(b); }
+    limit(n) { return this.mk(this.a.slice(0, nm(n))); } skip(n) { return this.mk(this.a.slice(nm(n))); }
+    takeWhile(p) { var r = []; for (var x of this.a) { if (!p.test(x)) break; r.push(x); } return this.mk(r); } dropWhile(p) { var i = 0; while (i < this.a.length && p.test(this.a[i])) i++; return this.mk(this.a.slice(i)); }
+    flatMap(f) { var r = []; this.a.forEach(function (x) { f.apply(x).a.forEach(function (y) { r.push(y); }); }); return this.mk(r); }
+    iterator() { return javaIter(this.a[Symbol.iterator]()); } [Symbol.iterator]() { return this.a[Symbol.iterator](); }
+    summaryStatistics() { var a = this.a, k = this.k; return { getMin: function () { return a.length ? a.reduce(function (p, q) { return q < p ? q : p; }) : 2147483647; }, getMax: function () { return a.length ? a.reduce(function (p, q) { return q > p ? q : p; }) : -2147483648; }, getAverage: function () { return new D(a.length ? a.reduce(function (p, q) { return p + Number(+q); }, 0) / a.length : 0); }, getSum: function () { return k === 'd' ? new D(a.reduce(function (p, q) { return p + +q; }, 0)) : a.reduce(function (p, q) { return p + Number(q); }, 0); }, getCount: function () { return BigInt(a.length); } }; }
+  }
+  $.Stream = Stream; $.IntStream = $.LongStream = $.DoubleStream = Stream;
+  Stream.range = function (a, b) { var r = []; for (var i = a; i < b; i++) r.push(i); return new Stream(r, 'i'); };
+  Stream.rangeClosed = function (a, b) { return Stream.range(a, b + 1); };
+  Stream.of = function () { var a = [].slice.call(arguments); return new Stream(a.length === 1 && Array.isArray(a[0]) ? a[0] : a, 'o'); };
+  Stream.empty = function () { return new Stream([], 'o'); };
+  Stream.iterate = function (seed, f, g) { var r = [], x = seed; if (g) { while (f.test ? f.test(x) : true) { r.push(x); x = g.apply(x); } return new Stream(r, 'o'); } for (var i = 0; i < 10000; i++) { r.push(x); x = f.apply(x); } return new Stream(r, 'o'); };
+  Stream.generate = function (f) { var r = []; for (var i = 0; i < 10000; i++) r.push(f.get()); return new Stream(r, 'o'); };
+  Stream.concat = function (a, b) { return new Stream(a.a.concat(b.a), a.k); };
+  var Collectors = $.Collectors = {
+    toList: function () { return function (a) { return new ArrayList(a); }; }, toUnmodifiableList: function () { return Collectors.toList(); },
+    toSet: function () { return function (a) { return new HashSet(a); }; },
+    toCollection: function (f) { return function (a) { var c = f.get(); a.forEach(function (x) { c.add(x); }); return c; }; },
+    joining: function (d, p, s) { return function (a) { return (p || '') + a.map($.str).join(d === undefined ? '' : d) + (s || ''); }; },
+    counting: function () { return function (a) { return BigInt(a.length); }; },
+    summingInt: function (f) { return function (a) { var s = 0; a.forEach(function (x) { s = (s + $.ub(f.applyAsInt(x))) | 0; }); return s; }; },
+    summingLong: function (f) { return function (a) { var s = 0n; a.forEach(function (x) { s += f.applyAsLong(x); }); return s; }; },
+    summingDouble: function (f) { return function (a) { var s = 0; a.forEach(function (x) { s += +f.applyAsDouble(x); }); return new D(s); }; },
+    averagingInt: function (f) { return function (a) { var s = 0; a.forEach(function (x) { s += $.ub(f.applyAsInt(x)); }); return new D(a.length ? s / a.length : 0); }; },
+    averagingDouble: function (f) { return function (a) { var s = 0; a.forEach(function (x) { s += +f.applyAsDouble(x); }); return new D(a.length ? s / a.length : 0); }; },
+    minBy: function (c) { return function (a) { return new Stream(a).min(c); }; }, maxBy: function (c) { return function (a) { return new Stream(a).max(c); }; },
+    mapping: function (f, d) { return function (a) { return d(a.map(function (x) { return f.apply(x); })); }; },
+    filtering: function (p, d) { return function (a) { return d(a.filter(function (x) { return p.test(x); })); }; },
+    reducing: function (id, op) { return function (a) { var r = id; a.forEach(function (x) { r = op.apply(r, x); }); return r; }; },
+    collectingAndThen: function (d, f) { return function (a) { return f.apply(d(a)); }; },
+    groupingBy: function (f, a2, a3) { var mf = a3 ? a2 : null, d = a3 || a2 || Collectors.toList(); return function (a) { var m = mf ? mf.get() : new HashMap(), g = new LinkedHashMap(); a.forEach(function (x) { var k = f.apply(x), l = g.get(k); if (l === null) { l = []; g.put(k, l); } l.push(x); }); for (var e of g.ents()) m.put(e.k, d(e.v)); return m; }; },
+    partitioningBy: function (p, d) { d = d || Collectors.toList(); return function (a) { var m = new LinkedHashMap(); m.put(false, d(a.filter(function (x) { return !p.test(x); }))); m.put(true, d(a.filter(function (x) { return p.test(x); }))); return m; }; },
+    toMap: function (kf, vf, mg, sup) { return function (a) { var m = sup ? sup.get() : new HashMap(); a.forEach(function (x) { var k = kf.apply(x), v = vf.apply(x); if (m.containsKey(k)) { if (!mg) throw new $.IllegalStateException('Duplicate key ' + $.str(k) + ' (attempted merging values ' + $.str(m.get(k)) + ' and ' + $.str(v) + ')'); v = mg.apply(m.get(k), v); } m.put(k, v); }); return m; }; }
+  };
+  // ───────── Collections / Arrays / Objects ─────────
+  function ro(l) { l.ro = 1; return l; }
+  $.List = Object.assign($.List, { of: function () { var a = [].slice.call(arguments); a.forEach(function (x) { if (x === null) throw new $.NullPointerException(); }); return ro(new ArrayList(a.length === 1 && Array.isArray(a[0]) ? a[0] : a)); }, copyOf: function (c) { return ro(new ArrayList(c)); } });
+  $.Set = Object.assign($.Set, { of: function () { var s = new LinkedHashSet(), a = [].slice.call(arguments); a.forEach(function (x) { if (!s.add(x)) throw new $.IllegalArgumentException('duplicate element: ' + $.str(x)); }); s.ro = 1; return s; }, copyOf: function (c) { var s = new LinkedHashSet(c); s.ro = 1; return s; } });
+  $.Map = Object.assign($.Map, { of: function () { var m = new LinkedHashMap(), a = [].slice.call(arguments); for (var i = 0; i + 1 < a.length; i += 2) m.put(a[i], a[i + 1]); m.ro = 1; return m; }, entry: function (k, v) { return new Entry(k, v); }, ofEntries: function () { var m = new LinkedHashMap(); [].slice.call(arguments).forEach(function (e) { m.put(e.k, e.v); }); m.ro = 1; return m; }, copyOf: function (o) { var m = new LinkedHashMap(o); m.ro = 1; return m; } });
+  $.Collections = {
+    sort: function (l, c) { l.sort(c || null); }, reverse: function (l) { l.a.reverse(); l.mc++; }, shuffle: function (l, r) { r = r || new Random(); for (var i = l.a.length; i > 1; i--) { var j = r.nextInt(i), t = l.a[i - 1]; l.a[i - 1] = l.a[j]; l.a[j] = t; } },
+    max: function (c, cmp) { var f = cmp ? $.fn(cmp) : $.cmp, b, first = true; for (var x of $.iter(c)) { if (first || f(x, b) > 0) b = x; first = false; } if (first) throw new $.NoSuchElementException(); return b; },
+    min: function (c, cmp) { var f = cmp ? $.fn(cmp) : $.cmp, b, first = true; for (var x of $.iter(c)) { if (first || f(x, b) < 0) b = x; first = false; } if (first) throw new $.NoSuchElementException(); return b; },
+    swap: function (l, i, j) { var t = l.get(i); l.set(i, l.get(j)); l.set(j, t); }, unmodifiableList: function (l) { var r = new ArrayList(l); r.ro = 1; return r; }, unmodifiableSet: function (s) { var r = new LinkedHashSet(s); r.ro = 1; return r; }, unmodifiableMap: function (m) { var r = new LinkedHashMap(m); r.ro = 1; return r; }, unmodifiableCollection: function (l) { return $.Collections.unmodifiableList(l); },
+    synchronizedList: function (l) { return l; }, synchronizedMap: function (m) { return m; },
+    emptyList: function () { return ro(new ArrayList()); }, emptyMap: function () { var m = new HashMap(); m.ro = 1; return m; }, emptySet: function () { var s = new HashSet(); s.ro = 1; return s; },
+    singletonList: function (x) { return ro(new ArrayList([x])); }, singleton: function (x) { return $.Set.of(x); }, nCopies: function (n, x) { return ro(new ArrayList(new Array(n).fill(x))); },
+    frequency: function (c, o) { var n = 0; for (var x of $.iter(c)) if ($.eq(o, x)) n++; return n; }, addAll: function (c) { var a = [].slice.call(arguments, 1); if (a.length === 1 && Array.isArray(a[0])) a = a[0]; a.forEach(function (x) { c.add(x); }); return a.length > 0; },
+    reverseOrder: function (c) { var f = c ? $.fn(c) : $.cmp; return new Lam(function (a, b) { return f(b, a); }); }, binarySearch: function (l, k, c) { var f = c ? $.fn(c) : $.cmp, lo = 0, hi = l.size() - 1; while (lo <= hi) { var m = (lo + hi) >>> 1, r = f(l.get(m), k); if (r < 0) lo = m + 1; else if (r > 0) hi = m - 1; else return m; } return -(lo + 1); },
+    fill: function (l, x) { for (var i = 0; i < l.a.length; i++) l.a[i] = x; }, disjoint: function (a, b) { for (var x of $.iter(a)) if (b.contains(x)) return false; return true; }, rotate: function (l, d) { var n = l.a.length; if (!n) return; d = ((d % n) + n) % n; l.a.unshift.apply(l.a, l.a.splice(n - d, d)); }
+  };
+  $.Comparator = Object.assign($.Comparator, {
+    naturalOrder: function () { return new Lam($.cmp); }, reverseOrder: function () { return new Lam(function (a, b) { return $.cmp(b, a); }); },
+    comparing: function (f, c) { var k = cmpOf(f, c, true); return new Lam(k); }, nullsFirst: function (c) { return new Lam(function (a, b) { return a === null ? (b === null ? 0 : -1) : b === null ? 1 : c.compare(a, b); }); }, nullsLast: function (c) { return new Lam(function (a, b) { return a === null ? (b === null ? 0 : 1) : b === null ? -1 : c.compare(a, b); }); }
+  });
+  $.Comparator.comparingInt = $.Comparator.comparingDouble = $.Comparator.comparingLong = $.Comparator.comparing;
+  $.Function = Object.assign($.Function, { identity: function () { return new Lam(function (x) { return x; }); } });
+  function defOf(a) { return null; }
+  function arrStr(a, f) { if (a === null) return 'null'; var r = []; for (var i = 0; i < a.length; i++) r.push(f(a[i])); return '[' + r.join(', ') + ']'; }
+  function cmpRange(a, from, to, c) { var s = a.slice(from, to); stableSort(s, c); for (var i = 0; i < s.length; i++) a[from + i] = s[i]; }
+  $.Arrays = {
+    toString: function (a) { return arrStr(a, $.str); }, toStringD: function (a) { return arrStr(a, dstr); }, toStringF: function (a) { return arrStr(a, fstr); }, toStringC: function (a) { return arrStr(a, function (c) { return String.fromCharCode(c); }); },
+    deepToString: function (a) { return arrStr(a, function f(x) { return Array.isArray(x) ? arrStr(x, f) : $.str(x); }); },
+    sort: function (a, x, y, z) { if (typeof x === 'number') { cmpRange(a, x, y, z ? $.fn(z) : $.cmp); return; } if (x) { stableSort(a, $.fn(x)); return; } var num = a.length && typeof a[0] === 'number'; if (num) { var f = new Float64Array(a); f.sort(); for (var i = 0; i < a.length; i++) a[i] = f[i]; } else stableSort(a, $.cmp); },
+    fill: function (a, x, y, z) { if (arguments.length === 2) { for (var i = 0; i < a.length; i++) a[i] = x; } else for (var j = x; j < y; j++) a[j] = z; },
+    asList: function () { var a = [].slice.call(arguments); var l = new ArrayList(a.length === 1 && Array.isArray(a[0]) ? a[0] : a); l.ro = 1; return l; },
+    copyOf: function (a, n, d) { var r = a.slice(0, n); for (var i = a.length; i < n; i++) r.push(d); if (a.$t) r.$t = a.$t; return r; }, copyOfRange: function (a, f, t, d) { var r = []; for (var i = f; i < t; i++) r.push(i < a.length ? a[i] : d); if (a.$t) r.$t = a.$t; return r; },
+    equals: function (a, b) { if (a === b) return true; if (!a || !b || a.length !== b.length) return false; for (var i = 0; i < a.length; i++) if (!$.eq(a[i], b[i])) return false; return true; },
+    deepEquals: function (a, b) { return JSON.stringify(a) === JSON.stringify(b); },
+    hashCode: function (a) { if (a === null) return 0; var h = 1; for (var i = 0; i < a.length; i++) h = (Math.imul(31, h) + $.hash(a[i])) | 0; return h; },
+    stream: function (a, kind, f, t) { var x = f === undefined ? a.slice() : a.slice(f, t); return new Stream(x, kind || (x.length && typeof x[0] === 'number' ? 'i' : x.length && typeof x[0] === 'bigint' ? 'l' : 'o')); },
+    binarySearch: function (a, k) { var lo = 0, hi = a.length - 1; while (lo <= hi) { var m = (lo + hi) >>> 1, r = $.cmp(a[m], k); if (r < 0) lo = m + 1; else if (r > 0) hi = m - 1; else return m; } return -(lo + 1); },
+    setAll: function (a, f) { for (var i = 0; i < a.length; i++) a[i] = f.apply(i); }
+  };
+  $.Objects = {
+    equals: $.eq, hash: function () { var a = [].slice.call(arguments), h = 1; a.forEach(function (x) { h = (Math.imul(31, h) + $.hash(x)) | 0; }); return h; }, hashCode: $.hash,
+    toString: function (o, d) { return o === null && d !== undefined ? d : $.str(o); }, isNull: function (o) { return o === null; }, nonNull: function (o) { return o !== null; },
+    requireNonNull: function (o, m) { if (o === null || o === undefined) throw new $.NullPointerException(m && m.get ? m.get() : m); return o; }, requireNonNullElse: function (o, d) { return o === null ? d : o; }, compare: function (a, b, c) { return a === b ? 0 : c.compare(a, b); }
+  };
+  // ───────── Math / số ─────────
+  function ovf(msg) { return new $.ArithmeticException(msg); }
+  $.Math = {
+    PI: Math.PI, E: Math.E, abs: function (x) { return typeof x === 'bigint' ? (x < 0n ? -x : x) : Math.abs(x); },
+    max: function (a, b) { return a > b ? a : b !== b ? b : a !== a ? a : b; }, min: function (a, b) { return a < b ? a : b !== b ? b : a !== a ? a : b; },
+    pow: function (a, b) { return Math.pow(+a, +b); }, sqrt: function (x) { return Math.sqrt(+x); }, cbrt: function (x) { return Math.cbrt(+x); },
+    floor: function (x) { return Math.floor(+x); }, ceil: function (x) { return Math.ceil(+x); }, rint: function (x) { x = +x; var r = Math.round(x); return (Math.abs(x % 1) === 0.5 && r % 2 !== 0) ? r - 1 : r; },
+    round: function (x) { x = +x; return d2l(Math.floor(x + 0.5)); }, roundF: function (x) { return d2i(Math.floor(+x + 0.5)); }, random: function () { return Math.random(); },
+    sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, atan2: Math.atan2, exp: Math.exp, log: Math.log, log10: Math.log10, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
+    hypot: function (a, b) { return Math.hypot(+a, +b); }, signum: function (x) { x = +x; return x > 0 ? 1 : x < 0 ? -1 : x; }, toRadians: function (x) { return +x / 180 * Math.PI; }, toDegrees: function (x) { return +x * 180 / Math.PI; },
+    floorDiv: function (a, b) { if (typeof a === 'bigint') { if (b === 0n) throw ovf('/ by zero'); var q = a / b; return (a % b !== 0n && ((a < 0n) !== (b < 0n))) ? q - 1n : q; } if (b === 0) throw ovf('/ by zero'); return Math.floor(a / b) | 0; },
+    floorMod: function (a, b) { if (typeof a === 'bigint') { if (b === 0n) throw ovf('/ by zero'); return ((a % b) + b) % b; } if (b === 0) throw ovf('/ by zero'); return ((a % b) + b) % b; },
+    addExact: function (a, b) { if (typeof a === 'bigint') { var r = a + b; if (r !== BigInt.asIntN(64, r)) throw ovf('long overflow'); return r; } var s = a + b; if (s !== (s | 0)) throw ovf('integer overflow'); return s; },
+    subtractExact: function (a, b) { if (typeof a === 'bigint') { var r = a - b; if (r !== BigInt.asIntN(64, r)) throw ovf('long overflow'); return r; } var s = a - b; if (s !== (s | 0)) throw ovf('integer overflow'); return s; },
+    multiplyExact: function (a, b) { if (typeof a === 'bigint') { var r = a * b; if (r !== BigInt.asIntN(64, r)) throw ovf('long overflow'); return r; } var s = a * b; if (s !== (s | 0)) throw ovf('integer overflow'); return s; },
+    toIntExact: function (a) { if (a !== BigInt.asIntN(32, a)) throw ovf('integer overflow'); return Number(a); }, negateExact: function (a) { return typeof a === 'bigint' ? -a : -a | 0; }, incrementExact: function (a) { return $.Math.addExact(a, typeof a === 'bigint' ? 1n : 1); }
+  };
+  function nfe(s) { return new $.NumberFormatException(s === null ? 'Cannot parse null string: null' : 'For input string: "' + s + '"'); }
+  function parseI(s, r, bits) {
+    if (s === null) throw nfe(null); r = r || 10; var t = String(s);
+    if (!(r === 10 ? /^[+-]?\d+$/ : /^[+-]?[0-9a-zA-Z]+$/).test(t)) throw nfe(t);
+    var neg = t[0] === '-', d = t.replace(/^[+-]/, ''), v = 0n, R = BigInt(r);
+    for (var i = 0; i < d.length; i++) { var c = parseInt(d[i], 36); if (isNaN(c) || c >= r) throw nfe(t); v = v * R + BigInt(c); }
+    if (neg) v = -v; if (v !== BigInt.asIntN(bits, v)) throw new $.NumberFormatException('For input string: "' + t + '"' + (r !== 10 ? ' under radix ' + r : '')); return v;
+  }
+  $.Integer = { MAX_VALUE: 2147483647, MIN_VALUE: -2147483648, parseInt: function (s, r) { return Number(parseI(s, r, 32)); }, valueOf: function (x, r) { return typeof x === 'string' ? Number(parseI(x, r, 32)) : $.ub(x); }, toString: function (i, r) { return i.toString(r || 10); },
+    toBinaryString: function (i) { return (i >>> 0).toString(2); }, toHexString: function (i) { return (i >>> 0).toString(16); }, toOctalString: function (i) { return (i >>> 0).toString(8); }, compare: function (a, b) { return a < b ? -1 : a > b ? 1 : 0; },
+    signum: function (a) { return a > 0 ? 1 : a < 0 ? -1 : 0; }, bitCount: function (i) { i = i | 0; var c = 0; while (i) { c += i & 1; i >>>= 1; } return c; }, sum: function (a, b) { return (a + b) | 0; }, max: Math.max, min: Math.min, hashCode: function (a) { return a; }, parseUnsignedInt: function (s) { return Number(parseI(s, 10, 33)) | 0; }, reverse: function (i) { var r = 0; for (var k = 0; k < 32; k++) { r = (r << 1) | (i & 1); i >>>= 1; } return r; }, highestOneBit: function (i) { return i ? (1 << (31 - Math.clz32(i))) | 0 : 0; }, numberOfTrailingZeros: function (i) { return i === 0 ? 32 : 31 - Math.clz32(i & -i); }, numberOfLeadingZeros: function (i) { return Math.clz32(i); } };
+  $.Short = { MAX_VALUE: 32767, MIN_VALUE: -32768, parseShort: function (s) { return Number(parseI(s, 10, 16)); }, valueOf: $.Integer.valueOf, toString: $.Integer.toString, compare: $.Integer.compare }; $.Byte = { MAX_VALUE: 127, MIN_VALUE: -128, parseByte: function (s) { return Number(parseI(s, 10, 8)); }, valueOf: $.Integer.valueOf, toString: $.Integer.toString, compare: $.Integer.compare };
+  $.Long = { MAX_VALUE: 9223372036854775807n, MIN_VALUE: -9223372036854775808n, parseLong: function (s, r) { return parseI(s, r, 64); }, valueOf: function (x, r) { return typeof x === 'string' ? parseI(x, r, 64) : BigInt(x); }, toString: function (i, r) { return i.toString(r || 10); },
+    compare: function (a, b) { return a < b ? -1 : a > b ? 1 : 0; }, signum: function (a) { return a > 0n ? 1 : a < 0n ? -1 : 0; }, sum: function (a, b) { return BigInt.asIntN(64, a + b); }, max: function (a, b) { return a > b ? a : b; }, min: function (a, b) { return a < b ? a : b; }, hashCode: $.hash, toBinaryString: function (i) { return BigInt.asUintN(64, i).toString(2); }, toHexString: function (i) { return BigInt.asUintN(64, i).toString(16); }, bitCount: function (i) { var c = 0; i = BigInt.asUintN(64, i); while (i) { c += Number(i & 1n); i >>= 1n; } return c; }, numberOfTrailingZeros: function (i) { if (i === 0n) return 64; var c = 0; while (!(i & 1n)) { i >>= 1n; c++; } return c; } };
+  function pd(s) { if (s === null) throw new $.NullPointerException(); var t = String(s).trim(); if (t === '') throw new $.NumberFormatException(String(s).length ? 'For input string: "' + s + '"' : 'empty String'); if (/^[+-]?(NaN|Infinity)$/.test(t)) return t === 'NaN' ? NaN : t[0] === '-' ? -Infinity : Infinity; if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?[dDfF]?$/.test(t)) throw nfe(String(s)); return parseFloat(t); }
+  $.Double = { MAX_VALUE: Number.MAX_VALUE, MIN_VALUE: 5e-324, POSITIVE_INFINITY: Infinity, NEGATIVE_INFINITY: -Infinity, NaN: NaN, parseDouble: pd, valueOf: function (x) { return new D(typeof x === 'string' ? pd(x) : +x); }, toString: dstr, compare: dcmp, isNaN: function (x) { return x !== x; }, isInfinite: function (x) { return Math.abs(x) === Infinity; }, isFinite: Number.isFinite, sum: function (a, b) { return a + b; }, max: Math.max, min: Math.min, hashCode: function (x) { return new D(x).hashCode(); }, doubleToLongBits: function (x) { var b = new DataView(new ArrayBuffer(8)); b.setFloat64(0, x); return b.getBigInt64(0); } };
+  $.Float = { MAX_VALUE: 3.4028234663852886e38, MIN_VALUE: 1.401298464324817e-45, parseFloat: function (s) { return Math.fround(pd(s)); }, valueOf: function (x) { return new D(Math.fround(typeof x === 'string' ? pd(x) : +x), true); }, toString: fstr, compare: dcmp, isNaN: $.Double.isNaN, sum: function (a, b) { return Math.fround(a + b); }, max: Math.max, min: Math.min };
+  $.Boolean = { TRUE: true, FALSE: false, parseBoolean: function (s) { return s !== null && String(s).toLowerCase() === 'true'; }, valueOf: function (x) { return typeof x === 'string' ? $.Boolean.parseBoolean(x) : x; }, toString: String, compare: function (a, b) { return a === b ? 0 : a ? 1 : -1; }, logicalAnd: function (a, b) { return a && b; }, logicalOr: function (a, b) { return a || b; }, logicalXor: function (a, b) { return a !== b; } };
+  function chs(c) { return String.fromCharCode(cv(c)); }
+  $.Character = { MAX_VALUE: 65535, MIN_VALUE: 0, isDigit: function (c) { return /\d/.test(chs(c)); }, isLetter: function (c) { return /\p{L}/u.test(chs(c)); }, isLetterOrDigit: function (c) { return /[\p{L}\d]/u.test(chs(c)); }, isAlphabetic: function (c) { return /\p{L}/u.test(chs(c)); },
+    isUpperCase: function (c) { var s = chs(c); return s !== s.toLowerCase() && s === s.toUpperCase(); }, isLowerCase: function (c) { var s = chs(c); return s !== s.toUpperCase() && s === s.toLowerCase(); }, isWhitespace: function (c) { return /\s/.test(chs(c)) && cv(c) !== 160; }, isSpaceChar: function (c) { return /\s/.test(chs(c)); },
+    toUpperCase: function (c) { return chs(c).toUpperCase().charCodeAt(0); }, toLowerCase: function (c) { return chs(c).toLowerCase().charCodeAt(0); }, getNumericValue: function (c) { var v = parseInt(chs(c), 36); return isNaN(v) ? -1 : v; }, digit: function (c, r) { var v = parseInt(chs(c), r); return isNaN(v) ? -1 : v; }, forDigit: function (d, r) { return d.toString(r).charCodeAt(0); },
+    valueOf: function (c) { return new Chr(cv(c)); }, toString: chs, compare: function (a, b) { return cv(a) - cv(b); }, hashCode: cv, toChars: function (c) { return [cv(c)]; }, isSurrogate: function () { return false; } };
+  $.Number = Object.assign($.Number, {});
+  // ───────── nhập xuất, hệ thống ─────────
+  class Scanner extends JObject {
+    constructor(src) { super(); this.buf = ''; this.eof = false; if (typeof src === 'string') { this.buf = src; this.eof = true; } }
+    fill() { if (this.eof) return false; var l = io.read ? io.read('') : null; if (l === null || l === undefined) { this.eof = true; return false; } this.buf += l + '\n'; return true; }
+    peekTok() { for (; ;) { var m = /^\s*(\S+)/.exec(this.buf); if (m && (m[0].length < this.buf.length || this.eof)) return m; if (!this.fill()) return m; } }
+    hasNext() { return !!this.peekTok(); }
+    next() { var m = this.peekTok(); if (!m) throw new $.NoSuchElementException(); this.buf = this.buf.slice(m[0].length); return m[1]; }
+    tok(re, conv) { var m = this.peekTok(); if (!m) throw new $.NoSuchElementException(); if (!re.test(m[1])) throw new $.InputMismatchException('For input string: "' + m[1] + '"'); this.buf = this.buf.slice(m[0].length); return conv(m[1]); }
+    hasTok(re) { var m = this.peekTok(); return !!m && re.test(m[1]); }
+    nextInt() { return this.tok(/^[+-]?\d+$/, function (s) { var v = Number(s); if (v !== (v | 0)) throw new $.InputMismatchException('For input string: "' + s + '"'); return v; }); } nextShort() { return this.nextInt(); } nextByte() { return this.nextInt(); }
+    nextLong() { return this.tok(/^[+-]?\d+$/, BigInt); } nextDouble() { return this.tok(/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/, parseFloat); } nextFloat() { return this.nextDouble(); }
+    nextBoolean() { return this.tok(/^(true|false)$/i, function (s) { return s.toLowerCase() === 'true'; }); }
+    hasNextInt() { return this.hasTok(/^[+-]?\d+$/); } hasNextLong() { return this.hasNextInt(); } hasNextDouble() { return this.hasTok(/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/); }
+    hasNextLine() { if (this.buf.length) return true; return this.fill(); }
+    nextLine() { for (; ;) { var i = this.buf.indexOf('\n'); if (i >= 0) { var l = this.buf.slice(0, i); this.buf = this.buf.slice(i + 1); return l.replace(/\r$/, ''); } if (!this.fill()) { if (this.buf.length) { var r = this.buf; this.buf = ''; return r; } throw new $.NoSuchElementException('No line found'); } } }
+    close() { }
+  }
+  $.Scanner = Scanner; $.in = { $stdin: true };
+  $.mkScanner = function (src) { return src && src.$sc ? src.$sc : new Scanner(src && src.$stdin ? undefined : src); };
+  var stdinSc = null; function sc() { return stdinSc || (stdinSc = new Scanner()); }
+  $.Scanner = function (src) { return src && src.$stdin ? sc() : new Scanner(src); };
+  $.InputStreamReader = function (src) { this.$sc = sc(); }; $.BufferedReader = function (r) { this.sc = r && r.$sc || sc(); };
+  $.BufferedReader.prototype = { readLine: function () { try { return this.sc.nextLine(); } catch (e) { if (e instanceof $.NoSuchElementException) return null; throw e; } }, read: function () { var s = this.sc; if (!s.buf.length && !s.fill()) return -1; var c = s.buf.charCodeAt(0); s.buf = s.buf.slice(1); return c; }, ready: function () { return this.sc.buf.length > 0; }, close: function () { }, lines: function () { var r = [], l; while ((l = this.readLine()) !== null) r.push(l); return new Stream(r, 'o'); } };
+  var outBuf = '';
+  function flush() { if (outBuf) { io.write(outBuf); outBuf = ''; } }
+  $.flush = flush;
+  function mkOut(err) { var w = function (s) { if (err) { flush(); io.write(s, 'err'); } else { outBuf += s; if (outBuf.length > 4096) flush(); } }; return { println: function (s) { w((s === undefined ? '' : s) + '\n'); }, print: function (s) { w(s); }, printf: function (f, a) { w($.fmt(f, a || [])); return this; }, format: function (f, a) { return this.printf(f, a); }, flush: flush, write: function (c) { w(String.fromCharCode(c)); }, close: function () { } }; }
+  $.out = mkOut(false); $.err = mkOut(true);
+  $.System = { currentTimeMillis: function () { return BigInt(Date.now()); }, nanoTime: function () { return BigInt(Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) * 1e6)); }, exit: function (n) { throw new Halt('', n); }, lineSeparator: function () { return '\n'; }, getProperty: function () { return null; }, getenv: function () { return null; }, identityHashCode: function (o) { return o === null ? 0 : typeof o === 'object' ? idHash(o) : $.hash(o); }, gc: function () { },
+    arraycopy: function (s, sp, d, dp, n) { if (sp < 0 || dp < 0 || n < 0 || sp + n > s.length || dp + n > d.length) throw new $.ArrayIndexOutOfBoundsException('arraycopy: last source index ' + (sp + n) + ' out of bounds for length ' + s.length); var t = s.slice(sp, sp + n); for (var i = 0; i < n; i++) d[dp + i] = t[i]; } };
+  class Random extends JObject {
+    constructor(seed) { super(); this.hg = false; this.$cx(seed); }
+    $cx(seed) { var s = seed === undefined ? BigInt(Date.now()) * 1000003n ^ BigInt(Math.floor(Math.random() * 1e15)) : BigInt(seed); this.s = (s ^ 0x5DEECE66Dn) & ((1n << 48n) - 1n); return this; }
+    next(b) { this.s = (this.s * 0x5DEECE66Dn + 0xBn) & ((1n << 48n) - 1n); return Number(BigInt.asIntN(32, this.s >> BigInt(48 - b))); }
+    nextInt(a, b) {
+      if (a === undefined) return this.next(32);
+      if (b !== undefined) { var n = b - a; if (a >= b) throw new $.IllegalArgumentException('bound must be greater than origin'); var r = this.next(32), m = n - 1; if ((n & m) === 0) return (r & m) + a; if (n > 0) { for (var u = r >>> 1; (u + m - (r = u % n)) | 0 < 0 ? (((u + m - (r = u % n)) | 0) < 0) : false; u = this.next(32) >>> 1); return r + a; } while (r < a || r >= b) r = this.next(32); return r; }
+      if (a <= 0) throw new $.IllegalArgumentException('bound must be positive');
+      var r2 = this.next(31), m2 = a - 1; if ((a & m2) === 0) return Number((BigInt(a) * BigInt(r2)) >> 31n);
+      for (var u2 = r2; ((u2 - (r2 = u2 % a) + m2) | 0) < 0; u2 = this.next(31)); return r2;
+    }
+    nextLong() { return BigInt.asIntN(64, (BigInt(this.next(32)) << 32n) + BigInt(this.next(32))); }
+    nextDouble() { return new D((this.next(26) * 134217728 + this.next(27)) / 9007199254740992); } nextFloat() { return new D(this.next(24) / 16777216, true); } nextBoolean() { return this.next(1) !== 0; }
+    nextGaussian() { if (this.hg) { this.hg = false; return new D(this.ng); } var v1, v2, s; do { v1 = 2 * (this.next(26) * 134217728 + this.next(27)) / 9007199254740992 - 1; v2 = 2 * (this.next(26) * 134217728 + this.next(27)) / 9007199254740992 - 1; s = v1 * v1 + v2 * v2; } while (s >= 1 || s === 0); var mul = Math.sqrt(-2 * Math.log(s) / s); this.ng = v2 * mul; this.hg = true; return new D(v1 * mul); }
+    ints(n, a, b) { var r = []; for (var i = 0; i < n; i++) r.push(this.nextInt(a, b)); return new Stream(r, 'i'); }
+  }
+  $.Random = Random; $.ThreadLocalRandom = { current: function () { return new Random(); } };
+  class Atomic extends JObject {
+    constructor(v) { super(); this.v = v === undefined ? (this.big ? 0n : 0) : v; }
+    get() { return this.v; } set(v) { this.v = v; } intValue() { return this.v; } longValue() { return this.v; }
+    one() { return this.big ? 1n : 1; } add(d) { return this.big ? BigInt.asIntN(64, this.v + d) : (this.v + d) | 0; }
+    incrementAndGet() { return this.v = this.add(this.one()); } decrementAndGet() { return this.v = this.add(-this.one()); } getAndIncrement() { var o = this.v; this.v = this.add(this.one()); return o; } getAndDecrement() { var o = this.v; this.v = this.add(-this.one()); return o; }
+    addAndGet(d) { return this.v = this.add(d); } getAndAdd(d) { var o = this.v; this.v = this.add(d); return o; } getAndSet(v) { var o = this.v; this.v = v; return o; } compareAndSet(e, v) { if (this.v === e) { this.v = v; return true; } return false; }
+    updateAndGet(f) { return this.v = f.apply(this.v); } accumulateAndGet(x, f) { return this.v = f.apply(this.v, x); } toString() { return String(this.v); }
+  }
+  $.AtomicInteger = Atomic; $.AtomicLong = class AtomicLong extends Atomic { constructor(v) { super(v); } }; $.AtomicLong.prototype.big = true; $.AtomicBoolean = class extends Atomic { constructor(v) { super(v === undefined ? false : v); } };
+  class Thread extends JObject {
+    constructor(r, n) { super(); this.r = typeof r === 'string' ? null : r || null; this.nm = typeof r === 'string' ? r : n || 'Thread-0'; }
+    start() { if (this.r) this.r.run(); else this.run(); } run() { if (this.r) this.r.run(); } join() { } interrupt() { } isAlive() { return false; } setDaemon() { } getName() { return this.nm; } setName(n) { this.nm = n; } getId() { return 1n; } isInterrupted() { return false; } setPriority() { }
+  }
+  $.Runtime = { getRuntime: function () { return $.Runtime.$i || ($.Runtime.$i = { availableProcessors: function () { return 4; }, totalMemory: function () { return 268435456n; }, maxMemory: function () { return 4294967296n; }, freeMemory: function () { return 201326592n; }, gc: function () { }, toString: function () { return 'java.lang.Runtime@1b6d3586'; } }); } };
+  $.Thread = Thread; Thread.sleep = function () { }; Thread.currentThread = function () { return new Thread(null, 'main'); }; Thread.yield = function () { };
+  $.TimeUnit = { SECONDS: { sleep: function () { } }, MILLISECONDS: { sleep: function () { } } };
+  $.run = function (main) {
+    var code = 0;
+    try { main(); }
+    catch (e0) {
+      if (e0 instanceof Halt) { if (e0.message) { flush(); io.write(e0.message + '\n', 'err'); } code = e0.code || 0; }
+      else { var e = $.exc(e0); flush(); var s = 'Exception in thread "main" ' + e.toString() + '\n\tat Main.main(Main.java)\n'; for (var c = e.cause; c; c = c.cause) s += 'Caused by: ' + c.toString() + '\n'; io.write(s, 'err'); code = 1; }
+    }
+    flush(); return code;
+  };
+  (function () { // hashCode của kiểu bọc (khớp JDK)
+    var dv = new DataView(new ArrayBuffer(8));
+    function dbits(d) { if (d !== d) return 0x7ff8000000000000n; dv.setFloat64(0, +d); return dv.getBigInt64(0); }
+    function lh(b) { return Number(BigInt.asIntN(32, b ^ (b >> 32n))); }
+    var dh = function (d) { return lh(dbits($.ub(d))); };
+    if ($.Double && !$.Double.hashCode) $.Double.hashCode = dh;
+    if ($.Float && !$.Float.hashCode) $.Float.hashCode = function (f) { dv.setFloat32(0, +$.ub(f)); return dv.getInt32(0); };
+    if ($.Long && !$.Long.hashCode) $.Long.hashCode = function (l) { return lh(BigInt(l)); };
+    if ($.Boolean && !$.Boolean.hashCode) $.Boolean.hashCode = function (b) { return b ? 1231 : 1237; };
+    if ($.Character && !$.Character.hashCode) $.Character.hashCode = function (c) { return Number($.ub(c)); };
+    if ($.Integer && !$.Integer.hashCode) $.Integer.hashCode = function (i) { return $.ub(i) | 0; };
+  })();
+  return $;
+}

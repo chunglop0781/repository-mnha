@@ -1,10 +1,10 @@
-# Ứng dụng "Lập trình" (emu8086 + C++)
+# Ứng dụng "Lập trình" (emu8086 + C++ + Java + Python + SQL)
 
 Menu chính ở `/`, các trang code ở `/code/...` · chỉ cần đăng nhập, không có bước duyệt.
 
 ## Lưu trữ GitHub (repo cấu hình bằng GITHUB_*, riêng hoặc dùng chung với dự án khác đều được)
-- Code:    `{user_id}/codes/{emu8086|cpp}/[thư-mục/...]/file`   (thư mục chỉ tạo được ở đây; thư mục rỗng giữ bằng `.keep`)
-- Kết quả: `{user_id}/result/{emu8086|cpp}/{timestamp}.json`   (mỗi lần chạy, kể cả lỗi dịch/lỗi chạy)
+- Code:    `{user_id}/codes/{emu8086|cpp|java|python|sql}/[thư-mục/...]/file`   (thư mục chỉ tạo được ở đây; thư mục rỗng giữ bằng `.keep`)
+- Kết quả: `{user_id}/result/{emu8086|cpp|java|python|sql}/{timestamp}.json`   (mỗi lần chạy, kể cả lỗi dịch/lỗi chạy)
 
 ## Emu8086 (services/emu8086/)
 Viết lại từ đặc tả 8086 bằng Node.js (không dùng mã của emu8086): assembler.js (cú pháp emu8086: .MODEL/.DATA/.CODE,
@@ -55,6 +55,14 @@ Web chính chỉ **chuyển yêu cầu** sang dịch vụ `runner/server.js` (Do
 - Khi có `CPP_RUNNER_URL` thì không dùng g++ cục bộ/WASM. Runner kiểm khoá + `x-uid` (người dùng chỉ đọc/nhập/dừng phiên của mình); kết quả vẫn lưu GitHub từ web chính (runner không cần secret GitHub).
 - Gói free của Render ngủ sau ~15 phút không dùng → lần chạy đầu có thể chờ ~30–60 giây. Runner chạy code lạ: chỉ có ulimit + chặn vài hàm (xem cppRunner.js), nên để container không chứa secret nào khác.
 - Runner đang ngủ (Render free): mở trang C++ → web gửi vài yêu cầu `/code/cpp/warmup` thưa dần để đánh thức; bấm Chạy mà runner chưa thức → trình duyệt tự thử lại (mỗi lúc 1 yêu cầu, giãn 4–8 giây, tối đa ~3 phút, nút Dừng hủy ngay). Máy chủ thăm dò `/health` trước khi gửi lệnh chạy thật nên không sinh phiên chạy thừa.
+
+## Java + Python + SQL (chạy trong trình duyệt)
+- Java (`.java`) và Python (`.py`): `public/js/sourceJs.js` chuyển một tập con cú pháp phổ biến sang JavaScript rồi chạy trong iframe sandbox. Có thể xem JavaScript sau dịch ngay dưới khung kết quả.
+- Java hỗ trợ lớp `Main`, `main`, khai báo biến kiểu cơ bản, `System.out.print/println`, `Scanner` với `nextInt/nextDouble/nextLine` (hộp nhập), `if/else`, vòng lặp JS tương thích. Python hỗ trợ gán biến, `print`, `input`, `if/elif/else`, `while`, `for ... in range(...)`, `True/False/None`, `and/or/not`.
+- Đây là bộ chuyển cú pháp mức cơ bản, **không phải JDK/JVM hoặc CPython đầy đủ**; không hỗ trợ thư viện chuẩn, OOP/collections nâng cao, hàm/lớp Python, generics Java hay toàn bộ cú pháp hai ngôn ngữ. Cú pháp ngoài tập con có thể không chạy đúng.
+- SQL (`.sql`) chạy bằng SQLite thông qua SQL.js/WebAssembly tải từ CDN. Mỗi lần chạy tạo database SQLite trong bộ nhớ mới; `CREATE/INSERT/UPDATE/DELETE/SELECT` và nhiều câu lệnh SQL SQLite cơ bản được hỗ trợ. Database không được giữ giữa các lần chạy; file `.sql` và lịch sử kết quả được lưu theo `codes/sql` và `result/sql` trên GitHub.
+- Cả ba ngôn ngữ có thư mục/file riêng, dùng chung thao tác lưu, tải file, lịch sử và kết quả như các ngôn ngữ hiện có. Chạy ở trình duyệt, không cần cài Java/Python/SQLite trên server. SQL.js cần kết nối CDN khi tải thư viện lần đầu.
+- Test chuyển cú pháp: `node test/source-js.js`.
 
 ## HTML + CSS (`/code/html`) — viết, xem trang, tải ảnh/âm thanh/video (mã hoá, cắt m3u8)
 Lưu ở `<user_id>/codes/html/...` trên GitHub. Tạo được `.html .htm .css .js .json .svg .txt`; html nhúng css/js/ảnh/âm thanh/video **cùng thư mục** bằng đường dẫn tương đối.

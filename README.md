@@ -111,3 +111,7 @@ Web chính có thể dùng **nhiều Vercel deployment** làm "web dữ liệu" 
 
 ## GitHub bị chặn (abuse / rate limit) & API version
 Xem `GITHUB-RATELIMIT.md`.
+
+## Browser language frontends
+
+Java, Python, SQL and TypeScript browser-runner architecture and its exact compatibility limits are documented in [docs/LANGUAGE-COMPILERS.md](docs/LANGUAGE-COMPILERS.md) and [docs/COMPILER-STATUS.md](docs/COMPILER-STATUS.md). TypeScript is vendored locally. Java now lowers basic classes/constructors/fields/methods/inheritance to JS; Python handles basic functions/classes/loops/range; SQL supports relational JOIN, GROUP BY/HAVING, IN/EXISTS subqueries, a simple CTE, snapshot transactions/savepoints and unique-index checks. These are expanded subsets, **not** complete JVM/CPython/SQLite implementations. Run `node test/compiler-runners.js` for the targeted compiler tests.

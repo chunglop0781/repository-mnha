@@ -208,7 +208,34 @@
         if (!r.code) r.code = text();
         emuFinish(r);
     }
+    function runSourceJs() {
+        if (!P.runnable || !window.SourceJs) return;
+        termOut.textContent = ''; $('outFiles').innerHTML = ''; setRunning(true); info.textContent = 'Đang dịch mã nguồn sang JavaScript và chạy...';
+        var source = text(); if (P.lang === 'sql' && window.SqlJs) SqlJs.useDatabase((P.dir || 'root') + '/' + (P.file || 'main.sql')); if (source !== saved) save().catch(function () {});
+        var intermediate = null;
+        if (P.lang === 'java' || P.lang === 'python' || P.lang === 'typescript') {
+            try { intermediate = SourceJs.compileIntermediate(P.lang, source, { dir: P.dir || '', file: P.file || '' }); }
+            catch (e) { termOut.textContent = e.message; setRunning(false); info.innerHTML = '<span class="bad">Lỗi biên dịch.</span>'; return; }
+            var panels = '';
+            if (intermediate.ts) panels += '<details><summary>TypeScript trung gian</summary><pre data-output-ts></pre></details>';
+            panels += '<details open><summary>JavaScript đầu ra</summary><pre data-output-js></pre></details>';
+            if (intermediate.warnings && intermediate.warnings.length) panels += '<details open><summary>Cảnh báo tương thích (' + intermediate.warnings.length + ')</summary><pre data-output-warnings></pre></details>';
+            $('outFiles').innerHTML = panels;
+            var tsEl = $('outFiles').querySelector('[data-output-ts]'); if (tsEl) tsEl.textContent = intermediate.ts;
+            $('outFiles').querySelector('[data-output-js]').textContent = intermediate.compiled ? intermediate.compiled.js : intermediate.js;
+            var warnEl = $('outFiles').querySelector('[data-output-warnings]'); if (warnEl) warnEl.textContent = intermediate.warnings.join('\n');
+        } else if (P.lang === 'sql') {
+            $('outFiles').innerHTML = '<details open><summary>SQL engine</summary><pre>MNHA Offline SQL relational subset. Có JOIN, subquery IN/EXISTS, GROUP BY/HAVING, CTE đơn, index unique cơ bản và transaction/savepoint snapshot. Database lưu cục bộ; không phải SQLite engine/ACID đầy đủ.</pre></details>';
+        }
+        var output = '';
+        window.SourceJs.run({ lang: P.lang, source: source, log: function (t, kind) { output += t; var span = document.createElement('span'); if (kind === 'err') span.className = 't-err'; span.textContent = t; termOut.appendChild(span); }, done: function (r) {
+            setRunning(false); info.innerHTML = (r.ok ? '<span class="ok">Chạy xong.</span>' : '<span class="bad">' + esc(r.error || 'Có lỗi khi chạy') + '</span>') + ' <span id="sv">Đang lưu lịch sử...</span>' ;
+            api('POST', '/code/' + P.lang + '/client-result', { file: P.file, dir: P.dir, source: source, console: output, error: r.error || null, durationMs: r.durationMs, exitCode: r.ok ? 0 : 1 })
+              .then(function (x) { var el=$('sv'); if(el) el.textContent='Đã lưu: '+x.saved; loadHistory(); }).catch(function(e){var el=$('sv');if(el)el.textContent='Lưu lịch sử lỗi: '+e.message;});
+        }});
+    }
     function run() {
+        if (P.lang === 'java' || P.lang === 'python' || P.lang === 'sql' || P.lang === 'typescript') return runSourceJs();
         if (browserEmu) return P.runnable ? runEmuBrowser() : undefined;
         if (browserCpp) return P.runnable ? runBrowser() : undefined;
         if (!P.runnable || sid) return;

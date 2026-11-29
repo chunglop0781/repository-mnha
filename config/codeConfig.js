@@ -21,6 +21,30 @@ const LANGS = {
         runExt: 'cpp', runExts: ['cpp', 'c'], exts: ['cpp', 'c', 'txt', 'h', 'hpp', 'hh', 'hxx', 'inl', 'ipp', 'tpp'], editorMode: 'cpp',
         template: ['#include <bits/stdc++.h>', 'using namespace std;', '', 'int main() {', '    // freopen("input.txt", "r", stdin);', '    // freopen("output.txt", "w", stdout);', '    int a, b;', '    cout << "Nhap a, b: ";', '    cin >> a >> b;', '    cout << "Tong = " << a + b << endl;', '    return 0;', '}', ''].join('\n')
     },
+    java: {
+        key: 'java', name: 'Java', icon: 'coffee',
+        description: 'Java browser transpiler: hỗ trợ class đơn giản, constructor, field, method, kế thừa đơn và main; tính năng Java/JVM nâng cao sẽ báo cảnh báo.',
+        runExt: 'java', exts: ['java', 'txt'], editorMode: 'java',
+        template: ['// Java → JavaScript: class, constructor, field, method, main', 'class Student {', '    private String name;', '    public Student(String name) { this.name = name; }', '    public String getName() { return this.name; }', '}', 'public class Main {', '    public static void main(String[] args) {', '        Student s = new Student("Mai");', '        System.out.println("Hello " + s.getName());', '    }', '}', ''].join('\n')
+    },
+    python: {
+        key: 'python', name: 'Python', icon: 'code',
+        description: 'Python browser transpiler: hỗ trợ function, if/elif/else, vòng lặp, range, class cơ bản, __init__, self và list append; các ngữ nghĩa Python nâng cao sẽ báo cảnh báo.',
+        runExt: 'py', exts: ['py', 'txt'], editorMode: 'python',
+        template: ['# Python → JavaScript: function, class, __init__, method, for/range', 'class Student:', '    def __init__(self, name):', '        self.name = name', '    def greet(self):', '        print("Hello", self.name)', '', 'def total(values):', '    result = 0', '    for value in values:', '        result = result + value', '    return result', '', 's = Student("Mai")', 's.greet()', 'print("Total =", total([1, 2, 3]))', ''].join('\n')
+    },
+    sql: {
+        key: 'sql', name: 'SQL', icon: 'database',
+        description: 'SQL relational engine chạy cục bộ; hỗ trợ JOIN, GROUP BY/HAVING, IN/EXISTS subquery, CTE đơn, transaction/savepoint snapshot và unique index cơ bản; không phải SQLite engine đầy đủ.',
+        runExt: 'sql', exts: ['sql', 'txt'], editorMode: 'sql',
+        template: ['-- MNHA Offline SQL: JOIN, GROUP BY, subquery, index', 'CREATE TABLE IF NOT EXISTS lop (id INTEGER, ten TEXT);', 'CREATE TABLE IF NOT EXISTS sinh_vien (id INTEGER, ten TEXT, lop_id INTEGER, diem REAL);', "INSERT INTO lop VALUES (1, 'CNTT'), (2, 'ATTT');", "INSERT INTO sinh_vien VALUES (1, 'An', 1, 9.5), (2, 'Binh', 1, 8.0), (3, 'Lan', 2, 9.0);", 'CREATE INDEX idx_sv_lop ON sinh_vien(lop_id);', 'SELECT sv.ten, l.ten AS lop, sv.diem FROM sinh_vien sv LEFT JOIN lop l ON sv.lop_id = l.id ORDER BY sv.diem DESC;', 'SELECT lop_id, COUNT(*) AS si_so, AVG(diem) AS diem_tb FROM sinh_vien GROUP BY lop_id HAVING COUNT(*) >= 1;', "SELECT ten FROM sinh_vien WHERE lop_id IN (SELECT id FROM lop WHERE ten = 'CNTT');", ''].join('\n')
+    },
+    typescript: {
+        key: 'typescript', name: 'TypeScript', icon: 'code-2',
+        description: 'Biên dịch TypeScript sang JavaScript bằng TypeScript compiler được đóng gói nội bộ; chạy JavaScript trong sandbox trình duyệt.',
+        runExt: 'ts', exts: ['ts', 'tsx', 'txt'], editorMode: 'typescript',
+        template: ['interface Person { name: string; age: number; }', '', 'class Student implements Person {', '    constructor(public name: string, public age: number) {}', '    introduce(): string { return `${this.name}: ${this.age}`; }', '}', '', 'const student = new Student("Mai", 20);', 'console.log(student.introduce());', ''].join('\n')
+    },
     html: {
         key: 'html', name: 'HTML + CSS', icon: 'layout-template', kind: 'web',
         description: 'Viết HTML/CSS/JS và xem trang ngay (Code ⇄ View); tải ảnh lên (có mã hoá) để nhúng vào trang. Xem được cả trang HTML trên GitHub/GitLab kèm CSS, JS, ảnh cùng thư mục.',

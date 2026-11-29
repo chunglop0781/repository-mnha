@@ -1,0 +1,17 @@
+global.PY_TIME_LIMIT_MS=300;
+const {check,summary}=require('./harness.js');
+const P=(n,s,e,i)=>check('PY '+n,'python',s,e,i);
+P('generator','def g(n):\n    for i in range(n):\n        yield i*i\nprint(list(g(4)))\n','[0, 1, 4, 9]\n');
+P('decorator','def d(f):\n    def w(*a):\n        return f(*a)+1\n    return w\n@d\ndef h(x):\n    return x\nprint(h(2))\n','3\n');
+P('closure nonlocal','def c():\n    n=0\n    def i():\n        nonlocal n\n        n+=1\n        return n\n    return i\nf=c()\nf();print(f())\n','2\n');
+P('dict/set','d={"a":1}\nd["b"]=2\nprint(d, {1,2}, len(d))\n',"{'a': 1, 'b': 2} {1, 2} 2\n");
+P('with/class dunder','class A:\n    def __init__(s,v): s.v=v\n    def __add__(s,o): return A(s.v+o.v)\n    def __repr__(s): return f"A({s.v})"\nprint(A(1)+A(2))\n','A(3)\n');
+P('big int','print(2**100)\n','1267650600228229401496703205376\n');
+P('zerodiv','try:\n    1/0\nexcept ZeroDivisionError as e:\n    print(e)\n','division by zero\n');
+P('uncaught','print(1)\nx=[][0]\n','1\nERR: IndexError: list index out of range\n');
+P('sort key','print(sorted(["bb","a","ccc"],key=len,reverse=True))\n',"['ccc', 'bb', 'a']\n");
+P('multi inherit mro','class A:\n    def f(s): return "A"\nclass B(A):\n    def f(s): return "B"+super().f()\nclass C(A):\n    def f(s): return "C"+super().f()\nclass D(B,C):\n    pass\nprint(D().f())\n','BCA\n');
+P('dataclass','from dataclasses import dataclass\n@dataclass\nclass P:\n    x:int\n    y:int=2\nprint(P(1))\n','P(x=1, y=2)\n');
+P('import math','import math\nprint(math.sqrt(16), math.floor(2.5))\n','4.0 2\n');
+P('infinite loop halts (limit 300ms)','while True:\n    pass\n','ERR: Vượt quá giới hạn thời gian chạy (0s) — có thể vòng lặp vô hạn.\n');
+summary();
