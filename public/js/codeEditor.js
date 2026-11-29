@@ -208,6 +208,21 @@
         if (!r.code) r.code = text();
         emuFinish(r);
     }
+    // Kết quả SQL cũ (chưa có dữ liệu bảng) → dựng lại bảng từ text "a | b"; không giống bảng thì trả null
+    function sqlTextToTables(txt) {
+        txt = String(txt || '').replace(/\s+$/, '');
+        if (!txt || /^SQL (Error|thực thi xong)/m.test(txt)) return null;
+        var out = [];
+        var ok = txt.split(/\n\n+/).every(function (blk) {
+            var ls = blk.split('\n'); if (ls.length < 1 || !ls[0]) return false;
+            var cols = ls[0].split(' | ');
+            var vals = ls.slice(1).map(function (l) { return l.split(' | '); });
+            if (vals.some(function (r) { return r.length !== cols.length; })) return false;
+            out.push({ columns: cols, values: vals.map(function (r) { return r.map(function (x) { return x === 'NULL' ? null : /^-?\d+(\.\d+)?$/.test(x) ? Number(x) : x; }); }) });
+            return true;
+        });
+        return ok && out.length ? out : null;
+    }
     // Vẽ kết quả SQL thành bảng có lưới như Excel / DB grid (text thuần vẫn được lưu vào lịch sử)
     function sqlGrid(rs) {
         var wrap = document.createElement('div'); wrap.className = 'sql-wrap';
@@ -407,7 +422,7 @@
                 var a = document.createElement('a'); a.textContent = new Date(ts).toLocaleString('vi-VN') + '  (' + ts + '.json)';
                 a.onclick = function () {
                     api('GET', '/code/' + P.lang + '/results/' + ts).then(function (r) {
-                        termOut.textContent = ''; if (P.lang === 'sql' && Array.isArray(r.tables) && r.tables.length) r.tables.forEach(function (t) { termOut.appendChild(sqlGrid(t)); }); else termOut.textContent = r.console || ''; info.innerHTML = 'Kết quả cũ — ' + esc(r.status) + (r.error ? ': ' + esc(r.error) : '') + (r.compile && r.compile.output ? '\n' + esc(r.compile.output) : '');
+                        termOut.textContent = ''; var sqlTb = P.lang === 'sql' ? ((Array.isArray(r.tables) && r.tables.length) ? r.tables : (r.error ? null : sqlTextToTables(r.console))) : null; if (sqlTb) sqlTb.forEach(function (t) { termOut.appendChild(sqlGrid(t)); }); else termOut.textContent = r.console || ''; info.innerHTML = 'Kết quả cũ — ' + esc(r.status) + (r.error ? ': ' + esc(r.error) : '') + (r.compile && r.compile.output ? '\n' + esc(r.compile.output) : '');
                     });
                 };
                 h.appendChild(a);
