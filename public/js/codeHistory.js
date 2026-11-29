@@ -31,6 +31,10 @@
         h += esc(screenText(r));
         if (r.error) h += '\n<span class="t-err">' + esc(r.error) + '</span>';
         out.innerHTML = h || '(không có đầu ra)';
+        if (lang === 'sql' && window.SqlGrid && !r.error) {   // kết quả SQL → vẽ bảng lưới như trang soạn SQL
+            var tb = Array.isArray(r.tables) && r.tables.length ? r.tables : window.SqlGrid.fromText(r.console);
+            if (tb) { out.textContent = ''; tb.forEach(function (t) { out.appendChild(window.SqlGrid.grid(t)); }); }
+        }
         var link = safeLink(r.origin);
         info.innerHTML = 'File: <b>' + esc(r.file || '') + '</b> · ' + esc(new Date(r.timestamp || ts).toLocaleString('vi-VN')) + ' · ' +
             (r.status === 'ok' ? '<span class="ok">chạy xong</span>' : '<span class="bad">có lỗi</span>') +
