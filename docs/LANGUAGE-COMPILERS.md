@@ -2,18 +2,17 @@
 
 ## 1. Mục tiêu và nguyên tắc
 
-MNHA chạy frontend compiler trên trình duyệt của từng người dùng. Backend hiện tại chỉ lưu project, file và lịch sử kết quả; backend không nhận chương trình để biên dịch hay thực thi. Các runner được tải như static assets cùng ứng dụng. Java, Python, SQL và TypeScript có frontend riêng, không dùng một phép thay thế từ khóa chung.
+MNHA chạy frontend compiler trên trình duyệt của từng người dùng. Backend hiện tại chỉ lưu project, file và lịch sử kết quả; backend không nhận chương trình để biên dịch hay thực thi. Các runner được tải như static assets cùng ứng dụng. Java, Python và SQL có frontend riêng, không dùng một phép thay thế từ khóa chung.
 
 Luồng mục tiêu:
 
 ```text
-Source (.java/.py/.sql/.ts)
+Source (.java/.py/.sql)
   -> language lexer/parser
   -> AST
   -> semantic analysis / diagnostics
   -> intermediate representation (IR)
-  -> TypeScript/JavaScript emitter
-  -> TypeScript compiler (when output is TS)
+  -> JavaScript emitter
   -> JavaScript sandbox
 ```
 
@@ -23,9 +22,6 @@ Source (.java/.py/.sql/.ts)
 
 ```text
 public/
-  vendor/typescript/
-    typescript.js                 # TypeScript compiler chính thức, đóng gói nội bộ
-    LICENSE.txt
   js/
     sourceJs.js                   # Điều phối runner cũ, sandbox và tương thích
     compiler/
@@ -33,11 +29,10 @@ public/
       java/index.js               # Java frontend adapter
       python/index.js             # Python frontend adapter
       sql/index.js                # SQL teaching engine offline
-      typescript/compiler.js      # TypeScript -> JavaScript
       runtime/                    # Vị trí mở rộng runtime dùng chung
 ```
 
-`views/code/editor.pug` nạp các static assets nội bộ trước `codeEditor.js`. `config/codeConfig.js` đăng ký các ngôn ngữ Java, Python, SQL và TypeScript. `codeEditor.js` hiển thị mã trung gian, mã JavaScript và cảnh báo tương thích.
+`views/code/editor.pug` nạp các static assets nội bộ trước `codeEditor.js`. `config/codeConfig.js` đăng ký các ngôn ngữ Java, Python và SQL. `codeEditor.js` hiển thị mã trung gian, mã JavaScript và cảnh báo tương thích.
 
 ## 3. Java frontend – đặc tả tương thích
 
@@ -114,11 +109,9 @@ Dialect mục tiêu được chọn là SQLite. Tương thích cần bao gồm:
 
 Không được tuyên bố ACID, index hay SQLite compatibility nếu runtime không thực thi các ngữ nghĩa đó.
 
-## 6. TypeScript / JavaScript backend
+## 6. JavaScript backend
 
-TypeScript compiler được đóng gói trong `public/vendor/typescript/typescript.js`, không tải CDN. `.ts` được biên dịch sang `.js`; Java/Python có thể xuất mã trung gian để xem. TypeScript hỗ trợ cú pháp type-level và OOP của TypeScript; Java/Python không tự động trở thành tương đương ngữ nghĩa TypeScript.
-
-Mục tiêu TypeScript: annotations, interface, class, constructor, abstract class, inheritance, access modifiers, static/readonly, generic, union/intersection/literal, enum, tuple, function type, type alias, optional member/parameter, overload signatures, namespace/module, decorator theo cấu hình, type guard/narrowing, conditional/mapped/utility types, `.d.ts`, import/export và source maps.
+Java/Python được biên dịch thẳng sang JavaScript (không qua TypeScript; dạng TypeScript đã bị bỏ khỏi web).
 
 JavaScript là artifact cuối cùng để thực thi. Sandbox phải giới hạn quyền truy cập DOM/network/storage và có cơ chế dừng chương trình; không được chạy mã không tin cậy trong cùng global scope của ứng dụng.
 
@@ -128,6 +121,6 @@ Diagnostics phải chứa language, file, line, column, code, message và source
 
 ## 8. Cấu trúc kiểm thử
 
-Mỗi tính năng phải có test dương và test âm. Java cần test overload, inheritance, interface, generics, collection, package và exception. Python cần test indentation, LEGB, closure, MRO, decorator, generator, async, import và exception. SQL cần test null semantics, joins, subqueries, constraints, rollback, index, query plan và persistence. TypeScript cần test type checking, generics, class/interface, module và source map.
+Mỗi tính năng phải có test dương và test âm. Java cần test overload, inheritance, interface, generics, collection, package và exception. Python cần test indentation, LEGB, closure, MRO, decorator, generator, async, import và exception. SQL cần test null semantics, joins, subqueries, constraints, rollback, index, query plan và persistence.
 
 Một tính năng chỉ được đánh dấu supported khi có implementation và test. Nếu chưa có implementation, phải hiện cảnh báo hoặc lỗi rõ ràng, không tạo kết quả giả.

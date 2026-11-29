@@ -62,10 +62,8 @@ block content
         script(src="/js/emuTools.js")
     if cppMode === "browser"
         script(src="/js/cppJs.js")
-    if ["java", "python", "sql", "typescript"].includes(lang.key)
-        script(src="/vendor/typescript/typescript.js")
+    if ["java", "python", "sql"].includes(lang.key)
         script(src="/js/compiler/core/diagnostics.js")
-        script(src="/js/compiler/typescript/compiler.js")
         script(src="/js/compiler/sql/index.js")
         script(src="/js/sourceJs.js")
         script(src="/js/compiler/java/runtime.js")

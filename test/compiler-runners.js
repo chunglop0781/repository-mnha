@@ -1,9 +1,7 @@
 'use strict';
 const assert = require('assert');
 global.window = global;
-global.ts = require('../public/vendor/typescript/typescript.js');
 require('../public/js/compiler/core/diagnostics.js');
-require('../public/js/compiler/typescript/compiler.js');
 require('../public/js/compiler/sql/index.js');
 require('../public/js/sourceJs.js');
 require('../public/js/compiler/java/runtime.js');
@@ -12,10 +10,6 @@ require('../public/js/compiler/java/index.js');
 require('../public/js/compiler/python/runtime.js');
 require('../public/js/compiler/python/compiler.js');
 require('../public/js/compiler/python/index.js');
-
-const tsOut = MnhaTypeScript.compile('interface A { x: number }; class B implements A { x = 2; } const b: A = new B(); console.log(b.x);');
-assert(tsOut.js.includes('class B'));
-assert.doesNotThrow(() => new Function('console', tsOut.js));
 
 const java = JavaJs.translate('public class Main { public static void main(String[] args) { int n = 4; System.out.println(n * 2); } }');
 assert.strictEqual(JavaJs.runLocal('public class Main { public static void main(String[] args) { int n = 4; System.out.println(n * 2); } }').out, '8\n');
@@ -61,4 +55,4 @@ assert.throws(() => SqlJs.execute('UPDATE students SET name = \"Binh\" WHERE id 
 SqlJs.execute('DELETE FROM students WHERE id = 12;');
 SqlJs.execute('SAVEPOINT sp1; INSERT INTO students VALUES (11, \"Binh\", 6); ROLLBACK TO sp1; RELEASE sp1;');
 assert.strictEqual(SqlJs.execute('SELECT COUNT(*) FROM students')[0].values[0][0], 1);
-console.log('compiler-runners: OK (TypeScript, Java/Python subset, offline SQL subset)');
+console.log('compiler-runners: OK (Java/Python subset, offline SQL subset)');

@@ -2,12 +2,6 @@
 
 Tài liệu này mô tả chính xác implementation hiện có, không đồng nhất danh sách mục tiêu với tính năng đã hoàn thành.
 
-## TypeScript
-
-- TypeScript compiler chính thức được vendoring tại `public/vendor/typescript/typescript.js`; không cần tải CDN.
-- `.ts` transpile sang JavaScript ES2020, có source map và diagnostic cú pháp.
-- Adapter dùng `transpileModule`: chưa có semantic type-check đầy đủ cho toàn project, virtual filesystem, module/package resolution hay build graph nhiều file.
-
 ## Java → JavaScript
 
 - Compiler thật: lexer + parser (`parts/c1.js`), bảng kiểu JDK (`c2.js`), phân giải kiểu tĩnh + codegen (`g1`–`g6`), ghép thành `public/js/compiler/java/compiler.js`; runtime Java riêng `runtime.js` (ghép từ `rt*.js`). Dựng lại bằng `scripts/build-java-compiler.sh`.
@@ -29,9 +23,9 @@ Tài liệu này mô tả chính xác implementation hiện có, không đồng 
 
 ## Bảo mật và chạy
 
-- Java/Python được hạ về JS/TS rồi chạy trong iframe sandbox hiện có. SQL chạy trong module riêng và không `eval` JavaScript người dùng.
+- Java/Python được hạ về JS rồi chạy trong iframe sandbox hiện có. SQL chạy trong module riêng và không `eval` JavaScript người dùng.
 - Backend chỉ lưu project/file/lịch sử; các runner này chạy trên trình duyệt người dùng.
 
 ## Kiểm thử
 
-Chạy `node test/compiler-runners.js` để kiểm tra TypeScript, Java class subset, Python class/function subset, SQL join/group/subquery/transaction/index. Các test này chỉ xác nhận subset đã triển khai, không chứng minh tương thích đầy đủ ngôn ngữ.
+Chạy `node test/compiler-runners.js` để kiểm tra Java class subset, Python class/function subset, SQL join/group/subquery/transaction/index. Các test này chỉ xác nhận subset đã triển khai, không chứng minh tương thích đầy đủ ngôn ngữ.

@@ -213,16 +213,12 @@
         termOut.textContent = ''; $('outFiles').innerHTML = ''; setRunning(true); info.textContent = 'Đang dịch mã nguồn sang JavaScript và chạy...';
         var source = text(); if (P.lang === 'sql' && window.SqlJs) SqlJs.useDatabase((P.dir || 'root') + '/' + (P.file || 'main.sql')); if (source !== saved) save().catch(function () {});
         var intermediate = null;
-        if (P.lang === 'java' || P.lang === 'python' || P.lang === 'typescript') {
+        if (P.lang === 'java' || P.lang === 'python') {
             try { intermediate = SourceJs.compileIntermediate(P.lang, source, { dir: P.dir || '', file: P.file || '' }); }
             catch (e) { termOut.textContent = e.message; setRunning(false); info.innerHTML = '<span class="bad">Lỗi biên dịch.</span>'; return; }
             var panels = '';
-            if (intermediate.ts) panels += '<details><summary>TypeScript trung gian</summary><pre data-output-ts></pre></details>';
-            panels += '<details open><summary>JavaScript đầu ra</summary><pre data-output-js></pre></details>';
             if (intermediate.warnings && intermediate.warnings.length) panels += '<details open><summary>Cảnh báo tương thích (' + intermediate.warnings.length + ')</summary><pre data-output-warnings></pre></details>';
             $('outFiles').innerHTML = panels;
-            var tsEl = $('outFiles').querySelector('[data-output-ts]'); if (tsEl) tsEl.textContent = intermediate.ts;
-            $('outFiles').querySelector('[data-output-js]').textContent = intermediate.compiled ? intermediate.compiled.js : intermediate.js;
             var warnEl = $('outFiles').querySelector('[data-output-warnings]'); if (warnEl) warnEl.textContent = intermediate.warnings.join('\n');
         } else if (P.lang === 'sql') {
             $('outFiles').innerHTML = '<details open><summary>SQL engine</summary><pre>MNHA Offline SQL relational subset. Có JOIN, subquery IN/EXISTS, GROUP BY/HAVING, CTE đơn, index unique cơ bản và transaction/savepoint snapshot. Database lưu cục bộ; không phải SQLite engine/ACID đầy đủ.</pre></details>';
@@ -235,7 +231,7 @@
         }});
     }
     function run() {
-        if (P.lang === 'java' || P.lang === 'python' || P.lang === 'sql' || P.lang === 'typescript') return runSourceJs();
+        if (P.lang === 'java' || P.lang === 'python' || P.lang === 'sql') return runSourceJs();
         if (browserEmu) return P.runnable ? runEmuBrowser() : undefined;
         if (browserCpp) return P.runnable ? runBrowser() : undefined;
         if (!P.runnable || sid) return;

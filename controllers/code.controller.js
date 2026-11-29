@@ -396,7 +396,7 @@ exports.saveClientResult = wrap(async (req, res) => {   // kết quả chạy tr
         };
         return res.json({ ok: true, saved: await store.saveResult(uidOf(req), 'emu8086', e8) });
     }
-    if (!['cpp', 'java', 'python', 'sql', 'typescript'].includes(lang.key)) throw Object.assign(new Error('Ngôn ngữ này không hỗ trợ lưu kết quả trên trình duyệt'), { status: 400 });
+    if (!['cpp', 'java', 'python', 'sql'].includes(lang.key)) throw Object.assign(new Error('Ngôn ngữ này không hỗ trợ lưu kết quả trên trình duyệt'), { status: 400 });
     const r = {
         lang: lang.key, file: String(b.file || '').slice(0, 200), dir: String(b.dir || '').slice(0, 500), ...(originOf(b.origin) ? { origin: originOf(b.origin) } : {}), source: String(b.source || '').slice(0, 200 * 1024),
         kind: lang.key + '-browser', status: b.error ? 'error' : 'ok', console: String(b.console || '').slice(0, 1024 * 1024),

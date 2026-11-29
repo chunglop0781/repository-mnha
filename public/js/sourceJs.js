@@ -93,14 +93,8 @@
     var result;
     if (lang === 'java' && root.JavaJs) result = root.JavaJs.translate(source, arguments[2] || {});
     else if (lang === 'python' && root.PythonJs) { result = root.PythonJs.translate(source); return result; }
-    else if (lang === 'typescript') {
-      if (!root.MnhaTypeScript) throw new Error('TypeScript compiler chưa được nạp');
-      result = { ts: String(source), compiled: root.MnhaTypeScript.compile(source, 'main.ts'), warnings: [] };
-      result.js = result.compiled.js;
-    } else result = { js: lang === 'python' ? pyToJs(source) : javaToJs(source), ts: '' };
-    if (root.MnhaTypeScript && result.ts && !result.compiled) {
-      try { result.compiled = root.MnhaTypeScript.compile(result.ts, 'generated-' + lang + '.ts'); }
-      catch (e) { throw new Error('Lỗi khi kiểm tra mã trung gian TypeScript/JavaScript: ' + e.message); }
+    else {
+      result = { js: lang === 'python' ? pyToJs(source) : javaToJs(source), ts: '' };
     }
     return result;
   }

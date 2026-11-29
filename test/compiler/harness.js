@@ -2,8 +2,7 @@
 // Harness chạy chương trình thật qua compiler của dự án và so sánh output. Dùng: node test/compiler/python.js | java.js | sql.js
 global.window = global;
 const R = __dirname + '/../../public/';
-global.ts = require(R + 'vendor/typescript/typescript.js');
-for (const f of ['js/compiler/core/diagnostics.js', 'js/compiler/typescript/compiler.js', 'js/compiler/sql/index.js', 'js/sourceJs.js',
+for (const f of ['js/compiler/core/diagnostics.js', 'js/compiler/sql/index.js', 'js/sourceJs.js',
   'js/compiler/python/runtime.js', 'js/compiler/python/compiler.js', 'js/compiler/python/index.js',
   ...(require('fs').existsSync(R + 'js/compiler/java/runtime.js') ? ['js/compiler/java/runtime.js', 'js/compiler/java/compiler.js'] : []),
   'js/compiler/java/index.js']) require(R + f);
