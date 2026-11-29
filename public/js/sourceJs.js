@@ -82,7 +82,7 @@
     try {
       if (!root.SqlJs) throw new Error('SQL frontend chưa được nạp');
       var results = root.SqlJs.execute(source);
-      log(root.SqlJs.format(results));
+      log(root.SqlJs.format(results), undefined, { sql: results });
       done({ ok: true, error: null });
     } catch (e) {
       log('SQL Error: ' + (e.message || e) + '\n', 'err');

@@ -404,6 +404,14 @@ exports.saveClientResult = wrap(async (req, res) => {   // kết quả chạy tr
         exitCode: b.exitCode == null ? null : Number(b.exitCode), error: b.error ? String(b.error).slice(0, 2000) : null,
         files: b.files && typeof b.files === 'object' ? b.files : {}, finishedAt: new Date().toISOString()
     };
+    if (lang.key === 'sql' && Array.isArray(b.tables)) {   // bảng kết quả có cấu trúc → mở lại từ lịch sử vẫn vẽ thành bảng
+        const cell = (v) => (v === null || v === undefined ? null : typeof v === 'number' ? v : String(v).slice(0, 2000));
+        const tables = b.tables.slice(0, 50).map((t) => ({
+            columns: Array.isArray(t && t.columns) ? t.columns.slice(0, 100).map((c) => String(c).slice(0, 200)) : [],
+            values: Array.isArray(t && t.values) ? t.values.slice(0, 5000).map((row) => (Array.isArray(row) ? row.slice(0, 100).map(cell) : [])) : []
+        }));
+        if (JSON.stringify(tables).length <= 1024 * 1024) r.tables = tables;
+    }
     // Số đo tốc độ (chỉ lưu khi trình duyệt gửi số hợp lệ; các lần chạy cũ không có các trường này → không lưu null)
     const m = (v) => { const n = Number(v); return v != null && v !== '' && Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : undefined; };
     for (const [k, v] of [['durationMs', m(b.durationMs)], ['runMs', m(b.runMs)], ['waitMs', m(b.waitMs)], ['steps', m(b.steps)]]) if (v !== undefined) r[k] = v;

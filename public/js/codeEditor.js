@@ -208,6 +208,29 @@
         if (!r.code) r.code = text();
         emuFinish(r);
     }
+    // Vẽ kết quả SQL thành bảng có lưới như Excel / DB grid (text thuần vẫn được lưu vào lịch sử)
+    function sqlGrid(rs) {
+        var wrap = document.createElement('div'); wrap.className = 'sql-wrap';
+        var tb = document.createElement('table'); tb.className = 'sql-grid';
+        var thead = tb.createTHead(), hr = thead.insertRow();
+        var corner = document.createElement('th'); corner.className = 'sql-rn'; corner.textContent = '#'; hr.appendChild(corner);
+        rs.columns.forEach(function (c) { var th = document.createElement('th'); th.textContent = c; hr.appendChild(th); });
+        var body = tb.createTBody();
+        rs.values.forEach(function (row, i) {
+            var tr = body.insertRow();
+            var rn = document.createElement('td'); rn.className = 'sql-rn'; rn.textContent = i + 1; tr.appendChild(rn);
+            row.forEach(function (v) {
+                var td = tr.insertCell();
+                if (v === null || v === undefined) { td.className = 'sql-null'; td.textContent = 'NULL'; }
+                else { if (typeof v === 'number' || typeof v === 'bigint') td.className = 'sql-num'; td.textContent = String(v); }
+            });
+        });
+        if (!rs.values.length) { var er = body.insertRow(), ec = er.insertCell(); ec.colSpan = rs.columns.length + 1; ec.className = 'sql-empty'; ec.textContent = '(không có dòng nào)'; }
+        wrap.appendChild(tb);
+        var cap = document.createElement('div'); cap.className = 'sql-count'; cap.textContent = rs.values.length + ' dòng × ' + rs.columns.length + ' cột';
+        wrap.appendChild(cap);
+        return wrap;
+    }
     function runSourceJs() {
         if (!P.runnable || !window.SourceJs) return;
         termOut.textContent = ''; $('outFiles').innerHTML = ''; setRunning(true); info.textContent = 'Đang dịch mã nguồn sang JavaScript và chạy...';
@@ -223,10 +246,10 @@
         } else if (P.lang === 'sql') {
             $('outFiles').innerHTML = '<details open><summary>SQL engine</summary><pre>MNHA Offline SQL relational subset. Có JOIN, subquery IN/EXISTS, GROUP BY/HAVING, CTE đơn, index unique cơ bản và transaction/savepoint snapshot. Database lưu cục bộ; không phải SQLite engine/ACID đầy đủ.</pre></details>';
         }
-        var output = '';
-        window.SourceJs.run({ lang: P.lang, source: source, log: function (t, kind) { output += t; var span = document.createElement('span'); if (kind === 'err') span.className = 't-err'; span.textContent = t; termOut.appendChild(span); }, done: function (r) {
+        var output = '', sqlTables = [];
+        window.SourceJs.run({ lang: P.lang, source: source, log: function (t, kind, extra) { output += t; if (extra && extra.sql && extra.sql.length) { extra.sql.forEach(function (rs) { sqlTables.push({ columns: rs.columns, values: rs.values.map(function (r) { return r.map(function (x) { return x == null || typeof x === 'number' ? x : String(x); }); }) }); termOut.appendChild(sqlGrid(rs)); }); return; } var span = document.createElement('span'); if (kind === 'err') span.className = 't-err'; span.textContent = t; termOut.appendChild(span); }, done: function (r) {
             setRunning(false); info.innerHTML = (r.ok ? '<span class="ok">Chạy xong.</span>' : '<span class="bad">' + esc(r.error || 'Có lỗi khi chạy') + '</span>') + ' <span id="sv">Đang lưu lịch sử...</span>' ;
-            api('POST', '/code/' + P.lang + '/client-result', { file: P.file, dir: P.dir, source: source, console: output, error: r.error || null, durationMs: r.durationMs, exitCode: r.ok ? 0 : 1 })
+            api('POST', '/code/' + P.lang + '/client-result', { file: P.file, dir: P.dir, source: source, console: output, tables: sqlTables.length ? sqlTables : undefined, error: r.error || null, durationMs: r.durationMs, exitCode: r.ok ? 0 : 1 })
               .then(function (x) { var el=$('sv'); if(el) el.textContent='Đã lưu: '+x.saved; loadHistory(); }).catch(function(e){var el=$('sv');if(el)el.textContent='Lưu lịch sử lỗi: '+e.message;});
         }});
     }
@@ -384,7 +407,7 @@
                 var a = document.createElement('a'); a.textContent = new Date(ts).toLocaleString('vi-VN') + '  (' + ts + '.json)';
                 a.onclick = function () {
                     api('GET', '/code/' + P.lang + '/results/' + ts).then(function (r) {
-                        termOut.textContent = r.console || ''; info.innerHTML = 'Kết quả cũ — ' + esc(r.status) + (r.error ? ': ' + esc(r.error) : '') + (r.compile && r.compile.output ? '\n' + esc(r.compile.output) : '');
+                        termOut.textContent = ''; if (P.lang === 'sql' && Array.isArray(r.tables) && r.tables.length) r.tables.forEach(function (t) { termOut.appendChild(sqlGrid(t)); }); else termOut.textContent = r.console || ''; info.innerHTML = 'Kết quả cũ — ' + esc(r.status) + (r.error ? ': ' + esc(r.error) : '') + (r.compile && r.compile.output ? '\n' + esc(r.compile.output) : '');
                     });
                 };
                 h.appendChild(a);
