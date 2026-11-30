@@ -1,0 +1,26 @@
+extends ../layout
+
+block content
+    link(rel="stylesheet", href="/css/code.css")
+    div(class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8", id="sqlDbApp")
+        a(href="/code/sql", class="text-sm text-indigo-600 hover:underline inline-flex items-center gap-1")
+            i(data-lucide="arrow-left", class="w-4 h-4")
+            | Danh sách file SQL
+        h1(class="mt-3 text-2xl font-bold text-gray-900 inline-flex items-center gap-2")
+            i(data-lucide="database", class="w-6 h-6 text-sky-600")
+            | Database SQL
+        p(class="mt-2 text-sm text-gray-600")
+            | Mỗi file .sql có một database riêng, lưu thành file CSV (mỗi bảng một file, mở được bằng Excel) ở
+            code(class="mx-1 px-1 rounded bg-gray-100") codes/sql-db/
+            | trên GitHub. Chạy code SQL thì database được khôi phục từ đây rồi lưu lại. Muốn bỏ database nào thì bấm
+            b  Xoá database
+            | ở đây (lịch sử chạy code vẫn giữ nguyên).
+        div(id="dbMsg", class="mt-3 text-sm hidden")
+        div(class="mt-5 grid gap-4 md:grid-cols-3")
+            div(class="md:col-span-1 bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100", id="dbList")
+                div(class="px-4 py-6 text-sm text-gray-500") Đang tải...
+            div(class="md:col-span-2 min-w-0")
+                div(id="dbDetail", class="bg-white rounded-2xl border border-gray-200 p-4 text-sm text-gray-500") Chọn một database ở bên trái để xem các bảng.
+    script(src="/js/sqlGrid.js")
+    script(src="/js/sqlDb.js")
+    script(src="/js/sqlDbView.js")

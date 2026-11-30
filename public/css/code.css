@@ -79,3 +79,5 @@
 .sql-grid .sql-null{color:#64748b;font-style:italic}
 .sql-grid .sql-empty{text-align:center;color:#94a3b8;font-style:italic}
 .sql-count{margin-top:4px;font-size:12px;color:#94a3b8}
+/* trang Xem database (SQL): lưới cuộn được như bảng tính */
+#sqlDbApp .sql-wrap{overflow:auto;max-height:70vh;max-width:100%}

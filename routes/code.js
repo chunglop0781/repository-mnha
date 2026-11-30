@@ -63,6 +63,13 @@ router.post('/files/folder/delete', files.removeFolder);
 router.post('/files/rename', files.rename);
 router.post('/files/delete', files.remove);
 
+// Database SQL (CSV ở codes/sql-db) — đặt TRƯỚC /:lang
+router.get('/sql/db', ctrl.sqlDbPage);
+router.get('/sql/db/list', ctrl.sqlDbList);
+router.get('/sql/db/load', ctrl.sqlDbLoad);
+router.post('/sql/db/save', ctrl.sqlDbSave);
+router.post('/sql/db/delete', ctrl.sqlDbDelete);
+
 router.get('/:lang', ctrl.files);
 router.get('/:lang/edit', ctrl.edit);
 router.get('/:lang/warmup', ctrl.warmup);

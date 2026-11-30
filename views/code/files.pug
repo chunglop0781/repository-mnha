@@ -20,6 +20,10 @@ block content
             a(href=base + "/history", class="px-4 py-2 rounded-lg bg-white border border-gray-300 text-sm font-medium hover:bg-gray-50 inline-flex items-center gap-1")
                 i(data-lucide="history", class="w-4 h-4")
                 | Lịch sử chạy code
+            if lang.key === "sql"
+                a(href="/code/sql/db", class="px-4 py-2 rounded-lg bg-white border border-sky-300 text-sky-700 text-sm font-medium hover:bg-sky-50 inline-flex items-center gap-1", title="Xem database (CSV) đã lưu ở codes/sql-db, xoá thủ công")
+                    i(data-lucide="database", class="w-4 h-4")
+                    | Xem database
             a(href=base + "/online", class="px-4 py-2 rounded-lg bg-white border border-emerald-300 text-emerald-700 text-sm font-medium hover:bg-emerald-50 inline-flex items-center gap-1")
                 i(data-lucide="globe", class="w-4 h-4")
                 | Xem tệp code / Đọc thư mục trên mạng

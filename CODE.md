@@ -5,6 +5,7 @@ Menu chính ở `/`, các trang code ở `/code/...` · chỉ cần đăng nhậ
 ## Lưu trữ GitHub (repo cấu hình bằng GITHUB_*, riêng hoặc dùng chung với dự án khác đều được)
 - Code:    `{user_id}/codes/{emu8086|cpp|java|python|sql}/[thư-mục/...]/file`   (thư mục chỉ tạo được ở đây; thư mục rỗng giữ bằng `.keep`)
 - Kết quả: `{user_id}/result/{emu8086|cpp|java|python|sql}/{timestamp}.json`   (mỗi lần chạy, kể cả lỗi dịch/lỗi chạy)
+- Database SQL: `{user_id}/codes/sql-db/[thư-mục/...]/<tên-file-sql>/{_schema.json, <bảng>.csv}`   (mỗi file .sql một database; mỗi bảng một CSV; xem/xoá thủ công ở `/code/sql/db`)
 
 ## Emu8086 (services/emu8086/)
 Viết lại từ đặc tả 8086 bằng Node.js (không dùng mã của emu8086): assembler.js (cú pháp emu8086: .MODEL/.DATA/.CODE,
@@ -60,7 +61,7 @@ Web chính chỉ **chuyển yêu cầu** sang dịch vụ `runner/server.js` (Do
 - Java (`.java`) và Python (`.py`): `public/js/sourceJs.js` chuyển một tập con cú pháp phổ biến sang JavaScript rồi chạy trong iframe sandbox. Có thể xem JavaScript sau dịch ngay dưới khung kết quả.
 - Java hỗ trợ lớp `Main`, `main`, khai báo biến kiểu cơ bản, `System.out.print/println`, `Scanner` với `nextInt/nextDouble/nextLine` (hộp nhập), `if/else`, vòng lặp JS tương thích. Python hỗ trợ gán biến, `print`, `input`, `if/elif/else`, `while`, `for ... in range(...)`, `True/False/None`, `and/or/not`.
 - Đây là bộ chuyển cú pháp mức cơ bản, **không phải JDK/JVM hoặc CPython đầy đủ**; không hỗ trợ thư viện chuẩn, OOP/collections nâng cao, hàm/lớp Python, generics Java hay toàn bộ cú pháp hai ngôn ngữ. Cú pháp ngoài tập con có thể không chạy đúng.
-- SQL (`.sql`) chạy bằng SQLite thông qua SQL.js/WebAssembly tải từ CDN. Mỗi lần chạy tạo database SQLite trong bộ nhớ mới; `CREATE/INSERT/UPDATE/DELETE/SELECT` và nhiều câu lệnh SQL SQLite cơ bản được hỗ trợ. Database không được giữ giữa các lần chạy; file `.sql` và lịch sử kết quả được lưu theo `codes/sql` và `result/sql` trên GitHub.
+- SQL (`.sql`) chạy bằng engine SQL viết tay (`public/js/compiler/sql/index.js`, phương ngữ SQLite). **Database chỉ lưu ở GitHub `codes/sql-db/` dạng CSV** (`public/js/sqlDb.js`): trước mỗi lần chạy trình soạn khôi phục database từ đó (không lấy được thì không chạy, tránh ghi đè bằng bản rỗng), chạy xong thành công thì ghi lại (1 commit, bỏ qua nếu không đổi). CSV: chuỗi luôn trong "…", số để trần, NULL = ô trống; `_schema.json` giữ kiểu cột/khoá/index/view/rowid. Trình duyệt KHÔNG còn giữ bản tạm (engine không ghi localStorage, tự xoá khoá cũ `mnha-sql-db-v2:*`). Trang `/code/sql/db` (nút "Xem database" ở `/code/sql`) liệt kê database, xem từng bảng dạng lưới, xoá thủ công; trình soạn không còn nút xoá database. File `.sql` và lịch sử kết quả vẫn lưu ở `codes/sql` và `result/sql` — xoá database không ảnh hưởng lịch sử. Đổi tên file .sql thì database cũ không đi theo (xoá thủ công ở trang xem).
 - Cả ba ngôn ngữ có thư mục/file riêng, dùng chung thao tác lưu, tải file, lịch sử và kết quả như các ngôn ngữ hiện có. Chạy ở trình duyệt, không cần cài Java/Python/SQLite trên server. SQL.js cần kết nối CDN khi tải thư viện lần đầu.
 - Test chuyển cú pháp: `node test/source-js.js`.
 

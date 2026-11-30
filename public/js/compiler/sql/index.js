@@ -1808,17 +1808,20 @@
     });
     return d;
   }
-  function load() {
+  // Database KHÔNG còn lưu ở trình duyệt (localStorage): chỉ giữ trong bộ nhớ lúc chạy; nơi lưu duy nhất là GitHub codes/sql-db (CSV).
+  // Dọn tàn dư của bản cũ (khoá "mnha-sql-db-v2:*" trong localStorage).
+  function purgeLegacy() {
     try {
-      var v = root.localStorage && root.localStorage.getItem(storageKey);
-      return v ? migrateDb(JSON.parse(v, reviver)) : emptyDb();
-    } catch (_) { return emptyDb(); }
+      var ls = root.localStorage; if (!ls) return;
+      var del = [];
+      for (var i = 0; i < ls.length; i++) { var k = ls.key(i); if (k && k.indexOf(STORAGE) === 0) del.push(k); }
+      del.forEach(function (k) { ls.removeItem(k); });
+    } catch (_) { }
   }
+  purgeLegacy();
+  function load() { return emptyDb(); }
   db = load();
-  function persist() {
-    if (tx) return;
-    try { if (root.localStorage) root.localStorage.setItem(storageKey, JSON.stringify(db)); } catch (_) { }
-  }
+  function persist() { /* không ghi ra localStorage — xem SqlDb (public/js/sqlDb.js) lưu CSV lên GitHub */ }
 
   function execute(src) {
     var p = makeParser(String(src)), results = [], st;
@@ -1857,10 +1860,10 @@
   root.SqlJs = {
     execute: execute,
     format: format,
-    useDatabase: function (k) { storageKey = STORAGE + ':' + String(k || 'default'); db = load(); tx = null; autoTx = false; savepoints = []; },
+    useDatabase: function (k) { storageKey = STORAGE + ':' + String(k || 'default'); db = load(); tx = null; autoTx = false; savepoints = []; lastRowid = 0; lastChanges = 0; totalChanges = 0; },
     reset: function () { db = emptyDb(); tx = null; autoTx = false; savepoints = []; lastRowid = 0; lastChanges = 0; totalChanges = 0; persist(); },
     exportState: function () { return JSON.stringify(db); },
-    importState: function (s) { db = migrateDb(JSON.parse(s, reviver)); persist(); },
+    importState: function (s) { db = migrateDb(JSON.parse(s, reviver)); tx = null; autoTx = false; savepoints = []; },
     capabilities: [
       'CREATE TABLE', 'DROP TABLE', 'ALTER TABLE', 'CREATE/DROP VIEW',
       'INSERT VALUES/SELECT/UPSERT/RETURNING', 'UPDATE/RETURNING', 'DELETE/RETURNING',

@@ -314,6 +314,99 @@ async function saveOnlineOutputs(uid, lang, files) {
     return out;
 }
 
+
+// ---- DATABASE SQL (dạng CSV) — {user_id}/codes/sql-db/[thư-mục/...]/<tên-file-sql>/{_schema.json, <bảng>.csv ...}
+// Mỗi file .sql có 1 database riêng; mỗi bảng 1 file CSV (mở được bằng Excel); _schema.json giữ cấu trúc (kiểu cột, khoá, index, view, rowid) để khôi phục đúng.
+// Đây là NƠI DUY NHẤT lưu database (trình duyệt không giữ bản tạm). Lịch sử chạy (result/sql) là chuyện riêng, không bị ảnh hưởng.
+const DB_ROOT = 'codes/sql-db', DB_SCHEMA = '_schema.json';
+const DB_TABLE_FILE_RE = /^[A-Za-z0-9_\-]{1,80}\.csv$/, DB_MAX_TABLES = 100, DB_MAX_BYTES = 4 * 1024 * 1024;
+function dbFolder(uid, dir, file) {
+    const segs = cleanDir(dir);
+    const name = cleanFileName('sql', file), stem = name.slice(0, name.lastIndexOf('.'));
+    return { segs, name, stem, path: [uid, DB_ROOT, ...segs, stem].join('/') };
+}
+function dbChildren(tree, folder) {          // các file nằm TRỰC TIẾP trong thư mục database (không tính database lồng bên trong)
+    const prefix = folder + '/', out = [];
+    for (const [p] of tree.files) {
+        if (!p.startsWith(prefix)) continue;
+        const rest = p.slice(prefix.length);
+        if (rest.includes('/')) continue;
+        if (rest === DB_SCHEMA || DB_TABLE_FILE_RE.test(rest)) out.push(rest);
+    }
+    return out;
+}
+/** Link GitHub (tree) tới thư mục database — để biết database nằm ở đâu. */
+function dbGithubUrl(uid, dir, file) {
+    if (!ghCfg.owner || !ghCfg.repo) return null;
+    const enc = (p) => String(p).split('/').map(encodeURIComponent).join('/');
+    const f = dbFolder(uid, dir, file), r = repoOfDirSync(f.path);
+    return `https://github.com/${encodeURIComponent(r.owner)}/${encodeURIComponent(r.repo)}/tree/${enc(r.branch || 'main')}/${enc(f.path)}`;
+}
+/** Danh sách database của người dùng: [{ dir, file:'x.sql', path:'dir/x.sql', tables:[tên file csv], folder }] */
+async function dbList(uid) {
+    const prefix = `${uid}/${DB_ROOT}/`;
+    const tree = await gh.getRepoTree();
+    const out = [];
+    for (const [p] of tree.files) {
+        if (!p.startsWith(prefix) || !p.endsWith('/' + DB_SCHEMA)) continue;
+        const folder = p.slice(0, -(DB_SCHEMA.length + 1));
+        const segs = folder.slice(prefix.length).split('/');
+        const stem = segs.pop();
+        let dir = ''; try { dir = cleanDir(segs.join('/')).join('/'); cleanFileName('sql', stem + '.sql'); } catch (_) { continue; }
+        const file = stem + '.sql';
+        out.push({ dir, file, path: (dir ? dir + '/' : '') + file, tables: dbChildren(tree, folder).filter((x) => x !== DB_SCHEMA), githubUrl: dbGithubUrl(uid, dir, file) });
+    }
+    return out.sort((a, b) => a.path.localeCompare(b.path));
+}
+/** Đọc database của 1 file .sql → { exists, schema, csv:{ 'bang.csv': text } } */
+async function dbRead(uid, dir, file) {
+    const f = dbFolder(uid, dir, file);
+    const tree = await gh.getRepoTree({ force: true });
+    const names = dbChildren(tree, f.path);
+    if (!names.includes(DB_SCHEMA)) return { exists: false, folder: f.path };
+    const rd = gh.readBinaryFileLarge || gh.readBinaryFile;
+    const bufs = await Promise.all(names.map((n) => rd(`${f.path}/${n}`)));
+    let schema = null; const csv = {};
+    names.forEach((n, i) => {
+        const t = bufs[i] === null ? null : bufs[i].toString('utf8');
+        if (n === DB_SCHEMA) { try { schema = JSON.parse(t); } catch (_) { schema = null; } } else if (t !== null) csv[n] = t;
+    });
+    if (!schema) return { exists: false, folder: f.path };
+    return { exists: true, schema, csv, folder: f.path, githubUrl: dbGithubUrl(uid, dir, file) };
+}
+/** Ghi database (thay toàn bộ nội dung thư mục database bằng bản mới, 1 commit). schema = object, csv = { 'bang.csv': text }. Không có bảng/view nào → xoá thư mục database. */
+async function dbWrite(uid, dir, file, schema, csv) {
+    const f = dbFolder(uid, dir, file);
+    if (!schema || typeof schema !== 'object' || Array.isArray(schema)) throw bad('Thiếu cấu trúc database');
+    if (!csv || typeof csv !== 'object' || Array.isArray(csv)) throw bad('Thiếu dữ liệu bảng');
+    const names = Object.keys(csv);
+    if (names.length > DB_MAX_TABLES) throw bad(`Database tối đa ${DB_MAX_TABLES} bảng`);
+    const changes = []; let total = 0;
+    const schemaBuf = Buffer.from(JSON.stringify(schema), 'utf8'); total += schemaBuf.length;
+    changes.push({ path: `${f.path}/${DB_SCHEMA}`, content: schemaBuf });
+    for (const n of names) {
+        if (!DB_TABLE_FILE_RE.test(n)) throw bad('Tên file bảng không hợp lệ: ' + String(n).slice(0, 40));
+        if (typeof csv[n] !== 'string') throw bad('Dữ liệu bảng không hợp lệ');
+        const buf = Buffer.from(csv[n], 'utf8'); total += buf.length;
+        changes.push({ path: `${f.path}/${n}`, content: buf });
+    }
+    if (total > DB_MAX_BYTES) throw bad('Database quá lớn (tối đa ' + Math.round(DB_MAX_BYTES / 1048576) + 'MB)');
+    const tree = await gh.getRepoTree({ force: true });
+    const keep = new Set(changes.map((c) => c.path));
+    for (const n of dbChildren(tree, f.path)) if (!keep.has(`${f.path}/${n}`)) changes.push({ path: `${f.path}/${n}`, remove: true });
+    await gh.commitFiles(changes, `sql-db: save ${f.segs.concat(f.stem).join('/')}`);
+    return { folder: f.path, tables: names.length };
+}
+/** Xoá database của 1 file .sql (chỉ các file của database, không đụng database khác). */
+async function dbRemove(uid, dir, file) {
+    const f = dbFolder(uid, dir, file);
+    const tree = await gh.getRepoTree({ force: true });
+    const names = dbChildren(tree, f.path);
+    if (!names.length) throw bad('Không tìm thấy database', 404);
+    await gh.commitFiles(names.map((n) => ({ path: `${f.path}/${n}`, remove: true })), `sql-db: delete ${f.segs.concat(f.stem).join('/')}`);
+    return names.length;
+}
+
 // ---- kết quả chạy
 async function saveResult(uid, lang, result) {
     assertLang(lang);
@@ -338,4 +431,5 @@ async function readResult(uid, lang, ts) {
 }
 
 module.exports = {
+    dbList, dbRead, dbWrite, dbRemove, dbGithubUrl,
     putTextPart, finishText, saveUploads, githubUrl, githubFolderUrl, displayText, renameFolder, renameFile, list, mkdir, readFile, writeFile, removeFile, removeFolder, siblingTextFiles, saveOnlineOutputs, saveResult, listResults, readResult, cleanDir, cleanFileName, tree };

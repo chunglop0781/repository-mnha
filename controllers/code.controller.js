@@ -378,6 +378,28 @@ exports.siblingsPost = wrap(async (req, res) => {    // như siblings nhưng the
     else dir = store.cleanDir(b.dir || '').join('/');
     res.json(await cppRunFiles({ uid: uidOf(req), lang, dir, file, code, online }));
 });
+// ---- DATABASE SQL (CSV) lưu ở {user_id}/codes/sql-db/... — xem services/code/codeStore.js
+exports.sqlDbPage = wrap(async (req, res) => {          // trang "Xem database": danh sách database + bảng dạng lưới
+    const lang = LANGS.sql;
+    res.render('code/sql-db', { title: 'Database SQL', user: req.user, lang });
+});
+exports.sqlDbList = wrap(async (req, res) => {
+    res.json({ dbs: await store.dbList(uidOf(req)) });
+});
+exports.sqlDbLoad = wrap(async (req, res) => {          // trình soạn nạp database trước khi chạy; trang xem dùng để vẽ bảng
+    res.set('Cache-Control', 'no-store');
+    res.json(await store.dbRead(uidOf(req), req.query.dir || '', req.query.file || ''));
+});
+exports.sqlDbSave = wrap(async (req, res) => {
+    const b = req.body || {};
+    if (b.empty) { await store.dbRemove(uidOf(req), b.dir || '', b.file || '').catch((e) => { if (e.status !== 404) throw e; }); return res.json({ ok: true, removed: true }); }
+    res.json({ ok: true, ...(await store.dbWrite(uidOf(req), b.dir || '', b.file || '', b.schema, b.csv)) });
+});
+exports.sqlDbDelete = wrap(async (req, res) => {        // người dùng xoá database thủ công
+    const n = await store.dbRemove(uidOf(req), (req.body || {}).dir || '', (req.body || {}).file || '');
+    res.json({ ok: true, removed: n });
+});
+
 exports.saveClientResult = wrap(async (req, res) => {   // kết quả chạy trong trình duyệt → lưu lên GitHub như lần chạy ở server
     const lang = langOf(req);
     const b = req.body || {};
