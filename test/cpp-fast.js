@@ -1,0 +1,25 @@
+// node test/cpp-fast.js — đường chạy nhanh của cppJs.js phải cho kết quả y hệt đường chậm (opts.noFast) và chương trình đếm phép toán (n tới 5120) phải chạy xong < 30 giây
+const assert = require('assert');
+const C = require('../public/js/cppJs.js');
+const keep = setInterval(() => { }, 1000);
+async function run(code, noFast, input) {
+    let out = '';
+    const h = C.start({ code, files: [], noFast, onOut: (s) => { out += s; }, onStatus() { }, onCompiled() { } });
+    if (input) setTimeout(() => h.send(input), 5);
+    const r = await h.done;
+    return { out, r };
+}
+const MIX = "#include <bits/stdc++.h>\nusing namespace std;\nint f(int n){ for(int i=2;i*i<=n;i++){ if(n%i==0) return i; } return n; }\nint main(){ int n=1000; vector<int> s(n+1,1); long long sum=0; unsigned u=0; int ov=2147483000;\n for(int i=2;i<=n;i++){ if(s[i]) for(int j=i*i;j<=n;j+=i) s[j]=0; }\n for(int i=2;i<=n;i++) if(s[i]) sum+=i;\n for(int i=0;i<1000;i++){ ov+=i; u-=3; }\n int a[10]; for(int i=0;i<10;i++) a[i]=i*i-20;\n int m=0; for(int i=0;i<10;i++){ if(a[i]<0) continue; if(a[i]>50) break; m+=a[i]%7; m+=(-a[i])%3; }\n double d=0; for(int i=1;i<=10;i++) d+=1.0/i;\n char c='a'; for(int i=0;i<5;i++) c++;\n bool b=false; for(int i=0;i<5;i++) b=!b;\n long long big=1; for(int i=0;i<40;i++) big*=3;\n vector<vector<int>> g(5, vector<int>(5,1)); int t=0; for(int i=0;i<5;i++){ for(int j=0;j<5;j++){ g[i][j]+=i*j; t+=g[i][j]; } }\n int w=0; while(w<100){ w+=7; if(w%5==0) break; }\n int q=0; for(int i=0;i<(int)s.size();i++) q+=s[i];\n cout<<f(97)<<\" \"<<f(91)<<\" \"<<sum<<\" \"<<ov<<\" \"<<u<<\" \"<<m<<\" \"<<d<<\" \"<<c<<\" \"<<b<<\" \"<<big<<\" \"<<t<<\" \"<<w<<\" \"<<q<<endl;\n int z=5; for(int i=0;i<3;i++){ int y=i*2; z+= y>2?y:-y; z=z/2; } cout<<z<<endl;\n vector<int> v(3); for(int i=0;i<=3;i++){ v[i]=i; } cout<<v[2]<<endl;\n int zero=0; for(int i=0;i<3;i++){ cout<<i; } cout<<endl; for(int i=0;i<3;i++){ z=10/zero; }\n}";
+const USER = "#include <iostream>\n#include <iomanip>\n#include <vector>\n#include <cmath>\nusing namespace std;\n\n// Chay dung thuat toan cua de bai o truong hop xau nhat, tra ve so phep toan\nlong long demPhepToan(int n, bool hien) {\n    vector<int> a(n + 1);\n    for (int i = 1; i <= n; i++) a[i] = 2 * (n - i + 1);   // toan chan, giam dan\n\n    long long dem = 0;\n    int k = 0;\n    for (int i = 1; i <= n; i++) {\n        int soLan = 0;                     // so lan vong j chay voi i nay\n        for (int j = i + 1; j <= n; j++) {\n            soLan++;\n            dem += 4;                      // +  %  ==  >   (xau nhat: luon xet ca 4)\n            if ((a[i] + a[j]) % 2 == 0 && a[i] > a[j]) {\n                k++;\n                dem++;                     // k++\n            }\n        }\n        if (hien)\n            cout << \"  i = \" << i << \" : vong j chay \" << soLan << \" lan\\n\";\n    }\n    return dem;\n}\n\nint main() {\n    cout << \"BUOC 1: Xem vong lap voi n = 6\\n\";\n    long long t6 = demPhepToan(6, true);\n    cout << \"  Tong so cap = 5+4+3+2+1+0 = 15 = 6*5/2\\n\";\n    cout << \"  So phep toan = 5 * 15 = \" << t6 << \"\\n\\n\";\n\n    cout << \"BUOC 2: Tang n gap doi va dem\\n\";\n    cout << setw(6) << \"n\" << setw(14) << \"T(n) dem\" << setw(14) << \"5n(n-1)/2\"\n         << setw(12) << \"T(n)/n^2\" << setw(14) << \"T(2n)/T(n)\" << setw(10) << \"Bac\" << '\\n';\n\n    cout << fixed << setprecision(4);\n    long long truoc = 0;\n    double bac = 0;\n    for (int n = 10; n <= 5120; n *= 2) {\n        long long t = demPhepToan(n, false);\n        long long congThuc = 5LL * n * (n - 1) / 2;\n\n        cout << setw(6) << n << setw(14) << t << setw(14) << congThuc\n             << setw(12) << (double)t / ((double)n * n);\n        if (truoc == 0) {\n            cout << setw(14) << \"-\" << setw(10) << \"-\";\n        } else {\n            double tiSo = (double)t / truoc;\n            bac = log(tiSo) / log(2.0);    // 2^bac = tiSo\n            cout << setw(14) << tiSo << setw(10) << bac;\n        }\n        cout << '\\n';\n        truoc = t;\n    }\n\n    cout << \"\\nBUOC 3: Ket luan\\n\";\n    cout << \"  - T(n)/n^2 tien ve 2.5 (mot hang so khac 0)\\n\";\n    cout << \"  - n gap doi thi T(n) gap khoang 4 = 2^2 lan\\n\";\n    cout << \"  - Bac do duoc = \" << setprecision(2) << bac << '\\n';\n    cout << \"  => T(n) = 5n(n-1)/2, do phuc tap Theta(n^2)\\n\";\n\n    cout << \"\\nNhan Enter de thoat...\";\n    cin.get();\n    return 0;\n}\n";
+(async () => {
+    const a = await run(MIX, false), b = await run(MIX, true);
+    assert.strictEqual(a.out, b.out, 'đường nhanh khác đường chậm');
+    assert.strictEqual(a.r.exitCode, b.r.exitCode);
+    const t0 = Date.now();
+    const u = await run(USER, false, '\n');
+    assert.strictEqual(u.r.status, 'finished');
+    assert.ok(/5120\s+65523200\s+65523200/.test(u.out), 'thiếu dòng n=5120');
+    assert.ok(Date.now() - t0 < 30000, 'quá chậm: ' + (Date.now() - t0) + ' ms');
+    clearInterval(keep);
+    console.log('cpp-fast: đường nhanh = đường chậm; chương trình đếm phép toán n=5120 xong trong ' + (Date.now() - t0) + ' ms — đạt');
+})().catch((e) => { console.error(e); process.exit(1); });

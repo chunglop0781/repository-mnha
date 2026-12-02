@@ -2,6 +2,10 @@
 
 Menu chính ở `/`, các trang code ở `/code/...` · chỉ cần đăng nhập, không có bước duyệt.
 
+## QUY TẮC BẮT BUỘC (AI sửa repo sau này KHÔNG được bỏ/sửa; thêm code/ngôn ngữ mới cũng tự làm, không cần người dùng nhắc)
+1. **Hiện số giây chạy**: mọi lệnh chạy (emu8086, C++, Java, Python, SQL; ở trình duyệt hay máy chủ) phải hiện thời gian chạy ở dòng "Chạy xong ..., 1.23 s" (`secTag`/`fmtMs` trong `public/js/codeEditor.js`) và gửi `durationMs`/`runMs` (kèm `steps`, `waitMs` nếu có) lên `/code/<lang>/client-result` để **lịch sử chạy** (`public/js/codeHistory.js`, `perfText`) hiện đủ giây như C++.
+2. **Đường chạy nhanh của `public/js/cppJs.js`** (`fastPlan` / `runFastLoop` / `fExpr` / `fStmt`): vòng lặp trong cùng chỉ gồm số học, mảng/vector số nguyên, if/break/continue/return được biên dịch thành closure đồng bộ; có nhật ký hoàn tác nên gặp giá trị lạ thì hoàn tác 1 vòng rồi chạy đường chậm gốc → kết quả luôn y hệt. Giữ nguyên khi thêm tính năng; `opts.noFast=true` tắt để đối chiếu. Chương trình mẫu đếm phép toán (n tới 5120) chạy ~3 giây thay vì quá 60 giây.
+
 ## Lưu trữ GitHub (repo cấu hình bằng GITHUB_*, riêng hoặc dùng chung với dự án khác đều được)
 - Code:    `{user_id}/codes/{emu8086|cpp|java|python|sql}/[thư-mục/...]/file`   (thư mục chỉ tạo được ở đây; thư mục rỗng giữ bằng `.keep`)
 - Kết quả: `{user_id}/result/{emu8086|cpp|java|python|sql}/{timestamp}.json`   (mỗi lần chạy, kể cả lỗi dịch/lỗi chạy)

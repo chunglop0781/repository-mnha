@@ -66,6 +66,8 @@
         var t = String(src || '').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ');
         return /#\s*include\s*"/.test(t) || /\b(freopen|fopen|ifstream|ofstream|fstream|ifstream)\b/.test(t);
     }
+    // QUY TẮC: MỌI lệnh chạy (cpp/java/python/sql/asm, chạy ở trình duyệt hay máy chủ) phải hiện số giây chạy ở dòng "Chạy xong" và gửi durationMs/runMs lên lịch sử. Ngôn ngữ mới thêm sau cũng phải làm vậy.
+    function secTag(ms) { return ms != null && isFinite(Number(ms)) ? ', ' + fmtMs(Number(ms)) : ''; }
     function fmtMs(ms) { return ms < 1000 ? (ms < 10 ? Math.round(ms * 10) / 10 : Math.round(ms)) + ' ms' : (ms / 1000).toFixed(2) + ' s'; }
     function runBrowser() {
         if (wasmRun) return;
@@ -177,7 +179,7 @@
         if (r.asmErrors) termOut.innerHTML = r.asmErrors.map(function (e) { return '<div class="t-err">Dòng ' + e.line + ': ' + esc(e.message) + '</div>'; }).join('');
         setRunning(false); showInput(false);
         var code = r.code, exit = snap ? snap.exitCode : null;
-        info.innerHTML = (r.error ? '<span class="bad">' + esc(r.error) + '</span>' : '<span class="ok">Chạy xong' + (exit != null ? ' (mã thoát ' + exit + ')' : '') + '.</span>') + ' <span id="sv">Đang lưu kết quả lên GitHub...</span>';
+        info.innerHTML = (r.error ? '<span class="bad">' + esc(r.error) + '</span>' : '<span class="ok">Chạy xong' + (exit != null ? ' (mã thoát ' + exit + ')' : '') + secTag(Date.now() - r.startedAt) + '.</span>') + ' <span id="sv">Đang lưu kết quả lên GitHub...</span>';
         api('POST', '/code/emu8086/client-result', {
             file: P.file, dir: P.dir, origin: P.online || undefined, source: code, console: m ? m.screen.raw : '', screen: snap ? snap.screen : [], inputs: m ? m.inputLog : [],
             regs: snap ? snap.regs : null, flags: snap ? snap.flags : null, steps: snap ? snap.steps : 0, exitCode: exit, error: r.error, asmErrors: r.asmErrors || [],
@@ -236,7 +238,7 @@
         }
         var output = '', sqlTables = [];
         window.SourceJs.run({ lang: P.lang, source: source, log: function (t, kind, extra) { output += t; if (extra && extra.sql && extra.sql.length) { extra.sql.forEach(function (rs) { sqlTables.push({ columns: rs.columns, values: rs.values.map(function (r) { return r.map(function (x) { return x == null || typeof x === 'number' ? x : String(x); }); }) }); termOut.appendChild(sqlGrid(rs)); }); return; } var span = document.createElement('span'); if (kind === 'err') span.className = 't-err'; span.textContent = t; termOut.appendChild(span); }, done: function (r) {
-            setRunning(false); info.innerHTML = (r.ok ? '<span class="ok">Chạy xong.</span>' : '<span class="bad">' + esc(r.error || 'Có lỗi khi chạy') + '</span>') + ' <span id="sv">Đang lưu lịch sử...</span>' ;
+            setRunning(false); info.innerHTML = (r.ok ? '<span class="ok">Chạy xong' + secTag(r.durationMs) + '.</span>' : '<span class="bad">' + esc(r.error || 'Có lỗi khi chạy') + '</span>') + ' <span id="sv">Đang lưu lịch sử...</span>' ;
             if (P.lang === 'sql' && r.ok && window.SqlDb && window.SqlJs) {
                 info.insertAdjacentHTML('beforeend', ' <span id="dbsv">Đang lưu database...</span>');
                 SqlDb.save(P.dir || '', P.file, SqlJs.exportState()).then(function (x) { var el = $('dbsv'); if (el) el.textContent = x.saved ? (x.removed ? 'Database trống → đã xoá khỏi codes/sql-db.' : 'Đã lưu database (CSV) ở codes/sql-db.') : 'Database không đổi.'; })
@@ -371,7 +373,7 @@
             }
             showInput(v.status !== 'finished' && v.waiting, v.waitMode);
             if (v.status === 'finished') {
-                var msg = v.error ? '<span class="bad">' + esc(v.error) + '</span>' : '<span class="ok">Chạy xong' + (v.exitCode != null ? ' (mã thoát ' + v.exitCode + ')' : '') + '.</span>';
+                var msg = v.error ? '<span class="bad">' + esc(v.error) + '</span>' : '<span class="ok">Chạy xong' + (v.exitCode != null ? ' (mã thoát ' + v.exitCode + ')' : '') + secTag(v.runMs != null ? v.runMs : v.durationMs) + '.</span>';
                 info.innerHTML = msg + ' <span id="sv">Đang lưu kết quả lên GitHub...</span>';
                 renderOutFiles(v.files); firstAuto = v.autoSaved || null; finish(v); return;
             }

@@ -3409,6 +3409,299 @@
             return diag(msg, node.line, 0, { tok: name, len: name.length, fn: fnDesc(), notes: notes });
         }
 
+        // =====================================================================
+        // ĐƯỜNG CHẠY NHANH cho vòng lặp trong cùng (for/while không chứa vòng lặp, lời gọi hàm, cout...).
+        // Biên dịch thân vòng lặp thành closure đồng bộ (không async/await, biến được gắn sẵn vào ô F[k]).
+        // Mọi ghi đều có nhật ký hoàn tác: gặp giá trị lạ (double, char, chuỗi, chỉ số ngoài phạm vi...) thì
+        // hoàn tác đúng 1 vòng và chạy vòng đó bằng đường chậm gốc → kết quả luôn giống hệt đường chậm.
+        // KHÔNG bỏ/sửa phần này khi sửa trình thông dịch (xem CODE.md).
+        // =====================================================================
+        var FAST_NO = { __fastNo: true }, FAST_BAIL = { __bail: true };
+        var SIG_BREAK = { __signal: 'break' }, SIG_CONT = { __signal: 'continue' };
+        var R_DONE = 1, R_RET = 2, R_BAIL = 3, R_SLICE = 4;
+        var undoLog = [], fastSig = null;
+        function undoAll() {
+            for (var i = undoLog.length - 3; i >= 0; i -= 3) {
+                var o = undoLog[i], k = undoLog[i + 1];
+                if (k === null) o.set(undoLog[i + 2]); else o[k] = undoLog[i + 2];
+            }
+            undoLog.length = 0;
+        }
+        function chk(v) { if (typeof v === 'boolean' || typeof v === 'bigint') return v; throw FAST_BAIL; }
+        function fNo() { throw FAST_NO; }
+        function fCast(v, ty) {                       // = castVal(v, ty) nhưng ghi nhớ intInfo của kiểu số nguyên (tránh regex mỗi lần)
+            var ii = ty.__ii;
+            if (ii === undefined) { ii = (ty.ptr > 0 || ty.base === 'bool' || ty.base === 'char' || !isIntType(ty)) ? null : intInfo(ty.base); Object.defineProperty(ty, '__ii', { value: ii, enumerable: false, writable: true }); }
+            return ii !== null ? wrapInt(v, ii) : castVal(v, ty);
+        }
+        function fSlot(cx, name) {
+            var sc = cx.scopes;
+            for (var i = sc.length - 1; i >= 0; i--) if (Object.prototype.hasOwnProperty.call(sc[i], name)) return sc[i][name];
+            if (Object.prototype.hasOwnProperty.call(cx.idx, name)) return cx.idx[name];
+            var k = cx.slots.length; cx.slots.push(name); cx.idx[name] = k; return k;
+        }
+        function fObj(cx, node) {
+            cx.cost++;
+            if (node.type === 'id') { var k = fSlot(cx, node.val); return function (F) { var b = F[k]; return b.isRef ? b.target.get() : b.val; }; }
+            if (node.type === 'index') {
+                var d = fData(cx, node.obj), ix = fIdx(cx, node.idx);
+                return function (F) { var a = d(F), i = ix(F); if (!(i >= 0 && i < a.length)) throw FAST_BAIL; var e = a[i]; if (e === undefined) throw FAST_BAIL; return e; };
+            }
+            return fNo();
+        }
+        function fData(cx, node) {
+            var o = fObj(cx, node);
+            return function (F) { var x = o(F); if (x && (x.__stl === 'vector' || x.__stl === 'deque')) return x.data; if (Array.isArray(x)) return x; throw FAST_BAIL; };
+        }
+        function fIdx(cx, node) {
+            var e = fExpr(cx, node);
+            return function (F) { var v = e(F); if (typeof v === 'number') return Number.isInteger(v) ? v : Math.trunc(v); return Math.trunc(toNum(v)); };
+        }
+        function fArith(op, a, b, ln, rn, line) {
+            if (typeof a === 'number' && typeof b === 'number') {
+                var x = op === '+' ? a + b : op === '-' ? a - b : op === '*' ? a * b : NaN;
+                if (Number.isSafeInteger(x)) return x;
+            }
+            return binNum(op, a, b, ln, rn, line);
+        }
+        function fBin(cx, node) {
+            var op = node.op, l = fExpr(cx, node.left), r = fExpr(cx, node.right), ln = node.left, rn = node.right, line = node.line;
+            switch (op) {
+                case '&&': return function (F) { return toNum(l(F)) ? !!toNum(r(F)) : false; };
+                case '||': return function (F) { return toNum(l(F)) ? true : !!toNum(r(F)); };
+                case '+': return function (F) { var a = l(F), b = r(F); if (typeof a === 'number' && typeof b === 'number') { var x = a + b; if (Number.isSafeInteger(x)) return x; } return binNum('+', a, b, ln, rn, line); };
+                case '-': return function (F) { var a = l(F), b = r(F); if (typeof a === 'number' && typeof b === 'number') { var x = a - b; if (Number.isSafeInteger(x)) return x; } return binNum('-', a, b, ln, rn, line); };
+                case '*': return function (F) { var a = l(F), b = r(F); if (typeof a === 'number' && typeof b === 'number') { var x = a * b; if (Number.isSafeInteger(x)) return x; } return binNum('*', a, b, ln, rn, line); };
+                case '<': return function (F) { var a = l(F), b = r(F); if (typeof a === 'number' && typeof b === 'number') return a < b; return binNum('<', a, b, ln, rn, line); };
+                case '<=': return function (F) { var a = l(F), b = r(F); if (typeof a === 'number' && typeof b === 'number') return a <= b; return binNum('<=', a, b, ln, rn, line); };
+                case '>': return function (F) { var a = l(F), b = r(F); if (typeof a === 'number' && typeof b === 'number') return a > b; return binNum('>', a, b, ln, rn, line); };
+                case '>=': return function (F) { var a = l(F), b = r(F); if (typeof a === 'number' && typeof b === 'number') return a >= b; return binNum('>=', a, b, ln, rn, line); };
+                case '==': return function (F) { var a = l(F), b = r(F); if (typeof a === 'number' && typeof b === 'number') return a == b; return binNum('==', a, b, ln, rn, line); };
+                case '!=': return function (F) { var a = l(F), b = r(F); if (typeof a === 'number' && typeof b === 'number') return a != b; return binNum('!=', a, b, ln, rn, line); };
+                case '%': return function (F) { var a = l(F), b = r(F); if (typeof a === 'number' && typeof b === 'number' && b !== 0 && Number.isInteger(a) && Number.isInteger(b)) return a % b; return binNum('%', a, b, ln, rn, line); };
+                case '/': case '<<': case '>>': case '&': case '|': case '^':
+                    return function (F) { var a = l(F), b = r(F); return binNum(op, a, b, ln, rn, line); };
+            }
+            return fNo();
+        }
+        function fStep(old, delta, line) {
+            if (typeof old === 'number') { var nv = old + delta; return Number.isSafeInteger(nv) ? nv : arith('+', old, delta, line); }
+            return arith('+', typeof old === 'bigint' ? old : toNum(old), delta, line);
+        }
+        function fIncDec(cx, node, prefix) {
+            var delta = node.op === '++' ? 1 : -1, line = node.line, t = node.expr;
+            if (t.type === 'id') {
+                var k = fSlot(cx, t.val);
+                return function (F) {
+                    var b = F[k], old, nv;
+                    if (b.isRef) {
+                        var tg = b.target; old = tg.get(); if (typeof old !== 'number') old = chk(old);
+                        nv = fStep(old, delta, line); undoLog.push(tg, null, old); tg.set(nv); return prefix ? tg.get() : old;
+                    }
+                    old = b.val; if (typeof old !== 'number') old = chk(old);
+                    nv = fStep(old, delta, line); undoLog.push(b, 'val', old);
+                    b.val = b.ty ? fCast(nv, b.ty) : nv;
+                    return prefix ? b.val : old;
+                };
+            }
+            if (t.type === 'index') {
+                var d = fData(cx, t.obj), ix = fIdx(cx, t.idx);
+                return function (F) {
+                    var a = d(F), i = ix(F); if (!(i >= 0 && i < a.length)) throw FAST_BAIL;
+                    var old = a[i]; if (typeof old !== 'number') old = chk(old);
+                    var nv = fStep(old, delta, line); undoLog.push(a, i, old); a[i] = nv;
+                    return prefix ? nv : old;
+                };
+            }
+            return fNo();
+        }
+        function fAssign(cx, node) {
+            var t = node.left, op = node.op, bop = op === '=' ? null : op.slice(0, -1), line = node.line, rn = node.right;
+            if (['=', '+=', '-=', '*=', '/=', '%=', '<<=', '>>=', '&=', '|=', '^='].indexOf(op) < 0) return fNo();
+            if (t.type === 'id') {
+                var k = fSlot(cx, t.val), r = fExpr(cx, node.right);
+                return function (F) {
+                    var rhs = r(F); if (typeof rhs !== 'number') rhs = chk(rhs);
+                    var b = F[k], cur, res;
+                    if (b.isRef) {
+                        var tg = b.target; cur = tg.get();
+                        if (bop) { if (typeof cur !== 'number') cur = chk(cur); res = fArith(bop, cur, rhs, null, rn, line); } else res = rhs;
+                        undoLog.push(tg, null, tg.get()); tg.set(res); return tg.get();
+                    }
+                    if (bop) { cur = b.val; if (typeof cur !== 'number') cur = chk(cur); res = fArith(bop, cur, rhs, null, rn, line); } else res = rhs;
+                    undoLog.push(b, 'val', b.val);
+                    b.val = b.ty ? fCast(res, b.ty) : res;
+                    return b.val;
+                };
+            }
+            if (t.type === 'index') {
+                var d = fData(cx, t.obj), ix = fIdx(cx, t.idx), r2 = fExpr(cx, node.right);
+                return function (F) {
+                    var a = d(F), i = ix(F), rhs = r2(F); if (typeof rhs !== 'number') rhs = chk(rhs);
+                    if (!(i >= 0 && i < a.length)) throw FAST_BAIL;
+                    var res;
+                    if (bop) { var cur = a[i]; if (typeof cur !== 'number') cur = chk(cur); res = fArith(bop, cur, rhs, null, rn, line); } else res = rhs;
+                    undoLog.push(a, i, a[i]); a[i] = res; return res;
+                };
+            }
+            return fNo();
+        }
+        function fExpr(cx, node) {
+            cx.cost++;
+            if (!node) return fNo();
+            switch (node.type) {
+                case 'lit': {
+                    var lv = node.val;
+                    if (node.kind === 'char' || node.kind === 'str' || (typeof lv !== 'number' && typeof lv !== 'boolean' && typeof lv !== 'bigint')) return fNo();
+                    return function () { return lv; };
+                }
+                case 'id': {
+                    var k = fSlot(cx, node.val);
+                    return function (F) { var b = F[k], v = b.isRef ? b.target.get() : b.val; if (typeof v === 'number') return v; return chk(v); };
+                }
+                case 'bin': return fBin(cx, node);
+                case 'assign': return fAssign(cx, node);
+                case 'postfix': return fIncDec(cx, node, false);
+                case 'index': {
+                    var d = fData(cx, node.obj), ix = fIdx(cx, node.idx);
+                    return function (F) { var a = d(F), i = ix(F); if (!(i >= 0 && i < a.length)) throw FAST_BAIL; var v = a[i]; if (typeof v === 'number') return v; if (v === undefined) throw FAST_BAIL; return chk(v); };
+                }
+                case 'unary': {
+                    if (node.op === '++' || node.op === '--') return fIncDec(cx, node, true);
+                    if (['-', '+', '!', '~'].indexOf(node.op) < 0) return fNo();
+                    var e = fExpr(cx, node.expr), op = node.op;
+                    return function (F) {
+                        var uv = e(F);
+                        if (op === '-') return typeof uv === 'bigint' ? normBig(-uv) : -toNum(uv);
+                        if (op === '+') return typeof uv === 'bigint' ? uv : toNum(uv);
+                        if (op === '!') return !(typeof uv === 'bigint' ? uv !== 0n : toNum(uv));
+                        return typeof uv === 'bigint' ? normBig(-uv - 1n) : -Math.trunc(toNum(uv)) - 1;
+                    };
+                }
+                case 'ternary': {
+                    var c = fExpr(cx, node.cond), a1 = fExpr(cx, node.t), a2 = fExpr(cx, node.f);
+                    return function (F) { return toNum(c(F)) ? a1(F) : a2(F); };
+                }
+                case 'cast': {
+                    var ty = node.target;
+                    if (!ty || ty.ptr > 0 || !(isIntType(ty) || ty.base === 'bool')) return fNo();
+                    var ce = fExpr(cx, node.expr);
+                    return function (F) { return castVal(ce(F), ty); };
+                }
+                case 'call': {
+                    var cl = node.callee;
+                    if (cl && cl.type === 'member' && cl.prop === 'size' && node.args.length === 0) {
+                        var so = fObj(cx, cl.obj);
+                        return function (F) { var x = so(F); if (x && (x.__stl === 'vector' || x.__stl === 'deque')) return x.data.length; throw FAST_BAIL; };
+                    }
+                    return fNo();
+                }
+            }
+            return fNo();
+        }
+        function fStmt(cx, st) {
+            cx.cost++;
+            if (!st) return fNo();
+            switch (st.type) {
+                case 'empty': return function () { };
+                case 'expr_stmt': { var e = fExpr(cx, st.expr); return function (F) { e(F); }; }
+                case 'break': return function () { return SIG_BREAK; };
+                case 'continue': return function () { return SIG_CONT; };
+                case 'return': {
+                    var re = st.val ? fExpr(cx, st.val) : null;
+                    return function (F) { return { __signal: 'return', val: re ? re(F) : 0 }; };
+                }
+                case 'block': {
+                    cx.scopes.push({});
+                    var fs = st.stmts.map(function (s) { return fStmt(cx, s); });
+                    cx.scopes.pop();
+                    var n = fs.length;
+                    return function (F) { for (var i = 0; i < n; i++) { var s = fs[i](F); if (s) return s; } };
+                }
+                case 'if': {
+                    var c = fExpr(cx, st.cond);
+                    cx.scopes.push({}); var th = fStmt(cx, st.thenB); cx.scopes.pop();
+                    var el = null;
+                    if (st.elseB) { cx.scopes.push({}); el = fStmt(cx, st.elseB); cx.scopes.pop(); }
+                    return function (F) { if (toNum(c(F))) return th(F); if (el) return el(F); };
+                }
+                case 'vardecl': {
+                    var parts = st.decls.map(function (d) {
+                        var ty = d.varType;
+                        if ((d.dims && d.dims.length) || !ty || ty.ptr > 0 || ty.isRef || !(isIntType(ty) || ty.base === 'bool')) return fNo();
+                        if (d.init && (d.init.type === 'ctor_args' || d.init.type === 'init_list')) return fNo();
+                        var ie = d.init ? fExpr(cx, d.init) : null;
+                        var k = cx.slots.length; cx.slots.push(null);
+                        cx.scopes[cx.scopes.length - 1][d.name] = k;
+                        return function (F) { var v = ie ? fCast(ie(F), ty) : defaultVal(ty, []); var b = F[k]; b.val = v; b.ty = ty; };
+                    });
+                    return function (F) { for (var i = 0; i < parts.length; i++) parts[i](F); };
+                }
+            }
+            return fNo();
+        }
+        function fastPlan(stmt) {
+            if (stmt.__fp !== undefined) return stmt.__fp;
+            if (opts.noFast) { stmt.__fp = false; return false; }
+            var plan = false;
+            try {
+                var cx = { slots: [], idx: {}, scopes: [{}], cost: 0 };
+                var cond = stmt.cond ? fExpr(cx, stmt.cond) : null;
+                var body = fStmt(cx, stmt.body);
+                var step = stmt.type === 'for' && stmt.step ? fExpr(cx, stmt.step) : null;
+                plan = { slots: cx.slots, cost: Math.max(1, cx.cost), bails: 0, iters: 0, off: false, run: null };
+                plan.run = function (F) {
+                    var cnt = 0, r;
+                    for (;;) {
+                        try {
+                            if (cond && !toNum(cond(F))) { r = R_DONE; }
+                            else {
+                                var s = body(F);
+                                if (s === SIG_BREAK) r = R_DONE;
+                                else if (s && s.__signal === 'return') { fastSig = s; r = R_RET; }
+                                else { if (step) step(F); r = 0; }
+                            }
+                        } catch (e) {
+                            if (e === FAST_BAIL || e instanceof Error) { undoAll(); steps += cnt * plan.cost; plan.iters += cnt; return R_BAIL; }
+                            undoLog.length = 0; steps += cnt * plan.cost; throw e;
+                        }
+                        undoLog.length = 0;
+                        if (r) { steps += (cnt + 1) * plan.cost; plan.iters += cnt + 1; return r; }
+                        if ((++cnt & 255) === 0 && Date.now() - lastYieldAt >= SLICE_MS) { steps += cnt * plan.cost; plan.iters += cnt; return R_SLICE; }
+                    }
+                };
+            } catch (e) { plan = false; }
+            stmt.__fp = plan;
+            return plan;
+        }
+        // trả FAST_NO nếu không chạy nhanh được (để đường chậm gốc làm tiếp); null = vòng lặp kết thúc; hoặc tín hiệu return
+        async function runFastLoop(stmt, env) {
+            var plan = fastPlan(stmt);
+            var F = new Array(plan.slots.length);
+            for (var k = 0; k < F.length; k++) {
+                var nm = plan.slots[k];
+                if (nm === null) F[k] = { val: 0, ty: null };
+                else { var bx = resolveVar(env, nm); if (!bx) { stmt.__fp = false; return FAST_NO; } F[k] = bx; }
+            }
+            for (;;) {
+                var rr = R_BAIL;
+                if (!plan.off) rr = plan.run(F);
+                if (rr === R_DONE) return null;
+                if (rr === R_RET) return fastSig;
+                if (rr === R_SLICE) {
+                    checkStop(); if (heapNearLimit()) throw memOver('heap');
+                    await yieldNow(); lastYieldAt = Date.now(); checkStop();
+                    continue;
+                }
+                if (!plan.off) { plan.bails++; if (plan.bails > 50 && plan.iters < plan.bails * 200) plan.off = true; }
+                // một vòng bằng đường chậm gốc
+                if (stmt.cond && !toNum(await evalExpr(stmt.cond, env))) return null;
+                var sg = await execStmt(stmt.body, env);
+                if (sg) { if (sg.__signal === 'break') return null; if (sg.__signal === 'return') return sg; }
+                if (stmt.type === 'for' && stmt.step) await evalExpr(stmt.step, env);
+            }
+        }
+
         async function execBlock(block, env) {
             var bEnv = { parent: env, vars: {} };
             for (var i = 0; i < block.stmts.length; i++) {
@@ -3463,6 +3756,7 @@
                     if (stmt.elseB) return execStmt(stmt.elseB, env);
                     return null;
                 case 'while':
+                    if (fastPlan(stmt)) { var fwr = await runFastLoop(stmt, env); if (fwr !== FAST_NO) return fwr; }
                     while (toNum(await evalExpr(stmt.cond, env))) {
                         var ws = await execStmt(stmt.body, env);
                         if (ws) {
@@ -3486,6 +3780,7 @@
                         if (stmt.init.type === 'vardecl') await execVarDecls(stmt.init.decls, fEnv);
                         else await evalExpr(stmt.init, fEnv);
                     }
+                    if (fastPlan(stmt)) { var ffr = await runFastLoop(stmt, fEnv); if (ffr !== FAST_NO) return ffr; }
                     while (!stmt.cond || toNum(await evalExpr(stmt.cond, fEnv))) {
                         var fs = await execStmt(stmt.body, fEnv);
                         if (fs) {
