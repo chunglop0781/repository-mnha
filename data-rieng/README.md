@@ -48,4 +48,10 @@ data-rieng/users.json   data-rieng/<user_id>/codes/cpp/...   data-rieng/mnha-fil
 - `hook.js` đặt `GITHUB_OWNER/REPO/BRANCH` = repo tài khoản (và `GITHUB_TOKEN` = `ACCOUNT_GITHUB_TOKEN` nếu có) TRƯỚC khi `config/github.js` nạp.
 - Link `github.com/.../blob|tree/...` và `raw.githubusercontent.com/...` tự có `data-rieng/`. Nếu bạn tự đặt `MEDIA_RAW_BASE` thì thêm `/data-rieng` vào cuối.
 - Tắt: `ACCOUNT_DATA_SPLIT=off` (dữ liệu ở lại `GITHUB_REPO` cũ, như trước).
-- **Dữ liệu cũ không tự chuyển**: thư mục code đang trống trên web vì repo mới chưa có `data-rieng/<user_id>/...`. Hãy chép các thư mục `<user_id>/` từ repo cũ vào `data-rieng/` của repo tài khoản.
+- **Dữ liệu cũ không tự chuyển** — dùng script (an toàn, chạy lại nhiều lần được; không đè `users.json` hay file đã có):
+  ```
+  # Repo cũ đã gắn sẵn: hunganhcodeserver/repository-mnha-database (đổi bằng LEGACY_REPO nếu cần). Chỉ cần ACCOUNT_REPO + token trong .env.
+  npm run migrate:to-account            # chạy thử, chỉ liệt kê
+  npm run migrate:to-account -- --apply # chép thật vào data-rieng/ (gộp cả repo cũ-1, -2…)
+  ```
+  Sau đó vào `/connect`: App ID / Installation ID, private key và danh sách web kết nối hiện lại. Sổ repo xoay vòng cũ (`github/repos/index.json`) cố ý không chép — repo tài khoản bắt đầu sổ mới.
