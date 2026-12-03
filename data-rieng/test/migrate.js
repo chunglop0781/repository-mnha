@@ -1,45 +1,35 @@
-// Kiểm tra scripts/migrate-to-account.js với GitHub giả (2 repo trong RAM).
+// scripts/migrate-data-rieng.js với GitHub giả: chuyển <uid>/… → data-rieng/<uid>/… tại chỗ, không đụng v-s/*.
 'use strict';
 const assert = require('assert');
-const { migrate } = require('../../scripts/migrate-to-account');
-
+const { migrate } = require('../../scripts/migrate-data-rieng');
+const U1 = '6b0e8aa6ed3efd44d8782840', U2 = '6ab3d694415010bf620349e5';
 const repos = {
-    'o/old': { files: { 'v-s/github-app.json': 'KEY', 'u1/codes/cpp/a.cpp': 'int main(){}', 'github/repos/index.json': '{}', 'users.json': 'OLD' } },
-    'o/old-1': { files: { 'u1/media/p.png': 'PNG' } },
-    'o/acct': { files: { 'data-rieng/users.json': 'NEW', 'data-rieng/u1/codes/cpp/a.cpp': 'EDITED' }, commits: 0 }
+    'o/db': { c: 0, f: { [`${U1}/codes/cpp/a.cpp`]: 'A', 'v-s/index.json': 'IDX', [`data-rieng/${U1}/codes/cpp/b.cpp`]: 'B', [`${U1}/codes/cpp/b.cpp`]: 'B' } },
+    'o/db-1': { c: 0, f: { [`${U2}/codes/files/x.bin`]: 'X', 'usage/w.json': 'U' } }
 };
-const sha = (s) => 'sha:' + Buffer.from(s).toString('hex');
-const blobs = new Map();
-const mk = () => ({
+const octokit = {
     repos: { get: async ({ owner, repo }) => { if (!repos[`${owner}/${repo}`]) throw Object.assign(new Error('nf'), { status: 404 }); return {}; } },
     git: {
-        getTree: async ({ owner, repo }) => ({ data: { truncated: false, tree: Object.entries(repos[`${owner}/${repo}`].files).map(([path, c]) => ({ path, type: 'blob', sha: sha(c) })) } }),
-        getBlob: async ({ owner, repo, file_sha }) => { const f = Object.values(repos[`${owner}/${repo}`].files).find((c) => sha(c) === file_sha); return { data: { content: Buffer.from(f).toString('base64') } }; },
-        createBlob: async ({ content }) => { const c = Buffer.from(content, 'base64').toString(); blobs.set(sha(c), c); return { data: { sha: sha(c) } }; },
-        getRef: async () => ({ data: { object: { sha: 'h' } } }), getCommit: async () => ({ data: { tree: { sha: 'bt' } } }),
-        createTree: async ({ owner, repo, tree }) => { repos[`${owner}/${repo}`]._pending = tree; return { data: { sha: 't' } }; },
+        getTree: async ({ owner, repo }) => ({ data: { truncated: false, tree: Object.entries(repos[`${owner}/${repo}`].f).map(([path, c]) => ({ path, type: 'blob', sha: 's' + c })) } }),
+        getRef: async () => ({ data: { object: { sha: 'h' } } }), getCommit: async () => ({ data: { tree: { sha: 'b' } } }),
+        createTree: async ({ owner, repo, tree }) => { repos[`${owner}/${repo}`].p = tree; return { data: { sha: 't' } }; },
         createCommit: async () => ({ data: { sha: 'c' } }),
-        updateRef: async ({ owner, repo }) => { const r = repos[`${owner}/${repo}`]; for (const e of r._pending) r.files[e.path] = blobs.get(e.sha); r.commits++; return {}; }
+        updateRef: async ({ owner, repo }) => { const r = repos[`${owner}/${repo}`]; for (const e of r.p) { if (e.sha === null) delete r.f[e.path]; else r.f[e.path] = e.sha.slice(1); } r.c++; return {}; }
     }
-});
-const base = { mk, legacy: { repo: { owner: 'o', repo: 'old' }, token: 't', branch: 'main' }, account: { repo: { owner: 'o', repo: 'acct' }, token: 't', branch: 'main' }, log: () => {} };
-
+};
+const base = { octokit, owner: 'o', repo: 'db', log: () => {} };
 (async () => {
-    let r = await migrate({ ...base, apply: false });
-    assert.deepStrictEqual([r.todo, r.copied, repos["o/acct"].commits], [2, 0, 0]);       // a.cpp đã có (khác nội dung) → giữ; chạy thử không ghi
-    console.log('✓ chạy thử: liệt kê đúng, không ghi gì');
+    let r = await migrate({ ...base });
+    assert.deepStrictEqual([r.total, r.moved, repos['o/db'].c], [3, 0, 0]);
+    console.log('✓ chạy thử: đếm đúng (kể cả repo -1), không ghi gì');
     r = await migrate({ ...base, apply: true });
-    const f = repos['o/acct'].files;
-    assert.strictEqual(f['data-rieng/v-s/github-app.json'], 'KEY');
-    assert.strictEqual(f['data-rieng/u1/media/p.png'], 'PNG');                             // từ repo xoay vòng old-1
-    assert.strictEqual(f['data-rieng/users.json'], 'NEW');                                 // không đè tài khoản
-    assert.strictEqual(f['data-rieng/u1/codes/cpp/a.cpp'], 'EDITED');                      // không đè file đã có
-    assert(!('data-rieng/github/repos/index.json' in f));                                  // bỏ sổ repo xoay vòng cũ
-    console.log('✓ chép thật: giữ cấu trúc, gộp repo -1, không đè users.json / file đã có');
+    const a = repos['o/db'].f, b = repos['o/db-1'].f;
+    assert.strictEqual(a[`data-rieng/${U1}/codes/cpp/a.cpp`], 'A'); assert(!(`${U1}/codes/cpp/a.cpp` in a));
+    assert(!(`${U1}/codes/cpp/b.cpp` in a) && a[`data-rieng/${U1}/codes/cpp/b.cpp`] === 'B');      // đã có bản giống → chỉ xoá bản gốc
+    assert.strictEqual(b[`data-rieng/${U2}/codes/files/x.bin`], 'X');
+    assert(a['v-s/index.json'] === 'IDX' && b['usage/w.json'] === 'U');                             // sổ kết nối giữ ở gốc
+    console.log('✓ chuyển thật: data-rieng/<uid>/… ở cả repo chính lẫn -1; v-s/usage không đụng');
     r = await migrate({ ...base, apply: true });
-    assert.strictEqual(r.todo, 0);
-    console.log('✓ chạy lại: không còn gì để chép (an toàn khi chạy nhiều lần)');
-    r = await migrate({ ...base, apply: true, overwrite: true });
-    assert.strictEqual(repos['o/acct'].files['data-rieng/u1/codes/cpp/a.cpp'], 'int main(){}');
-    console.log('✓ --overwrite: ghi đè file đã có\n\nTất cả đạt');
+    assert.strictEqual(r.total, 0);
+    console.log('✓ chạy lại: không còn gì để chuyển\n\nTất cả đạt');
 })().catch((e) => { console.error('✗', e); process.exit(1); });

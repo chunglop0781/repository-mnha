@@ -36,22 +36,23 @@ Giữ nguyên cách cũ: đếm cứ cộng vào **MongoDB** (`MONGODB_URI`), h�
 - Tài khoản đã lỡ tạo ở MongoDB **không** tự chuyển sang repo mới: đăng ký lại, hoặc với admin chính dùng `seed-admin.js`.
 - Muốn cắt lịch sử commit repo tài khoản: chạy `scripts/prune-history.js` với `GITHUB_REPO=repository-mnha-account` (cron cũ chỉ cắt repo dữ liệu).
 
-## Code + tài liệu cũng nằm trong repo tài khoản (prefix.js)
+## Code + file người dùng nằm dưới data-rieng/ của repo DỮ LIỆU (prefix.js)
 
-Khi có `ACCOUNT_REPO`, **toàn bộ** dữ liệu app (code, tài liệu, file tải lên, sổ file, cookie, danh sách repo xoay vòng…) được ghi vào repo tài khoản, dưới thư mục `data-rieng/` (đổi bằng `ACCOUNT_DIR`):
+Repo tài khoản (`ACCOUNT_REPO`, vd `repository-mnha-account`) chỉ chứa tài khoản: `data-rieng/users.json`, `otps.json`, `login-attempts.json`.
+Code, tài liệu, file người dùng nằm ở repo **dữ liệu** (`GITHUB_REPO`, vd `repository-mnha-database`, và các repo xoay vòng `-1, -2…`):
 
 ```
-data-rieng/users.json   data-rieng/<user_id>/codes/cpp/...   data-rieng/mnha-files.json
+repository-mnha-database/data-rieng/6b0e8aa6ed3efd44d8782840/codes/cpp/...
+repository-mnha-database-1/data-rieng/6ab3d694415010bf620349e5/codes/files/...
 ```
 
-- Làm ở tầng Octokit (`prefix.js`): code cũ vẫn dùng đường dẫn `"<user_id>/codes/cpp/..."`, request ra GitHub tự thêm `data-rieng/`, cây thư mục trả về tự cắt đi. Repo xoay vòng `<repo>-1, -2…` cùng chủ cũng áp; repo khác không đụng.
-- `hook.js` đặt `GITHUB_OWNER/REPO/BRANCH` = repo tài khoản (và `GITHUB_TOKEN` = `ACCOUNT_GITHUB_TOKEN` nếu có) TRƯỚC khi `config/github.js` nạp.
+- Làm ở tầng Octokit (`prefix.js`): code cũ vẫn dùng `"<user_id>/codes/..."`; request ra GitHub tự thêm `data-rieng/`, cây thư mục trả về tự cắt đi.
+- **Chỉ đường dẫn bắt đầu bằng `<user_id>` (24 hex)** được thêm tiền tố. `v-s/*` (sổ web kết nối, GitHub App, Cloudflare), `usage/*`, `github/repos/*`, `cookies/*`… vẫn ở GỐC repo dữ liệu → web kết nối và số đếm dùng chung như trước.
 - Link `github.com/.../blob|tree/...` và `raw.githubusercontent.com/...` tự có `data-rieng/`. Nếu bạn tự đặt `MEDIA_RAW_BASE` thì thêm `/data-rieng` vào cuối.
-- Tắt: `ACCOUNT_DATA_SPLIT=off` (dữ liệu ở lại `GITHUB_REPO` cũ, như trước).
-- **Dữ liệu cũ không tự chuyển** — dùng script (an toàn, chạy lại nhiều lần được; không đè `users.json` hay file đã có):
+- Tắt: `ACCOUNT_DATA_SPLIT=off` (file người dùng ở gốc repo như trước).
+- **Dữ liệu cũ ở gốc** (`<user_id>/…`) bị ẩn cho đến khi chuyển. Chuyển tại chỗ (không tải lại nội dung, chạy lại được):
   ```
-  # Repo cũ đã gắn sẵn: hunganhcodeserver/repository-mnha-database (đổi bằng LEGACY_REPO nếu cần). Chỉ cần ACCOUNT_REPO + token trong .env.
-  npm run migrate:to-account            # chạy thử, chỉ liệt kê
-  npm run migrate:to-account -- --apply # chép thật vào data-rieng/ (gộp cả repo cũ-1, -2…)
+  npm run migrate:data-rieng            # chạy thử: đếm file cần chuyển (cả repo -1, -2…)
+  npm run migrate:data-rieng -- --apply # chuyển thật: <user_id>/… → data-rieng/<user_id>/…
   ```
-  Sau đó vào `/connect`: App ID / Installation ID, private key và danh sách web kết nối hiện lại. Sổ repo xoay vòng cũ (`github/repos/index.json`) cố ý không chép — repo tài khoản bắt đầu sổ mới.
+  Cần `GITHUB_OWNER`, `GITHUB_REPO`, `GITHUB_TOKEN` (repo dữ liệu) trong `.env`.

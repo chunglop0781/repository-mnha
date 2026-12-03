@@ -3,19 +3,23 @@
 // Làm ở tầng gọi API GitHub (hook của Octokit) nên code cũ vẫn dùng đường dẫn như trước ("<user_id>/codes/cpp/...") mà không phải sửa:
 //   • request: contents/{path}, git/trees (createTree), commits?path → thêm tiền tố;
 //   • response: cây thư mục (getTree) chỉ giữ file trong thư mục con rồi cắt tiền tố; path trả về cũng cắt.
-// Chỉ áp cho repo tài khoản (và các repo xoay vòng <repo>-1, -2… cùng chủ); repo khác (media, dự phòng…) không đụng.
+// Chỉ áp cho repo DỮ LIỆU (GITHUB_REPO và các repo xoay vòng <repo>-1, -2… cùng chủ) và CHỈ cho đường dẫn bắt đầu bằng <user_id> (24 hex).
+// Mọi đường dẫn khác (v-s/*, usage/*, github/repos/*, cookies/*, data-rieng/users.json…) giữ nguyên ở gốc repo → sổ web kết nối dùng chung như cũ.
 'use strict';
 
 function makePrefix({ owner, repo, dir }) {
     const own = String(owner).toLowerCase(), rp = String(repo).toLowerCase();
     const pre = String(dir || '').replace(/^\/+|\/+$/g, '');
+    const UID = /^[0-9a-f]{24}(?:\/|$)/;
     const add = (p) => {
         const s = String(p || '').replace(/^\/+/, '');
-        if (!pre) return s;
-        if (s === pre || s.startsWith(pre + '/')) return s;      // đã có tiền tố → không thêm lần 2
-        return s ? `${pre}/${s}` : pre;
+        return pre && UID.test(s) ? `${pre}/${s}` : s;           // chỉ <user_id>/… ; đã có tiền tố (data-rieng/…) thì không khớp UID → giữ nguyên
     };
-    const strip = (p) => (pre && typeof p === 'string' && p.startsWith(pre + '/') ? p.slice(pre.length + 1) : p);
+    const strip = (p) => {
+        if (!pre || typeof p !== 'string' || !p.startsWith(pre + '/')) return p;
+        const rest = p.slice(pre.length + 1);
+        return UID.test(rest) ? rest : p;
+    };
     const urlOf = (o) => String((o && o.url) || '');
 
     function match(o) {
@@ -36,7 +40,9 @@ function makePrefix({ owner, repo, dir }) {
         if (/\/git\/trees\/\{tree_sha\}/.test(u) && Array.isArray(d.tree)) {
             const keep = [];
             for (const t of d.tree) {
-                if (!t || typeof t.path !== 'string' || !t.path.startsWith(pre + '/')) continue;   // ngoài thư mục con → bỏ
+                if (!t || typeof t.path !== 'string') continue;
+                if (UID.test(t.path)) continue;                    // <user_id>/… ở GỐC = dữ liệu cũ chưa chuyển vào data-rieng/ → ẩn (chạy npm run migrate:data-rieng)
+                if (t.path === pre) continue;                      // chính thư mục data-rieng
                 keep.push({ ...t, path: strip(t.path) });
             }
             d.tree = keep;

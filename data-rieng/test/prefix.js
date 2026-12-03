@@ -1,7 +1,7 @@
 // Kiểm tra prefix.js với Octokit giả (đúng ngữ nghĩa hook): đường dẫn code cũ ("<uid>/codes/cpp/a.cpp") ra mạng thành "data-rieng/<uid>/…", cây thư mục về lại không tiền tố.
 'use strict';
 const assert = require('assert');
-const px = require('../prefix').install({ owner: 'Acme', repo: 'acct', dir: 'data-rieng' });
+const px = require('../prefix').install({ owner: 'Acme', repo: 'db', dir: 'data-rieng' });
 const ge = require('../../utils/githubErrors');
 
 // Octokit GIẢ có đúng ngữ nghĩa hook của Octokit 19: options giữ url dạng template ('/repos/{owner}/{repo}/contents/{path}'),
@@ -34,59 +34,68 @@ function fakeOctokit() {
 }
 const mk = () => ge.attachRateLimitGuard(fakeOctokit());
 
+const U = '6b0e8aa6ed3efd44d8782840', V = '6ab3d694415010bf620349e5';
 (async () => {
     const o = mk();
-    // 1. ghi / đọc file → tiền tố trong URL; path trả về bị cắt
-    reply = () => ({ path: 'data-rieng/u1/codes/cpp/a.cpp', sha: 's', content: { path: 'data-rieng/u1/codes/cpp/a.cpp' } });
-    let r = await o.repos.getContent({ owner: 'acme', repo: 'acct', path: 'u1/codes/cpp/a.cpp', ref: 'main' });
-    assert(seen.at(-1).url.includes('/contents/data-rieng/u1/codes/cpp/a.cpp'), seen.at(-1).url);
-    assert.strictEqual(r.data.path, 'u1/codes/cpp/a.cpp');
-    console.log('✓ getContent: thêm tiền tố vào request, cắt khỏi path trả về');
+    // 1. đọc/ghi file người dùng → data-rieng/<uid>/…; path trả về bị cắt
+    reply = () => ({ path: `data-rieng/${U}/codes/cpp/a.cpp`, sha: 's', content: { path: `data-rieng/${U}/codes/cpp/a.cpp` } });
+    let r = await o.repos.getContent({ owner: 'acme', repo: 'db', path: `${U}/codes/cpp/a.cpp`, ref: 'main' });
+    assert(seen.at(-1).url.includes(`/contents/data-rieng/${U}/codes/cpp/a.cpp`), seen.at(-1).url);
+    assert.strictEqual(r.data.path, `${U}/codes/cpp/a.cpp`);
+    console.log('✓ file người dùng: thêm data-rieng/ vào request, cắt khỏi path trả về');
 
-    // 2. cây thư mục: chỉ giữ file trong data-rieng/, cắt tiền tố
+    // 2. đường dẫn KHÔNG phải user (sổ web kết nối, usage, tài khoản…) giữ nguyên ở gốc
+    reply = () => ({ path: 'v-s/index.json' });
+    for (const p of ['v-s/index.json', 'usage/week-48/index.json', 'github/repos/index.json', 'data-rieng/users.json']) {
+        await o.repos.getContent({ owner: 'acme', repo: 'db', path: p });
+        assert(seen.at(-1).url.endsWith('/contents/' + p), seen.at(-1).url);
+    }
+    console.log('✓ v-s/*, usage/*, github/*, data-rieng/users.json giữ nguyên (web kết nối dùng chung)');
+
+    // 3. cây thư mục: <uid>/ ở gốc (chưa chuyển) bị ẩn; data-rieng/<uid>/ cắt tiền tố; file khác giữ nguyên
     reply = () => ({ truncated: false, tree: [
-        { path: 'README.md', type: 'blob', sha: '1' }, { path: 'data-rieng', type: 'tree', sha: '2' },
-        { path: 'data-rieng/users.json', type: 'blob', sha: '3' }, { path: 'data-rieng/u1/codes/cpp/a.cpp', type: 'blob', sha: '4' }] });
-    r = await o.git.getTree({ owner: 'Acme', repo: 'acct', tree_sha: 'main', recursive: '1' });
-    assert.deepStrictEqual(r.data.tree.map((t) => t.path), ['users.json', 'u1/codes/cpp/a.cpp']);
-    console.log('✓ getTree: bỏ file ngoài data-rieng/, cắt tiền tố');
+        { path: 'v-s', type: 'tree', sha: '0' }, { path: 'v-s/index.json', type: 'blob', sha: '1' },
+        { path: `${V}/codes/files/old.bin`, type: 'blob', sha: '2' }, { path: 'data-rieng', type: 'tree', sha: '3' },
+        { path: `data-rieng/${U}/codes/cpp/a.cpp`, type: 'blob', sha: '4' }, { path: 'data-rieng/users.json', type: 'blob', sha: '5' }] });
+    r = await o.git.getTree({ owner: 'Acme', repo: 'db', tree_sha: 'main', recursive: '1' });
+    assert.deepStrictEqual(r.data.tree.map((t) => t.path), ['v-s', 'v-s/index.json', `${U}/codes/cpp/a.cpp`, 'data-rieng/users.json']);
+    console.log('✓ getTree: cắt tiền tố, ẩn dữ liệu cũ chưa chuyển, giữ file khác');
 
-    // 3. createTree (commitFiles) thêm tiền tố, giữ sha:null khi xoá
+    // 4. createTree: chỉ đường dẫn <uid> được thêm tiền tố; xoá (sha:null) giữ nguyên
     reply = () => ({ sha: 't' });
-    await o.git.createTree({ owner: 'Acme', repo: 'acct', base_tree: 'b', tree: [
-        { path: 'u1/a.txt', mode: '100644', type: 'blob', sha: 'x' }, { path: 'u1/old.txt', mode: '100644', type: 'blob', sha: null }] });
+    await o.git.createTree({ owner: 'Acme', repo: 'db', base_tree: 'b', tree: [
+        { path: `${U}/a.txt`, mode: '100644', type: 'blob', sha: 'x' }, { path: `${U}/old.txt`, mode: '100644', type: 'blob', sha: null }, { path: 'v-s/keys.json', mode: '100644', type: 'blob', sha: 'y' }] });
     const b = seen.at(-1).body.tree;
-    assert.deepStrictEqual(b.map((e) => e.path), ['data-rieng/u1/a.txt', 'data-rieng/u1/old.txt']);
+    assert.deepStrictEqual(b.map((e) => e.path), [`data-rieng/${U}/a.txt`, `data-rieng/${U}/old.txt`, 'v-s/keys.json']);
     assert.strictEqual(b[1].sha, null);
-    console.log('✓ createTree: thêm tiền tố, xoá (sha:null) giữ nguyên');
+    console.log('✓ createTree: <uid>/… có tiền tố, v-s/… giữ nguyên, xoá giữ sha:null');
 
-    // 4. repo xoay vòng cùng chủ cũng áp; repo/chủ khác KHÔNG đụng
+    // 5. repo xoay vòng db-1 cũng áp (đúng ví dụ db-1/data-rieng/<uid>/codes/files); repo khác / repo tài khoản KHÔNG đụng
     reply = () => ({ path: 'x' });
-    await o.repos.getContent({ owner: 'acme', repo: 'acct-2', path: 'u1/a.txt' });
-    assert(seen.at(-1).url.includes('/contents/data-rieng/u1/a.txt'));
-    await o.repos.getContent({ owner: 'acme', repo: 'media-repo', path: 'u1/a.txt' });
-    assert(!seen.at(-1).url.includes('data-rieng'), seen.at(-1).url);
-    await o.repos.getContent({ owner: 'other', repo: 'acct', path: 'u1/a.txt' });
+    await o.repos.getContent({ owner: 'acme', repo: 'db-1', path: `${V}/codes/files/a.bin` });
+    assert(seen.at(-1).url.includes(`/contents/data-rieng/${V}/codes/files/a.bin`));
+    for (const repo of ['repository-mnha-account', 'other']) {
+        await o.repos.getContent({ owner: 'acme', repo, path: `${U}/a.txt` });
+        assert(!seen.at(-1).url.includes('data-rieng'), seen.at(-1).url);
+    }
+    await o.repos.getContent({ owner: 'other', repo: 'db', path: `${U}/a.txt` });
     assert(!seen.at(-1).url.includes('data-rieng'));
-    console.log('✓ repo <repo>-N áp tiền tố; repo/chủ khác không đụng');
+    console.log('✓ repo db-N áp tiền tố; repo tài khoản / repo khác / chủ khác không đụng');
 
-    // 5. không nhân đôi tiền tố; thư mục gốc không có "/" thừa; listCommits?path
-    assert.strictEqual(px.add('data-rieng/u1'), 'data-rieng/u1');
-    assert.strictEqual(px.add(''), 'data-rieng');
+    // 6. không nhân đôi, listCommits?path, pathFor + link raw
+    assert.strictEqual(px.add(`data-rieng/${U}/a`), `data-rieng/${U}/a`);
+    assert.strictEqual(px.add(''), '');
     reply = () => [];
-    await o.repos.listCommits({ owner: 'Acme', repo: 'acct', path: 'u1/a.txt' });
-    assert(/path=data-rieng%2Fu1%2Fa\.txt/.test(seen.at(-1).url), seen.at(-1).url);
-    console.log('✓ không nhân đôi tiền tố, thư mục gốc, listCommits?path');
-    // 6. link raw / blob / tree: có data-rieng/ cho repo tài khoản; repo khác giữ nguyên; không có split thì không đổi
+    await o.repos.listCommits({ owner: 'Acme', repo: 'db', path: `${U}/a.txt` });
+    assert(new RegExp('path=data-rieng%2F' + U).test(seen.at(-1).url), seen.at(-1).url);
     const { pathFor } = require('../prefix');
-    assert.strictEqual(pathFor({ owner: 'acme', repo: 'acct-3' }, 'u1/a.png'), 'data-rieng/u1/a.png');
-    assert.strictEqual(pathFor({ owner: 'acme', repo: 'media' }, 'u1/a.png'), 'u1/a.png');
+    assert.strictEqual(pathFor({ owner: 'acme', repo: 'db-3' }, `${U}/a.png`), `data-rieng/${U}/a.png`);
+    assert.strictEqual(pathFor({ owner: 'acme', repo: 'db-3' }, 'v-s/index.json'), 'v-s/index.json');
+    assert.strictEqual(pathFor({ owner: 'acme', repo: 'media' }, `${U}/a.png`), `${U}/a.png`);
     delete process.env.MEDIA_RAW_BASE; process.env.MEDIA_DIRECT = 'on';
     const ks = require('../../services/code/keyService');
-    if (typeof ks.rawUrl === 'function') {
-        const u = ks.rawUrl({ repoForSync: () => ({ owner: 'Acme', repo: 'acct', branch: 'main' }) }, ['u1', 'media', 'a b.png'], 'v1');
-        assert.strictEqual(u, 'https://raw.githubusercontent.com/Acme/acct/main/data-rieng/u1/media/a%20b.png?v=v1');
-        console.log('✓ keyService.rawUrl: có data-rieng/ cho repo tài khoản');
-    } else console.log('· rawUrl không export — bỏ qua');
+    const u = ks.rawUrl({ repoForSync: () => ({ owner: 'Acme', repo: 'db-1', branch: 'main' }) }, [U, 'media', 'a b.png'], 'v1');
+    assert.strictEqual(u, `https://raw.githubusercontent.com/Acme/db-1/main/data-rieng/${U}/media/a%20b.png?v=v1`);
+    console.log('✓ không nhân đôi tiền tố, listCommits, pathFor, link raw đúng repo + data-rieng/');
     console.log('\nTất cả đạt');
 })().catch((e) => { console.error('✗', e); process.exit(1); });
