@@ -51,7 +51,7 @@ function safeSrcPath(n) {
     if (segs.length > 5) return null;
     const last = segs.pop();
     if (!/^[A-Za-z0-9_\-]{1,60}\.(h|hpp|hh|hxx|inl|ipp|tpp|cpp)$/i.test(last)) return null;
-    if (!segs.every((s) => /^[A-Za-z0-9_\-]{1,60}$/.test(s))) return null;
+    if (!segs.every((s) => /^(?!\.)(?!.*\.\.)[A-Za-z0-9_\-.,()]{1,60}(?<!\.)$/.test(s))) return null;
     return [...segs, last].join('/');
 }
 function safeName(n) { return /^[A-Za-z0-9_\-]{1,80}\.txt$/i.test(n); }

@@ -20,7 +20,7 @@ function assertLang(lang) { if (!LANGS[lang]) throw bad('Dạng code không hợ
 function cleanDir(dir) {
     const segs = String(dir || '').split('/').map((s) => s.trim()).filter(Boolean);
     for (const s of segs) {
-        if (!NAME_RE.test(s)) throw bad('Tên thư mục chỉ gồm chữ, số, "-", "_" và dấu ngoặc ( )');
+        if (!NAME_RE.test(s)) throw bad('Tên thư mục chỉ gồm chữ, số, "-", "_", ".", "," và dấu ngoặc ( ) (không bắt đầu/kết thúc bằng dấu chấm)');
         if (s === MEDIA.HIDDEN_DIR) throw bad('Tên thư mục "' + MEDIA.HIDDEN_DIR + '" dành riêng cho hệ thống (chứa media đã mã hoá).');
     }
     return segs;
@@ -29,11 +29,11 @@ function cleanDir(dir) {
 function cleanFileName(lang, name, allowAssets = false) {
     const cfg = assertLang(lang);
     let n = String(name || '').trim();
-    if (!/\.[A-Za-z0-9]+$/.test(n)) n += '.' + cfg.runExt;
+    if (!/\.[A-Za-z0-9]+$/.test(n) || /\.[0-9]+$/.test(n)) n += '.' + cfg.runExt;      // "Bai 1.5" → đuôi toàn số là một phần của tên → thêm đuôi mặc định
     const m = /^(.+)\.([A-Za-z0-9]+)$/.exec(n);
     const allowed = allowAssets && cfg.assetExts ? cfg.exts.concat(...Object.values(cfg.assetExts)) : cfg.exts;
     if (!m || !FILE_STEM_RE.test(m[1]) || !allowed.includes(m[2].toLowerCase())) {
-        throw bad(`Tên file không hợp lệ (chữ, số, "-", "_" và dấu cách; đuôi cho phép: ${cfg.exts.map((e) => '.' + e).join(', ')})`);
+        throw bad(`Tên file không hợp lệ (chữ, số, "-", "_", ".", ",", "(", ")" và dấu cách; không bắt đầu/kết thúc tên bằng dấu chấm; đuôi cho phép: ${cfg.exts.map((e) => '.' + e).join(', ')})`);
     }
     const out = m[1] + '.' + m[2].toLowerCase();
     if (out.toLowerCase() === MEDIA.MANIFEST || (cfg.manifest && out.toLowerCase() === String(cfg.manifest).toLowerCase())) throw bad('Tên file "' + (cfg.manifest && out.toLowerCase() === String(cfg.manifest).toLowerCase() ? cfg.manifest : MEDIA.MANIFEST) + '" dành riêng cho hệ thống.');
@@ -240,7 +240,7 @@ async function renameFolder(uid, lang, dir, newName) {
     const segs = cleanDir(dir);
     if (!segs.length) throw bad('Không đổi tên được thư mục gốc');
     const name = String(newName == null ? '' : newName).trim();
-    if (!NAME_RE.test(name)) throw bad('Tên thư mục chỉ gồm chữ, số, "-", "_" và dấu ngoặc ( ) (tối đa 60 ký tự)');
+    if (!NAME_RE.test(name)) throw bad('Tên thư mục chỉ gồm chữ, số, "-", "_", ".", "," và dấu ngoặc ( ) (không bắt đầu/kết thúc bằng dấu chấm) (tối đa 60 ký tự)');
     if (name === MEDIA.HIDDEN_DIR) throw bad('Tên thư mục "' + MEDIA.HIDDEN_DIR + '" dành riêng cho hệ thống.');
     const old = segs[segs.length - 1];
     const next = [...segs.slice(0, -1), name];

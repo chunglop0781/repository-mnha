@@ -7,7 +7,7 @@
 
 const HEADER_EXT = ['h', 'hpp', 'hh', 'hxx', 'inl', 'ipp', 'tpp'];
 const SRC_EXT = [...HEADER_EXT, 'cpp'];
-const SEG = /^[A-Za-z0-9_\-]{1,60}$/;
+const SEG = /^(?!\.)(?!.*\.\.)[A-Za-z0-9_\-.,()]{1,60}(?<!\.)$/;
 const LIM = { FILES: 30, UNITS: 8, DEPTH: 4, BYTES: 400 * 1024, PATH_DEPTH: 4 };
 const INCLUDE_RE = /^[ \t]*#[ \t]*include[ \t]*"([^"\r\n]+)"/gm;
 

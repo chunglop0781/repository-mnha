@@ -74,8 +74,8 @@ const CPP_RUNNER_KEY = process.env.CPP_RUNNER_KEY || '';
 //   Muốn quay lại như cũ (theo env / runner g++): đổi FORCE_CPP_MODE thành null.
 const FORCE_CPP_MODE = 'browser';
 const CPP_RUN_MODE = FORCE_CPP_MODE || process.env.CPP_RUN_MODE || (CPP_RUNNER_URL ? 'server' : (process.env.VERCEL ? 'browser' : 'server'));
-const NAME_RE = /^[A-Za-z0-9_\-()]{1,60}$/;                                 // tên thư mục: chữ, số, - _ và dấu ngoặc ( ), vd "Cac_phuong_phap_toi_uu-1-1-26(N02)"
-const FILE_STEM_RE = /^(?=.{1,60}$)[A-Za-z0-9_\-]+(?: [A-Za-z0-9_\-]+)*$/;      // tên file (không đuôi): cho phép dấu cách giữa các từ, vd "Chu thuong thanh hoa"
+const NAME_RE = /^(?!\.)(?!.*\.\.)[A-Za-z0-9_\-().,]{1,60}(?<!\.)$/;   // tên thư mục: chữ, số, - _ . , và dấu ngoặc ( ); không bắt đầu/kết thúc bằng dấu chấm, không có ".." — vd "Bai 1.5(N02)"
+const FILE_STEM_RE = /^(?=.{1,60}$)(?!\.)(?!.*\.\.)[A-Za-z0-9_\-.,()]+(?: [A-Za-z0-9_\-.,()]+)*(?<!\.)$/;   // tên file (không đuôi): chữ, số, - _ . , ( ) và dấu cách giữa các từ; không bắt đầu/kết thúc bằng dấu chấm, không có ".." — vd "Nhap day ki tu, dem so lan v1.2"
 
 // ---- Tải lên ảnh / âm thanh / video cho dạng 'web' (html) — xem services/code/mediaService.js
 // Vercel chỉ nhận body ≤ 4.5MB/request nên file được gửi theo từng PHẦN ≤ PART_BYTES; mọi phần đều được mã hoá ở server trước khi lên GitHub.

@@ -45,7 +45,7 @@
     function say(t) { var n = document.getElementById('upNotice'); if (!n) return; n.textContent = t; n.classList.toggle('hidden', !t); }
     var bf = document.getElementById('btnNewFolder');
     if (bf) bf.onclick = function () {
-        var n = prompt('Tên thư mục (chữ, số, - _ và dấu ngoặc ( ))'); if (!n) return;
+        var n = prompt('Tên thư mục (chữ, số, - _ . , và dấu ngoặc ( ))'); if (!n) return;
         post('/code/files/folder', { dir: dir, name: n.trim() }).then(function () { location.reload(); }).catch(function (e) { alert(e.message); });
     };
     var df = document.getElementById('btnDelFolder');

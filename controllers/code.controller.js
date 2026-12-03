@@ -99,7 +99,7 @@ function onlineFileName(lang, parsed) {       // tên file hiển thị/lưu l�
     const dot = last.lastIndexOf('.');
     const ext = dot > 0 ? last.slice(dot + 1).toLowerCase() : '';
     if (!lang.exts.includes(ext)) throw Object.assign(new Error(`Chỉ xem được file ${lang.exts.map((e) => '.' + e).join(', ')} (link của bạn là file "${last.slice(0, 60)}").`), { status: 400 });
-    const base = last.slice(0, dot).replace(/[^A-Za-z0-9_\-]/g, '_').slice(0, 60) || 'code';
+    const base = last.slice(0, dot).replace(/[^A-Za-z0-9_\-.,]/g, '_').replace(/\.{2,}/g, '.').replace(/^\.+|\.+$/g, '').slice(0, 60).replace(/\.+$/, '') || 'code';
     return store.cleanFileName(lang.key, base + '.' + ext);
 }
 async function loadOnline(lang, url) {

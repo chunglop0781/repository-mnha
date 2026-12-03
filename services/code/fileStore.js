@@ -64,7 +64,7 @@ const mimeOf = (name) => MIME[extOf(name)] || 'application/octet-stream';
 function cleanDir(dir) {
     const segs = String(dir || '').split('/').map((s) => s.trim()).filter(Boolean);
     for (const s of segs) {
-        if (!NAME_RE.test(s)) throw bad('Tên thư mục chỉ gồm chữ, số, "-", "_" và dấu ngoặc ( )');
+        if (!NAME_RE.test(s)) throw bad('Tên thư mục chỉ gồm chữ, số, "-", "_", ".", "," và dấu ngoặc ( ) (không bắt đầu/kết thúc bằng dấu chấm)');
         if (s === FILES.DATA_DIR) throw bad('Tên thư mục "' + FILES.DATA_DIR + '" dành riêng cho hệ thống (chứa các phần file đã mã hoá).');
     }
     return segs;
