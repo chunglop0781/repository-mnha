@@ -14,7 +14,7 @@ const CHUNK = 400;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function migrate({ octokit, owner, repo, branch = 'main', dir = 'data-rieng', apply = false, deadline = 0, log = console.log }) {
-    let partial = false;
+    let partial = false, errors = 0;
     const pre = dir.replace(/^\/+|\/+$/g, '');
     const repos = [repo];
     for (let i = 1; i <= 50; i++) {
@@ -24,6 +24,7 @@ async function migrate({ octokit, owner, repo, branch = 'main', dir = 'data-rien
     let total = 0, moved = 0;
     for (const r of repos) {
         if (partial) break;
+        try {                                          // 1 repo lỗi (cây quá lớn, mạng…) không làm hỏng các repo còn lại
         let res;
         try { res = await octokit.git.getTree({ owner, repo: r, tree_sha: branch, recursive: '1' }); }
         catch (e) { if (Number(e.status) === 404 || Number(e.status) === 409) { log(`${r}: trống / chưa có nhánh ${branch} — bỏ qua`); continue; } throw e; }
@@ -59,10 +60,11 @@ async function migrate({ octokit, owner, repo, branch = 'main', dir = 'data-rien
             }
             moved += part.length; log(`  ${r}: đã chuyển ${Math.min(i + CHUNK, todo.length)}/${todo.length}`);
         }
+        } catch (e) { errors++; log(`${r}: ❌ ${e.message} — bỏ qua repo này, chạy lại để thử lại`); }
     }
     if (!apply) log('(chạy thử — thêm --apply để chuyển thật)');
     else log('Xong. Tải lại trang: file hiện ở data-rieng/<user_id>/… trên GitHub, web vẫn đọc như cũ.');
-    return { total, moved, partial };
+    return { total, moved, partial, errors };
 }
 
 module.exports = { migrate, UID };

@@ -37,7 +37,7 @@ router.get('/migrate-data-rieng', async (req, res) => {
             octokit, owner, repo, branch: clean(process.env.GITHUB_BRANCH) || 'main', dir, apply,
             deadline: Date.now() + 40 * 1000, log: (m) => lines.push(m)
         });
-        lines.push('', apply ? (r.partial ? 'CHƯA XONG — tải lại trang này để chuyển tiếp.' : `XONG (${r.moved} file).`) : 'Mới chạy thử. Thêm ?apply=1 vào địa chỉ để chuyển thật.');
+        lines.push('', apply ? (r.partial ? 'CHƯA XONG — tải lại trang này để chuyển tiếp.' : r.errors ? `CÓ ${r.errors} repo lỗi (xem dòng ❌ ở trên) — các repo còn lại đã chuyển.` : `XONG (${r.moved} file).`) : 'Mới chạy thử. Thêm ?apply=1 vào địa chỉ để chuyển thật.');
     } catch (e) { lines.push('❌ ' + e.message); }
     res.type('text').send(lines.join('\n'));
 });

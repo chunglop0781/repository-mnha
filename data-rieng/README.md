@@ -57,3 +57,5 @@ repository-mnha-database-1/data-rieng/6ab3d694415010bf620349e5/codes/files/...
   ```
   Cần `GITHUB_OWNER`, `GITHUB_REPO`, `GITHUB_TOKEN` (repo dữ liệu) trong `.env`.
   Hoặc ngay trên web (đăng nhập admin mặc định): mở `/connect/migrate-data-rieng` (chạy thử) rồi `/connect/migrate-data-rieng?apply=1` (chuyển thật). Mỗi lần chạy tối đa ~40 giây; chưa xong thì tải lại trang để chuyển tiếp.
+
+**Tương thích dữ liệu cũ:** file `<user_id>/…` còn ở gốc repo (chưa chuyển) vẫn hiện trên web và được đọc/xoá tại chỗ; **ghi/đè thì luôn vào `data-rieng/` (xoá bản gốc cùng commit)**, nên `mnha-files.json` và mọi file cũ tự chuyển dần mỗi lần lưu; file mới luôn vào `data-rieng/`. Nếu cùng một file có ở cả hai nơi, bản trong `data-rieng/` thắng. Đọc 404 ở `data-rieng/` sẽ tự thử lại ở gốc. Chuyển hết sang `data-rieng/` là tuỳ chọn (cho gọn), không bắt buộc để web chạy đúng.
