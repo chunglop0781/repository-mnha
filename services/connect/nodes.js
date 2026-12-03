@@ -145,7 +145,7 @@ async function pickForUpload(info = null) {
             // Mỗi web một phiếu tải lên, ký bằng khoá riêng của web đó (không có khoá → không có phiếu → bị bỏ qua).
             const tokens = {};
             if (info) for (const n of cand) {
-                try { tokens[n.id] = uploadToken.sign({ ...info, nid: n.id }, registry.nodeKey(n)); } catch (_) { /* web chưa có khoá */ }
+                try { tokens[n.id] = uploadToken.sign({ ...info, rg: require('../../data-rieng/prefix').isRieng(), nid: n.id }, registry.nodeKey(n)); } catch (_) { /* web chưa có khoá */ }
             }
             const pub = (x) => ({ id: x.id, name: x.name, url: x.url });
             return {

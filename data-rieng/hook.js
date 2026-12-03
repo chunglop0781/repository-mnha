@@ -51,7 +51,20 @@ function install({ stubMongo = false, prefix = null } = {}) {
 }
 
 /** Trả cấu hình đang bật (hoặc null nếu chưa đặt ACCOUNT_REPO). */
+const isNode = () => String(process.env.DATA_NODE || '').toLowerCase() === 'on';
+
+/** WEB DỮ LIỆU (DATA_NODE=on): phục vụ cả web chính lẫn web riêng → tiền tố data-rieng/ chỉ áp theo từng request (phiếu rg=1 do web riêng ký), KHÔNG toàn cục. */
+function installNodeScoped() {
+    const dOwner = cfg.clean(process.env.GITHUB_OWNER), dRepo = cfg.clean(process.env.GITHUB_REPO);
+    if (!dOwner || !dRepo) return false;
+    const dir = String(cfg.clean(process.env.ACCOUNT_DIR) || 'data-rieng').replace(/^\/+|\/+$/g, '');
+    require('./prefix').install({ owner: dOwner, repo: dRepo, dir, scoped: true });
+    console.log(`🗂️  data-rieng: web dữ liệu — phiếu của web riêng (rg=1) ghi vào ${dOwner}/${dRepo}(-N)/${dir}/<user_id>/…, phiếu của web chính ghi ở gốc`);
+    return true;
+}
+
 function installIfEnabled() {
+    if (isNode()) installNodeScoped();           // trước mọi Octokit; web dữ liệu không bao giờ bật tiền tố toàn cục
     let c;
     try { c = cfg.load(); }
     catch (e) {                                   // cấu hình sai: KHÔNG làm sập cả hàm — báo rõ trong log, các thao tác tài khoản sẽ báo lỗi này
@@ -67,8 +80,8 @@ function installIfEnabled() {
     // Tắt: ACCOUNT_DATA_SPLIT=off (file người dùng ở gốc repo như trước).
     const dOwner = cfg.clean(process.env.GITHUB_OWNER), dRepo = cfg.clean(process.env.GITHUB_REPO);
     const split = !c.bad && !!dOwner && !!dRepo && cfg.clean(process.env.ACCOUNT_DATA_SPLIT).toLowerCase() !== 'off';
-    install({ stubMongo, prefix: split ? { owner: dOwner, repo: dRepo, dir: c.dir } : null });
-    console.log(`🗂️  data-rieng: tài khoản ở GitHub ${c.owner}/${c.repo}@${c.branch}/${c.dir}/ (bcrypt một chiều; admin chính ${cfg.ADMIN_EMAIL}); code/file người dùng: ` + (split ? `${dOwner}/${dRepo}(-N)/${c.dir}/<user_id>/…` : 'ở gốc repo dữ liệu (không tiền tố)') + '; số liệu mức sử dụng: ' + (stubMongo ? 'TẮT (không có MONGODB_URI)' : 'lưu MongoDB rồi tự chốt sang GitHub'));
+    install({ stubMongo, prefix: split && !isNode() ? { owner: dOwner, repo: dRepo, dir: c.dir } : null });   // web dữ liệu đã cài bản theo phạm vi ở trên
+    console.log(`🗂️  data-rieng: tài khoản ở GitHub ${c.owner}/${c.repo}@${c.branch}/${c.dir}/ (bcrypt một chiều; admin chính ${cfg.ADMIN_EMAIL}); code/file người dùng: ` + (split && !isNode() ? `${dOwner}/${dRepo}(-N)/${c.dir}/<user_id>/…` : 'ở gốc repo dữ liệu (không tiền tố)') + '; số liệu mức sử dụng: ' + (stubMongo ? 'TẮT (không có MONGODB_URI)' : 'lưu MongoDB rồi tự chốt sang GitHub'));
     return { ...c, mongoForUsage: !stubMongo, dataSplit: split };
 }
 

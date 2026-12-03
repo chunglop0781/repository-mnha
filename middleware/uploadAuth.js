@@ -98,7 +98,7 @@ async function nodeUploadAuth(req, res, next) {
     }
     req.mediaUid = p.uid;
     req.upload = p;
-    return next();
+    return require('../data-rieng/prefix').runRieng(p.rg === 1, next);      // phiếu của web riêng → mọi ghi/đọc GitHub trong request này đi vào data-rieng/
 }
 
 module.exports = {

@@ -208,7 +208,8 @@ function createRouter() {
                 uploadId: init.uploadId,
                 name: init.name,
                 dir: (req.body && req.body.dir) || '',
-                nid: nodeId()
+                nid: nodeId(),
+                rg: req.upload && req.upload.rg
             }, await ownKey(req));
             return { ...init, token, node: { id: nodeId(), name: nodeName(), url: nodeUrl(req) } };
         }, req, res));
@@ -236,7 +237,7 @@ function createRouter() {
             const uid = req.mediaUid;
             const init = await files.init(uid, req.body || {});
             const token = uploadToken.sign({
-                uid, uploadId: init.uploadId, name: init.name, dir: (req.body && req.body.dir) || '', nid: nodeId()
+                uid, uploadId: init.uploadId, name: init.name, dir: (req.body && req.body.dir) || '', nid: nodeId(), rg: req.upload && req.upload.rg
             }, await ownKey(req));
             return { ...init, token, node: { id: nodeId(), name: nodeName(), url: nodeUrl(req) } };
         }, req, res));

@@ -33,6 +33,7 @@ function sign(info = {}, nodeKey = null) {
         name: String(info.name || ''),
         dir: String(info.dir || ''),
         nid: String(info.nid || ''),
+        rg: info.rg ? 1 : 0,          // 1 = phiếu do WEB RIÊNG cấp → web dữ liệu ghi dưới data-rieng/ (ký trong phiếu nên không giả được)
         exp: Number(info.exp) > 0 ? Number(info.exp) : Date.now() + TTL_MS
     };
     if (!p.uid || !p.uploadId) throw new Error('uploadToken: thiếu uid/uploadId');

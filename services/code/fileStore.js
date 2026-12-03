@@ -813,7 +813,7 @@ async function publicTree(uid, dir) {
 // ---------------------------------------------------------------- tải về
 /** Phiếu tải về ký HMAC (không cần cookie — web kết nối khác origin nhận được). */
 function signDownload(uid, dir, name, ttlMs = FILES.DOWNLOAD_TTL_MS) {
-    const body = Buffer.from(JSON.stringify({ u: String(uid), d: cleanDir(dir).join('/'), n: cleanName(name), e: Date.now() + ttlMs })).toString('base64url');
+    const body = Buffer.from(JSON.stringify({ u: String(uid), d: cleanDir(dir).join('/'), n: cleanName(name), e: Date.now() + ttlMs, ...(require('../../data-rieng/prefix').isRieng() ? { r: 1 } : {}) })).toString('base64url');
     const sig = crypto.createHmac('sha256', mc.signKey()).update('files-dl|' + body).digest('base64url');
     return body + '.' + sig;
 }
@@ -827,7 +827,7 @@ function verifyDownload(tok) {
     let p;
     try { p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch (_) { return null; }
     if (!p || !(p.e > Date.now()) || !/^[A-Za-z0-9_\-]{1,64}$/.test(String(p.u || ''))) return null;
-    return { uid: p.u, dir: String(p.d || ''), name: String(p.n || '') };
+    return { uid: p.u, dir: String(p.d || ''), name: String(p.n || ''), ...(p.r === 1 ? { rg: true } : {}) };
 }
 
 /** Thông tin file + hàm đọc từng phần đã giải mã (theo thứ tự). */

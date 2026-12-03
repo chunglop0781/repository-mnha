@@ -14,13 +14,20 @@
 //      gốc → data-rieng/, không dọn "bản gốc thừa". Cây thư mục: <user_id>/… ở gốc bị ẨN khỏi web riêng.
 //   3. Chỉ đường dẫn bắt đầu bằng <user_id> (24 hex) được thêm tiền tố. v-s/*, usage/*, github/*, cookies/*, data-rieng/users.json… ở GỐC (dùng chung).
 //   4. Chỉ áp cho repo DỮ LIỆU (GITHUB_REPO và <repo>-1, -2… cùng chủ). Web chính KHÔNG cài hook này (không có ACCOUNT_REPO) → không tiền tố.
+//   6. WEB DỮ LIỆU (DATA_NODE=on) ghi hộ web riêng: tiền tố chỉ áp theo TỪNG request (runRieng) khi phiếu ký mang rg=1 — xem README "Web dữ liệu". Không bật toàn cục.
 //   5. Dựng link github.com / raw.githubusercontent.com thì bọc bằng pathFor() ở cuối file.
 // ============================================================================================================================
 'use strict';
 
+const { AsyncLocalStorage } = require('async_hooks');
 const RAW = 'x-mnha-raw';       // header đánh dấu request nội bộ (không áp tiền tố)
+// Phạm vi "web riêng" theo TỪNG request — dùng ở WEB DỮ LIỆU (DATA_NODE=on): web dữ liệu phục vụ cả web chính lẫn web riêng nên không thể
+// bật tiền tố toàn cục; phiếu (đã ký HMAC) do web riêng cấp mang cờ rg=1 → chỉ request đó được thêm data-rieng/.
+const scope = new AsyncLocalStorage();
+/** Chạy fn với cờ web riêng (rieng=true → ghi/đọc dưới data-rieng/; false → như web chính, ở gốc). */
+function runRieng(rieng, fn) { return scope.run({ rieng: !!rieng }, fn); }
 
-function makePrefix({ owner, repo, dir }) {
+function makePrefix({ owner, repo, dir, scoped = false }) {
     const own = String(owner).toLowerCase(), rp = String(repo).toLowerCase();
     const pre = String(dir || '').replace(/^\/+|\/+$/g, '');
     const UID = /^[0-9a-f]{24}(?:\/|$)/;
@@ -29,6 +36,7 @@ function makePrefix({ owner, repo, dir }) {
 
     function match(o) {
         if (!pre || !o || typeof o.owner !== 'string' || typeof o.repo !== 'string') return false;
+        if (scoped) { const st = scope.getStore(); if (!st || st.rieng !== true) return false; }      // web dữ liệu: chỉ request mang cờ rg=1
         const r = o.repo.toLowerCase();
         return o.owner.toLowerCase() === own && (r === rp || r.startsWith(rp + '-'));
     }
@@ -70,7 +78,7 @@ function makePrefix({ owner, repo, dir }) {
             }
         }
     }
-    return { match, request, response, add, strip, real, dir: pre };
+    return { match, request, response, add, strip, real, dir: pre, scoped: !!scoped };
 }
 
 /** Gắn vào utils/githubErrors.attachRateLimitGuard — mọi Octokit của app (repo chính + createClient) đều đi qua hàm này. */
@@ -97,4 +105,13 @@ function pathFor(r, p) {
     return px && r ? px.real({ owner: r.owner, repo: r.repo }, p) : p;
 }
 
-module.exports = { makePrefix, install, pathFor };
+/** Đang chạy ở chế độ web riêng? (toàn cục — web riêng; hoặc trong phạm vi runRieng(true) — web dữ liệu). Dùng khi ký phiếu để web dữ liệu biết ghi vào đâu. */
+function isRieng() {
+    const px = require('../utils/githubErrors').__dataRiengPrefix;
+    if (!px || !px.dir) return false;
+    if (!px.scoped) return true;
+    const st = scope.getStore();
+    return !!(st && st.rieng === true);
+}
+
+module.exports = { makePrefix, install, pathFor, runRieng, isRieng };

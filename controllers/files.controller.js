@@ -20,6 +20,9 @@ const keyService = require('../services/code/keyService');
 const nodes = require('../services/connect/nodes');
 const uploadToken = require('../services/connect/uploadToken');
 const locality = require('../services/connect/locality');
+const prefixMod = require('../data-rieng/prefix');
+/** Web dữ liệu: chạy fn trong phạm vi web riêng nếu phiếu/link báo rg; web riêng/chính: không đổi gì (chỉ web dữ liệu mới có phạm vi). */
+const rieng = (flag, fn) => (flag && String(process.env.DATA_NODE || '').toLowerCase() === 'on' ? prefixMod.runRieng(true, fn) : fn());
 const { FILES, FILE_EXTS, fileKind } = require('../config/codeConfig');
 const { canUploadFiles, filesDenyMessage } = require('../middleware/uploadAuth');
 
@@ -144,8 +147,10 @@ async function serveDownload(req, res) {
     try {
         const p = store.verifyDownload(req.query.t);
         if (!p) return textErr(res, 403, 'Link tải không hợp lệ hoặc đã hết hạn — hãy bấm "Tải" lại trên trang Lưu trữ file.');
-        const o = await store.open(p.uid, p.dir, p.name);
-        await streamFile(res, o, { 'Content-Disposition': dispo(o.name), 'Content-Security-Policy': 'sandbox' });
+        await rieng(p.rg, async () => {
+            const o = await store.open(p.uid, p.dir, p.name);
+            await streamFile(res, o, { 'Content-Disposition': dispo(o.name), 'Content-Security-Policy': 'sandbox' });
+        });
     } catch (e) { failStream(res, e, res.headersSent); }
 }
 exports.serveDownload = serveDownload;
@@ -322,12 +327,14 @@ ${f.files.length || f.folders.length ? '<div class="tools"><button id="btnZipAll
 exports.publicRaw = async (req, res) => {
     try {
         if (await blockedByPassword(req, res, 'text')) return;
-        const o = await store.openPublic(req.query.u, req.query.d || '', req.query.n);
-        const kind = fileKind(o.name);
-        const inline = req.query.dl !== '1' && (kind === 'image' || kind === 'pdf');
-        await streamFile(res, o, inline
-            ? { 'Content-Disposition': 'inline', ...(kind === 'image' ? { 'Content-Security-Policy': 'sandbox' } : {}) }      // PDF cần trình xem PDF của trình duyệt nên không đặt sandbox
-            : { 'Content-Disposition': dispo(o.name), 'Content-Security-Policy': 'sandbox' });
+        await rieng(req.query.rg === '1', async () => {      // web dữ liệu: link công khai của web riêng mang rg=1 (chỉ đọc file đã công khai)
+            const o = await store.openPublic(req.query.u, req.query.d || '', req.query.n);
+            const kind = fileKind(o.name);
+            const inline = req.query.dl !== '1' && (kind === 'image' || kind === 'pdf');
+            await streamFile(res, o, inline
+                ? { 'Content-Disposition': 'inline', ...(kind === 'image' ? { 'Content-Security-Policy': 'sandbox' } : {}) }      // PDF cần trình xem PDF của trình duyệt nên không đặt sandbox
+                : { 'Content-Disposition': dispo(o.name), 'Content-Security-Policy': 'sandbox' });
+        });
     } catch (e) { failStream(res, e, res.headersSent); }
 };
 
@@ -339,7 +346,7 @@ exports.publicGate = (raw) => async (req, res) => {
         if (t.mode === 'node') {
             const acc = await store.publicAccess(req.query.u, req.query.d || '', req.cookies, req.query.pt);
             if (acc.locked) return textErr(res, 401, 'Link này cần mật khẩu — mở lại trang xem và nhập mật khẩu.');
-            const extra = { ...(req.query.dl === '1' ? { dl: '1' } : {}), ...(acc.pt ? { pt: acc.pt } : {}) };
+            const extra = { ...(req.query.dl === '1' ? { dl: '1' } : {}), ...(prefixMod.isRieng() ? { rg: '1' } : {}), ...(acc.pt ? { pt: acc.pt } : {}) };
             return res.redirect(302, `${t.base}/api/node/files/public/raw?${pubQuery(req.query, extra)}`);
         }
         if (t.mode === 'none') return textErr(res, 503, 'Hiện chưa có web kết nối nào hoạt động để xem file — hãy thử lại sau.');
