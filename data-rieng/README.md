@@ -1,0 +1,35 @@
+# data-rieng — backend tài khoản riêng (repo `repository-mnha-account`)
+
+Thư mục này **chỉ thêm file mới**, không sửa một file nào của bản cũ. Có `ACCOUNT_REPO` trong env thì tài khoản chuyển sang repo GitHub riêng; không có thì `node data-rieng/start.js` chạy y hệt `node server.js` cũ (MongoDB).
+
+## Bật
+1. Tạo repo **private** `hunganhcodeserver/repository-mnha-account` (nhánh `main`, có ít nhất 1 commit).
+2. Thêm vào `.env` (xem `data-rieng/.env.example`): `ACCOUNT_REPO` (+ `ACCOUNT_GITHUB_TOKEN`) để nối repo tài khoản; giữ `MONGODB_URI` nếu muốn lưu số liệu mức sử dụng.
+3. Tạo admin chính: `ADMIN_PASSWORD='…≥8 ký tự' node data-rieng/seed-admin.js`
+4. Chạy: `node data-rieng/start.js` (hoặc `npm test` không bị ảnh hưởng; test riêng: `node -r ./test/_stubs.js data-rieng/test/account-store.js`).
+
+## Lưu gì, ở đâu (trong repo tài khoản, thư mục `data-rieng/`)
+| File | Nội dung |
+|---|---|
+| `users.json` | tài khoản: tên, email, **mật khẩu băm bcrypt một chiều (cost 12)**, role/status… |
+| `otps.json` | OTP đăng ký — mã được **mã hoá AES-256-GCM** (`SESSION_ENC_KEY`), tự hết hạn sau 10 phút |
+| `login-attempts.json` | bộ đếm đăng nhập sai (5 lần → khoá 60 giây); đăng nhập đúng bình thường **không** tạo commit |
+
+Commit message không chứa email/tên. Session vẫn ở `cookies/index.json` của repo dữ liệu chính như cũ; code, file, media… **giữ nguyên** ở repo dữ liệu chính.
+
+## Admin quản lý chính — cố định
+`hunganh.okokok.0@gmail.com` luôn là `role=admin`, `status=approved`, `userKey=null` (admin mặc định → dùng được `/connect`, web dữ liệu, tải file). Email khác không thể giữ role admin. Quy tắc tải lên (`canUploadFiles`, `canUploadMedia`) **không đổi**: admin và student đã duyệt tải file; client/pending thì không.
+
+## Mức sử dụng (số liệu)
+Giữ nguyên cách cũ: đếm cứ cộng vào **MongoDB** (`MONGODB_URI`), hết ngày code cũ tự chốt đẩy sang GitHub (file tuần `usage/week-N`). **Tài khoản không dùng MongoDB.** Không đặt `MONGODB_URI` thì tắt lưu mức sử dụng, `/connect` chỉ kiểm tra kết nối.
+
+## Sửa lỗi code — để cả bản chính lẫn bản riêng đều dùng được
+- `data-rieng` không sao chép code, chỉ **bọc** `server.js`: sửa controller / view / service ở thư mục gốc là cả hai bản cùng nhận.
+- Nếu sửa cách code gọi `User` / `OTP` / `LoginAttempt` (hàm mới, bộ lọc mới, trường mới trong `models/*.js`) thì **sửa luôn** `data-rieng/models/*.js` (+ `store.js` nếu cần) rồi chạy `node -r ./test/_stubs.js data-rieng/test/account-store.js` và `npm test`.
+- Đổi schema `models/User.js` thì đổi cả `toDoc`/`create` trong `data-rieng/models/User.js` (trường mới phải có giá trị mặc định khi đọc bản ghi cũ).
+- Admin cố định `hunganh.okokok.0@gmail.com` nằm ở `data-rieng/config.js` (`ADMIN_EMAIL`).
+
+## Lưu ý triển khai
+- Mọi web (chính + web dữ liệu) dùng chung cùng `ACCOUNT_*`, `SESSION_ENC_KEY`.
+- Vercel: `vercel.json` / entry cũ trỏ vào `server.js`, nên deploy bản này cần entry trỏ vào `data-rieng/start.js` (ví dụ nhánh riêng có `api/index.js` chỉ gồm `module.exports = require('../data-rieng/start.js')`). Chạy VPS/Render/local thì dùng thẳng lệnh trên.
+- Muốn cắt lịch sử commit repo tài khoản: chạy `scripts/prune-history.js` với `GITHUB_REPO=repository-mnha-account` (cron cũ chỉ cắt repo dữ liệu).

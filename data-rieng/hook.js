@@ -1,0 +1,57 @@
+// data-rieng/hook.js — bật chế độ "backend tài khoản riêng" mà KHÔNG sửa file cũ:
+//   • require('./models/User|OTP|LoginAttempt') của code cũ → bản ghi vào repo tài khoản (data-rieng/models/*)
+//   • MONGODB_URI (nếu có) CHỈ dùng cho SỐ LIỆU mức sử dụng: đếm cứ cộng vào MongoDB, hết ngày code cũ tự chốt đẩy sang GitHub (services/connect/usage.js, không đổi).
+//     TÀI KHOẢN thì không đụng MongoDB. Không đặt MONGODB_URI → dùng mongoose giả và tắt lưu mức sử dụng (chỉ còn kiểm tra kết nối).
+// Chỉ chạy khi có ACCOUNT_REPO. Không có → không đụng gì, repo chạy y như cũ.
+'use strict';
+const Module = require('module');
+const path = require('path');
+const cfg = require('./config');
+
+const ROOT = path.resolve(__dirname, '..');
+const MODELS = { [path.join(ROOT, 'models', 'User.js')]: './models/User', [path.join(ROOT, 'models', 'OTP.js')]: './models/OTP', [path.join(ROOT, 'models', 'LoginAttempt.js')]: './models/LoginAttempt' };
+
+const mongooseStub = {
+    connect: async () => mongooseStub, disconnect: async () => {}, set() {}, models: {},
+    connection: { readyState: 0, collection() { throw new Error('data-rieng: không dùng MongoDB'); } }
+};
+
+let installed = false;
+function install({ stubMongo = false } = {}) {
+    if (installed) return;
+    installed = true;
+    const orig = Module._load;
+    Module._load = function (request, parent, isMain) {
+        if (stubMongo && request === 'mongoose') return mongooseStub;
+        if (request.startsWith('.') && request.includes('models/') && parent) {
+            let file; try { file = Module._resolveFilename(request, parent, isMain); } catch (_) { file = null; }
+            if (file && MODELS[file]) return orig.call(this, path.join(__dirname, MODELS[file]), parent, isMain);
+        }
+        return orig.apply(this, arguments);
+    };
+    if (!stubMongo) return;      // có MongoDB thật → usage.js chạy nguyên như cũ
+    // Không có MongoDB: tắt lưu mức sử dụng (bộ đếm không ghi, cron chốt ngày không làm gì). Các hàm ĐỌC (xem số cũ ở /connect) giữ nguyên.
+    const usage = require('../services/connect/usage');
+    const noop = () => {};
+    Object.assign(usage, {
+        note: noop, noteOrigin: noop, noteCloud: noop, schedule: noop,
+        flush: async () => ({ skipped: true, disabled: true }),
+        archive: async () => ({ ok: true, disabled: true }),
+        hasEndedDays: async () => false,
+        middleware: () => (req, res, next) => next(),
+        archiveHandler: (req, res) => res.json({ ok: true, disabled: true })
+    });
+}
+
+/** Trả cấu hình đang bật (hoặc null nếu chưa đặt ACCOUNT_REPO). */
+function installIfEnabled() {
+    const c = cfg.load();
+    if (!c) return null;
+    const stubMongo = !process.env.MONGODB_URI;
+    if (stubMongo) process.env.MONGODB_URI = 'data-rieng://github-account-store';   // server.js đòi biến này; giá trị giả không được dùng để nối
+    install({ stubMongo });
+    console.log(`🗂️  data-rieng: tài khoản ở GitHub ${c.owner}/${c.repo}@${c.branch}/${c.dir}/ (bcrypt một chiều; admin chính ${cfg.ADMIN_EMAIL}); số liệu mức sử dụng: ` + (stubMongo ? 'TẮT (không có MONGODB_URI)' : 'lưu MongoDB rồi tự chốt sang GitHub'));
+    return { ...c, mongoForUsage: !stubMongo };
+}
+
+module.exports = { install, installIfEnabled, mongooseStub };
