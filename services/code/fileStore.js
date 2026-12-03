@@ -1,4 +1,5 @@
 // services/code/fileStore.js — "Lưu trữ file": file Office (Word, Excel, PowerPoint…), PDF và ảnh.
+// ⛔ CẤM tự ghép 'data-rieng/' vào đường dẫn ở file này: web CHÍNH lưu ở GỐC repo, web RIÊNG lưu ở data-rieng/<uid>/… (hook data-rieng/prefix.js tự thêm). Cách lưu giống hệt — xem data-rieng/README.md "HAI WEB".
 //
 //   {uid}/codes/files/[thư-mục/...]/mnha-files.json        ← danh sách file của thư mục (luôn ở repo CHÍNH, vì là .json)
 //   {uid}/codes/files/[thư-mục/...]/_data/<mã>/0001.bin    ← các PHẦN của file, mỗi phần mã hoá riêng (MNHAENC1, AES-256-GCM)

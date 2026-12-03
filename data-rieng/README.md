@@ -36,26 +36,22 @@ Giữ nguyên cách cũ: đếm cứ cộng vào **MongoDB** (`MONGODB_URI`), h�
 - Tài khoản đã lỡ tạo ở MongoDB **không** tự chuyển sang repo mới: đăng ký lại, hoặc với admin chính dùng `seed-admin.js`.
 - Muốn cắt lịch sử commit repo tài khoản: chạy `scripts/prune-history.js` với `GITHUB_REPO=repository-mnha-account` (cron cũ chỉ cắt repo dữ liệu).
 
-## Code + file người dùng nằm dưới data-rieng/ của repo DỮ LIỆU (prefix.js)
+## ⛔ HAI WEB — cùng code, cùng repo dữ liệu, HAI BỘ DỮ LIỆU TÁCH BIỆT (CẤM SỬA sai mô hình này)
 
-Repo tài khoản (`ACCOUNT_REPO`, vd `repository-mnha-account`) chỉ chứa tài khoản: `data-rieng/users.json`, `otps.json`, `login-attempts.json`.
-Code, tài liệu, file người dùng nằm ở repo **dữ liệu** (`GITHUB_REPO`, vd `repository-mnha-database`, và các repo xoay vòng `-1, -2…`):
+| | Web CHÍNH | Web RIÊNG |
+|---|---|---|
+| Địa chỉ | https://repository-mnha.vercel.app/ | https://repository-mnha-1.vercel.app/ |
+| `ACCOUNT_REPO` | không có | có (`repository-mnha-account`) |
+| Tài khoản (DB) | MongoDB | repo GitHub `repository-mnha-account` |
+| Code/file người dùng, repo chính | `repository-mnha-database/<user_id>/codes/…` (GỐC) | `repository-mnha-database/data-rieng/<user_id>/codes/…` |
+| File lớn, repo xoay vòng | `repository-mnha-database-1/<user_id>/codes/files/…` (GỐC) | `repository-mnha-database-1/data-rieng/<user_id>/codes/files/…` |
+| Hook `data-rieng/prefix.js` | KHÔNG cài | cài (tự thêm `data-rieng/`) |
 
-```
-repository-mnha-database/data-rieng/6b0e8aa6ed3efd44d8782840/codes/cpp/...
-repository-mnha-database-1/data-rieng/6ab3d694415010bf620349e5/codes/files/...
-```
-
-- Làm ở tầng Octokit (`prefix.js`): code cũ vẫn dùng `"<user_id>/codes/..."`; request ra GitHub tự thêm `data-rieng/`, cây thư mục trả về tự cắt đi.
-- **Chỉ đường dẫn bắt đầu bằng `<user_id>` (24 hex)** được thêm tiền tố. `v-s/*` (sổ web kết nối, GitHub App, Cloudflare), `usage/*`, `github/repos/*`, `cookies/*`… vẫn ở GỐC repo dữ liệu → web kết nối và số đếm dùng chung như trước.
-- Link `github.com/.../blob|tree/...` và `raw.githubusercontent.com/...` tự có `data-rieng/`. Nếu bạn tự đặt `MEDIA_RAW_BASE` thì thêm `/data-rieng` vào cuối.
-- Tắt: `ACCOUNT_DATA_SPLIT=off` (file người dùng ở gốc repo như trước).
-- **Dữ liệu cũ ở gốc** (`<user_id>/…`) bị ẩn cho đến khi chuyển. Chuyển tại chỗ (không tải lại nội dung, chạy lại được):
-  ```
-  npm run migrate:data-rieng            # chạy thử: đếm file cần chuyển (cả repo -1, -2…)
-  npm run migrate:data-rieng -- --apply # chuyển thật: <user_id>/… → data-rieng/<user_id>/…
-  ```
-  Cần `GITHUB_OWNER`, `GITHUB_REPO`, `GITHUB_TOKEN` (repo dữ liệu) trong `.env`.
-  Hoặc ngay trên web (đăng nhập admin mặc định): mở `/connect/migrate-data-rieng` (chạy thử) rồi `/connect/migrate-data-rieng?apply=1` (chuyển thật). Mỗi lần chạy tối đa ~40 giây; chưa xong thì tải lại trang để chuyển tiếp.
-
-**Tương thích dữ liệu cũ:** file `<user_id>/…` còn ở gốc repo (chưa chuyển) vẫn hiện trên web và được đọc/xoá tại chỗ; **ghi/đè thì luôn vào `data-rieng/` (xoá bản gốc cùng commit)**, nên `mnha-files.json` và mọi file cũ tự chuyển dần mỗi lần lưu; file mới luôn vào `data-rieng/`. Nếu cùng một file có ở cả hai nơi, bản trong `data-rieng/` thắng. Đọc 404 ở `data-rieng/` sẽ tự thử lại ở gốc. Chuyển hết sang `data-rieng/` là tuỳ chọn (cho gọn), không bắt buộc để web chạy đúng.
+- **Cách hoạt động lưu của hai web Y HỆT nhau** (cùng code, cùng đường dẫn logic `<user_id>/codes/…`). Chỉ khác: (1) nơi lưu tài khoản/DB, (2) tiền tố `data-rieng/` do `prefix.js` thêm ở tầng Octokit. Sửa lỗi/tính năng ở code dùng chung là cả hai nhận; **không viết đường dẫn `data-rieng/` thủ công ở bất kỳ chỗ nào**.
+- Thấy `<user_id>/codes/files/…/mnha-files.json` ở GỐC repo = dữ liệu của web CHÍNH, **bình thường, không phải lỗi**. Thấy ở `data-rieng/` = dữ liệu web RIÊNG.
+- **Web riêng tuyệt đối KHÔNG đọc/ghi/xoá file ở gốc repo.** Không có "tương thích dữ liệu cũ", không tự chuyển gốc → `data-rieng/`, không dọn "bản thừa ở gốc". Cây thư mục: `<user_id>/…` ở gốc bị ẩn khỏi web riêng; 404 ở `data-rieng/` là 404 thật (không thử lại ở gốc). Đã vô hiệu `scripts/migrate-data-rieng.js` và `/connect/migrate-data-rieng` (hai bộ dữ liệu không được trộn).
+- Chỉ đường dẫn bắt đầu bằng `<user_id>` (24 hex) được thêm tiền tố. `v-s/*` (sổ web kết nối, GitHub App, Cloudflare), `usage/*`, `github/repos/*`, `cookies/*`, `data-rieng/users.json`… ở GỐC, dùng chung cả hai web.
+- Áp cho repo dữ liệu `GITHUB_REPO` và các repo xoay vòng `-1, -2…` cùng chủ. Không áp cho repo tài khoản.
+- Link `github.com/.../blob|tree/...` và `raw.githubusercontent.com/...` dựng bằng `pathFor()` (`data-rieng/prefix.js`) nên web riêng tự ra link có `data-rieng/`, web chính ra link ở gốc. Nếu tự đặt `MEDIA_RAW_BASE` thì web riêng thêm `/data-rieng` vào cuối.
+- Tắt tiền tố (web riêng lưu ở gốc như web chính): `ACCOUNT_DATA_SPLIT=off` — chỉ dùng khi chủ ý, vì sẽ trộn với dữ liệu web chính.
+- Thấy file của web riêng xuất hiện ở GỐC repo = có đường ghi GitHub đi vòng qua Octokit đã gắn hook (Octokit tạo mới không qua `githubErrors.attachRateLimitGuard`, hoặc gọi `fetch` thẳng `api.github.com`). Sửa bằng cách cho đường đó đi qua hook / `pathFor`, rồi chạy `node data-rieng/test/prefix.js`.

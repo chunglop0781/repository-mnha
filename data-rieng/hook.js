@@ -25,6 +25,7 @@ let installed = false;
 function install({ stubMongo = false, prefix = null } = {}) {
     if (installed) return;
     installed = true;
+    // ⛔ CẤM SỬA sai: web RIÊNG (có ACCOUNT_REPO) lưu code/file ở data-rieng/<uid>/…; web CHÍNH (không ACCOUNT_REPO) không vào đây → lưu ở GỐC. Hai bộ dữ liệu tách biệt, xem data-rieng/README.md "HAI WEB".
     if (prefix) require('./prefix').install(prefix);     // PHẢI trước khi config/github tạo Octokit
     const orig = Module._load;
     Module._load = function (request, parent, isMain) {

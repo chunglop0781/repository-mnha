@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// ⛔ VÔ HIỆU (giữ lại chỉ để tham khảo). Gốc repo = dữ liệu web CHÍNH; data-rieng/ = dữ liệu web RIÊNG. Không chuyển giữa hai nơi.
 // scripts/migrate-data-rieng.js — CHUYỂN TẠI CHỖ dữ liệu người dùng cũ vào data-rieng/ trong CHÍNH repo dữ liệu:
 //   <user_id>/codes/cpp/a.cpp  →  data-rieng/<user_id>/codes/cpp/a.cpp      (repo chính GITHUB_REPO và các repo <repo>-1, -2…)
 // Không tải/ghi lại nội dung (chỉ đổi đường dẫn trong cây git, cùng sha) nên nhanh và gần như miễn phí. Chạy lại được nhiều lần.
@@ -70,6 +71,10 @@ async function migrate({ octokit, owner, repo, branch = 'main', dir = 'data-rien
 module.exports = { migrate, UID };
 
 if (require.main === module) {
+    console.error('⛔ ĐÃ VÔ HIỆU: gốc repo là dữ liệu của web CHÍNH, data-rieng/ là của web RIÊNG — hai bộ tách biệt, KHÔNG chuyển gốc → data-rieng/ (xem data-rieng/README.md mục "HAI WEB").');
+    process.exit(1);
+}
+if (false) {
     const env = process.env, clean = (v) => String(v || '').trim().replace(/^["']|["']$/g, '');
     const owner = clean(env.GITHUB_OWNER), repo = clean(env.GITHUB_REPO), token = clean(env.GITHUB_TOKEN);
     if (!owner || !repo || !token) { console.error('❌ Cần GITHUB_OWNER, GITHUB_REPO, GITHUB_TOKEN trong .env (repo DỮ LIỆU, vd repository-mnha-database).'); process.exit(1); }

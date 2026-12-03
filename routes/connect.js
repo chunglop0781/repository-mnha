@@ -24,6 +24,7 @@ router.post('/github-app/clear', c.githubAppClear);
 // Chuyển dữ liệu người dùng cũ <user_id>/… → data-rieng/<user_id>/… NGAY TRONG repo dữ liệu (GITHUB_REPO + -1, -2…).
 //   /connect/migrate-data-rieng          → chạy thử (chỉ đếm)      /connect/migrate-data-rieng?apply=1 → chuyển thật (chạy lại được; hết giờ thì chạy tiếp)
 router.get('/migrate-data-rieng', async (req, res) => {
+    return res.status(410).type('text').send('Đã vô hiệu: gốc repo là dữ liệu web CHÍNH, data-rieng/ là dữ liệu web RIÊNG (tách biệt) — không chuyển giữa hai nơi. Xem data-rieng/README.md mục "HAI WEB".');
     const clean = (v) => String(v || '').trim().replace(/^["']|["']$/g, '');
     const owner = clean(process.env.GITHUB_OWNER), repo = clean(process.env.GITHUB_REPO), token = clean(process.env.GITHUB_TOKEN);
     if (!owner || !repo || !token) return res.status(503).type('text').send('Thiếu GITHUB_OWNER / GITHUB_REPO / GITHUB_TOKEN trên máy chủ.');

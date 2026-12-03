@@ -3,6 +3,7 @@
 // Chạy local: .env THẮNG biến môi trường hệ thống (tránh GITHUB_TOKEN cũ đặt trong Windows đè lên .env). Vercel/production: giữ biến của nền tảng.
 require("dotenv").config({ override: !process.env.VERCEL && process.env.NODE_ENV !== "production" });
 // Có ACCOUNT_REPO trong .env → tài khoản (users/OTP/đếm đăng nhập sai) lưu ở repo GitHub riêng, KHÔNG dùng MongoDB (xem data-rieng/README.md). Không có → không làm gì. PHẢI đứng trước mọi require models/mongoose.
+// ⛔ Hai web dùng chung code này: có ACCOUNT_REPO = web RIÊNG (dữ liệu ở data-rieng/<uid>/…), không có = web CHÍNH (dữ liệu ở gốc repo). Cách lưu giống hệt; CẤM trộn hai bộ dữ liệu — xem data-rieng/README.md "HAI WEB".
 require('./data-rieng/hook').installIfEnabled();
 process.env.TZ = process.env.TZ || 'Asia/Ho_Chi_Minh';
 const path = require('path');

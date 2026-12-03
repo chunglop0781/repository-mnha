@@ -60,42 +60,33 @@ const U = '6b0e8aa6ed3efd44d8782840', V = '6ab3d694415010bf620349e5';
     }
     console.log('✓ v-s/*, usage/*, github/*, data-rieng/users.json giữ nguyên (web kết nối dùng chung)');
 
-    // 3. cây thư mục: <uid>/ ở gốc (chưa chuyển) bị ẩn; data-rieng/<uid>/ cắt tiền tố; file khác giữ nguyên
+    // 3. cây thư mục: <uid>/ ở GỐC (dữ liệu web CHÍNH) bị ẨN hẳn; data-rieng/<uid>/ cắt tiền tố; file khác giữ nguyên
     reply = () => ({ truncated: false, tree: [
         { path: 'v-s', type: 'tree', sha: '0' }, { path: 'v-s/index.json', type: 'blob', sha: '1' },
         { path: `${V}/codes/files/old.bin`, type: 'blob', sha: '2' }, { path: 'data-rieng', type: 'tree', sha: '3' },
         { path: `data-rieng/${U}/codes/cpp/a.cpp`, type: 'blob', sha: '4' }, { path: 'data-rieng/users.json', type: 'blob', sha: '5' }] });
     r = await o.git.getTree({ owner: 'Acme', repo: 'db', tree_sha: 'main', recursive: '1' });
-    assert.deepStrictEqual(r.data.tree.map((t) => t.path), ['v-s', 'v-s/index.json', `${V}/codes/files/old.bin`, `${U}/codes/cpp/a.cpp`, 'data-rieng/users.json']);
-    console.log('✓ getTree: cắt tiền tố; dữ liệu cũ chưa chuyển VẪN hiện; giữ file khác');
+    assert.deepStrictEqual(r.data.tree.map((t) => t.path), ['v-s', 'v-s/index.json', `${U}/codes/cpp/a.cpp`, 'data-rieng/users.json']);
+    console.log('✓ getTree: cắt tiền tố; <uid>/ ở gốc (web chính) bị ẩn; giữ file khác');
 
-    // 3b. file cũ ở GỐC: GHI/ĐÈ → bản mới vào data-rieng/ + xoá bản gốc cùng commit; file mới vào data-rieng/
+    // 3b. web riêng KHÔNG BAO GIỜ đụng gốc: ghi/đọc/xoá <uid>/… luôn đi vào data-rieng/ (kể cả mnha-files.json), không thử lại ở gốc
+    const W = 'aaaaaaaaaaaaaaaaaaaaaaaa';
     reply = () => ({ sha: 't' });
     await o.git.createTree({ owner: 'Acme', repo: 'db', base_tree: 'b', tree: [
-        { path: `${V}/codes/files/old.bin`, mode: '100644', type: 'blob', sha: 'n' }, { path: `${V}/codes/files/new.bin`, mode: '100644', type: 'blob', sha: 'm' }] });
-    assert.deepStrictEqual(seen.at(-1).body.tree.map((e) => [e.path, e.sha]), [[`data-rieng/${V}/codes/files/old.bin`, 'n'], [`${V}/codes/files/old.bin`, null], [`data-rieng/${V}/codes/files/new.bin`, 'm']]);
-    reply = () => ({ path: 'x' });
-    await o.repos.getContent({ owner: 'Acme', repo: 'db', path: `${V}/codes/files/old.bin` });
-    assert(seen.at(-1).url.endsWith(`/contents/data-rieng/${V}/codes/files/old.bin`), seen.at(-1).url);     // đã chuyển → đọc ở data-rieng/
-    console.log('✓ file cũ ở gốc: ghi đè → chuyển sang data-rieng/ (xoá bản gốc); file mới vào data-rieng/');
-
-    // 3c. cây chưa nạp: đọc 404 ở data-rieng/ → thử lại ở gốc, rồi nhớ là file cũ
-    const W = 'aaaaaaaaaaaaaaaaaaaaaaaa';
-    reply = (u) => { if (u.includes('/data-rieng/')) throw nf(); return { path: `${W}/codes/cpp/old.cpp`, sha: 'z' }; };
-    r = await o.repos.getContent({ owner: 'Acme', repo: 'db-1', path: `${W}/codes/cpp/old.cpp` });
-    assert.strictEqual(r.data.sha, 'z');
-    assert(px.isLegacy({ owner: 'Acme', repo: 'db-1' }, `${W}/codes/cpp/old.cpp`));
-    reply = () => { throw nf(); };
-    await assert.rejects(() => o.repos.getContent({ owner: 'Acme', repo: 'db-1', path: `${W}/codes/none.cpp` }), (e) => e.status === 404);
-    console.log('✓ 404 ở data-rieng/ → thử gốc; không có ở đâu → vẫn 404');
-
-    // 3d. PUT contents lên file cũ ở gốc (vd mnha-files.json): ghi vào data-rieng/, bỏ sha của bản gốc, không còn là file cũ
+        { path: `${V}/codes/files/old.bin`, mode: '100644', type: 'blob', sha: 'n' }, { path: `${V}/codes/files/mnha-files.json`, mode: '100644', type: 'blob', sha: 'm' }, { path: `${V}/codes/files/x.bin`, mode: '100644', type: 'blob', sha: null }] });
+    assert.deepStrictEqual(seen.at(-1).body.tree.map((e) => e.path), [`data-rieng/${V}/codes/files/old.bin`, `data-rieng/${V}/codes/files/mnha-files.json`, `data-rieng/${V}/codes/files/x.bin`]);
     reply = () => ({ content: { sha: 'n' } });
-    await o.repos.createOrUpdateFileContents({ owner: 'Acme', repo: 'db-1', path: `${W}/codes/cpp/old.cpp`, sha: 'z', message: 'm', content: '' });
-    assert(seen.at(-1).url.endsWith(`/contents/data-rieng/${W}/codes/cpp/old.cpp`), seen.at(-1).url);
-    assert.strictEqual(seen.at(-1).sha, undefined);
-    assert(!px.isLegacy({ owner: 'Acme', repo: 'db-1' }, `${W}/codes/cpp/old.cpp`));
-    console.log('✓ PUT lên file cũ ở gốc → data-rieng/ (không gửi sha của bản gốc)');
+    const n0 = seen.length;
+    await o.repos.createOrUpdateFileContents({ owner: 'Acme', repo: 'db-1', path: `${W}/codes/files/test/mnha-files.json`, sha: 'z', message: 'm', content: '' });
+    assert.strictEqual(seen.length, n0 + 1, 'PUT chỉ 1 request, không xoá/đọc thêm ở gốc');
+    assert(seen.at(-1).method === 'PUT' && seen.at(-1).url.endsWith(`/contents/data-rieng/${W}/codes/files/test/mnha-files.json`), seen.at(-1).url);
+    assert.strictEqual(seen.at(-1).sha, 'z');
+    reply = () => { throw nf(); };
+    const n1 = seen.length;
+    await assert.rejects(() => o.repos.getContent({ owner: 'Acme', repo: 'db-1', path: `${W}/codes/cpp/old.cpp` }), (e) => e.status === 404);
+    assert.strictEqual(seen.length, n1 + 1, '404 ở data-rieng/ là 404 thật: không thử lại ở gốc');
+    assert(seen.at(-1).url.includes('/contents/data-rieng/'), seen.at(-1).url);
+    console.log('✓ web riêng chỉ làm việc trong data-rieng/ (ghi, đọc, xoá); không bao giờ động vào gốc');
 
     // 4. createTree: chỉ đường dẫn <uid> được thêm tiền tố; xoá (sha:null) giữ nguyên
     reply = () => ({ sha: 't' });
@@ -126,7 +117,7 @@ const U = '6b0e8aa6ed3efd44d8782840', V = '6ab3d694415010bf620349e5';
     assert(new RegExp('path=data-rieng%2F' + U).test(seen.at(-1).url), seen.at(-1).url);
     const { pathFor } = require('../prefix');
     assert.strictEqual(pathFor({ owner: 'acme', repo: 'db-3' }, `${U}/a.png`), `data-rieng/${U}/a.png`);
-    assert.strictEqual(pathFor({ owner: 'acme', repo: 'db-1' }, `${W}/codes/cpp/old.cpp`), `data-rieng/${W}/codes/cpp/old.cpp`);   // đã ghi lại (3d) → đã chuyển → link trỏ data-rieng/
+    assert.strictEqual(pathFor({ owner: 'acme', repo: 'db-1' }, `${W}/codes/cpp/old.cpp`), `data-rieng/${W}/codes/cpp/old.cpp`);
     assert.strictEqual(pathFor({ owner: 'acme', repo: 'db-3' }, 'v-s/index.json'), 'v-s/index.json');
     assert.strictEqual(pathFor({ owner: 'acme', repo: 'media' }, `${U}/a.png`), `${U}/a.png`);
     delete process.env.MEDIA_RAW_BASE; process.env.MEDIA_DIRECT = 'on';
