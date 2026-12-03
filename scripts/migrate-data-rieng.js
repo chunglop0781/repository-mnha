@@ -13,7 +13,8 @@ const UID = /^[0-9a-f]{24}\//;
 const CHUNK = 400;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function migrate({ octokit, owner, repo, branch = 'main', dir = 'data-rieng', apply = false, log = console.log }) {
+async function migrate({ octokit, owner, repo, branch = 'main', dir = 'data-rieng', apply = false, deadline = 0, log = console.log }) {
+    let partial = false;
     const pre = dir.replace(/^\/+|\/+$/g, '');
     const repos = [repo];
     for (let i = 1; i <= 50; i++) {
@@ -22,6 +23,7 @@ async function migrate({ octokit, owner, repo, branch = 'main', dir = 'data-rien
     }
     let total = 0, moved = 0;
     for (const r of repos) {
+        if (partial) break;
         let res;
         try { res = await octokit.git.getTree({ owner, repo: r, tree_sha: branch, recursive: '1' }); }
         catch (e) { if (Number(e.status) === 404 || Number(e.status) === 409) { log(`${r}: trống / chưa có nhánh ${branch} — bỏ qua`); continue; } throw e; }
@@ -32,6 +34,7 @@ async function migrate({ octokit, owner, repo, branch = 'main', dir = 'data-rien
         log(`${r}: ${todo.length} file cần chuyển vào ${pre}/`);
         if (!apply || !todo.length) continue;
         for (let i = 0; i < todo.length; i += CHUNK) {
+            if (deadline && Date.now() > deadline) { partial = true; log('  … hết thời gian của 1 lần chạy — chạy lại để chuyển tiếp phần còn lại'); break; }
             const part = todo.slice(i, i + CHUNK), entries = [];
             for (const [p, sha] of part) {
                 const dest = `${pre}/${p}`, cur = files.get(dest);
@@ -59,7 +62,7 @@ async function migrate({ octokit, owner, repo, branch = 'main', dir = 'data-rien
     }
     if (!apply) log('(chạy thử — thêm --apply để chuyển thật)');
     else log('Xong. Tải lại trang: file hiện ở data-rieng/<user_id>/… trên GitHub, web vẫn đọc như cũ.');
-    return { total, moved };
+    return { total, moved, partial };
 }
 
 module.exports = { migrate, UID };
