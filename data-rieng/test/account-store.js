@@ -76,6 +76,16 @@ const throttle = (() => { // loginThrottleService thật, trỏ vào LoginAttemp
     const usage = require('../../services/connect/usage'); assert.deepStrictEqual(await usage.flush(), { skipped: true, disabled: true });
     console.log('✓ hook: models/* → repo tài khoản; không có MONGODB_URI → mongoose giả + tắt mức sử dụng (có MONGODB_URI thì usage chạy như cũ)');
     assert.deepStrictEqual(require('../config').parseRepo('hunganhcodeserver/repository-mnha-account'), { owner: 'hunganhcodeserver', repo: 'repository-mnha-account' });
+    // 7b. giá trị dán có ngoặc kép / khoảng trắng vẫn nhận; sai hẳn thì báo lỗi rõ chứ không làm sập
+    const cf = require('../config');
+    assert.deepStrictEqual(cf.parseRepo('"https://github.com/hunganhcodeserver/repository-mnha-account"'), { owner: 'hunganhcodeserver', repo: 'repository-mnha-account' });
+    assert.deepStrictEqual(cf.parseRepo(" 'hunganhcodeserver/repository-mnha-account.git/' "), { owner: 'hunganhcodeserver', repo: 'repository-mnha-account' });
+    assert.strictEqual(cf.load({ ACCOUNT_REPO: '"https://github.com/a/b"', ACCOUNT_GITHUB_TOKEN: ' "tok" ' }).token, 'tok');
+    assert.throws(() => cf.load({ ACCOUNT_REPO: 'khong-hop-le' }), /không hợp lệ/);
+    // models nạp bằng require tĩnh (Vercel cần thấy để đóng gói)
+    const hs = require('fs').readFileSync(path.join(__dirname, '..', 'hook.js'), 'utf8');
+    for (const m of ['User', 'OTP', 'LoginAttempt']) assert(hs.includes(`require('./models/${m}')`), 'hook thiếu require tĩnh ' + m);
+    console.log('✓ ngoặc kép/khoảng trắng trong env được bỏ; models nạp bằng require tĩnh');
     // 8. server.js phải nạp hook TRƯỚC khi require mongoose → ACCOUNT_REPO có tác dụng với mọi entry (npm start, Vercel api/index.js)
     const src = require('fs').readFileSync(path.join(__dirname, '..', '..', 'server.js'), 'utf8');
     const iHook = src.indexOf("require('./data-rieng/hook').installIfEnabled()"), iMongo = src.indexOf("require('mongoose')");

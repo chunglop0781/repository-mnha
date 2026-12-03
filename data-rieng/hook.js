@@ -9,7 +9,12 @@ const path = require('path');
 const cfg = require('./config');
 
 const ROOT = path.resolve(__dirname, '..');
-const MODELS = { [path.join(ROOT, 'models', 'User.js')]: './models/User', [path.join(ROOT, 'models', 'OTP.js')]: './models/OTP', [path.join(ROOT, 'models', 'LoginAttempt.js')]: './models/LoginAttempt' };
+// require TĨNH (không ghép chuỗi đường dẫn) để Vercel biết đóng gói data-rieng/models/* vào bản deploy
+const MODELS = {
+    [path.join(ROOT, 'models', 'User.js')]: () => require('./models/User'),
+    [path.join(ROOT, 'models', 'OTP.js')]: () => require('./models/OTP'),
+    [path.join(ROOT, 'models', 'LoginAttempt.js')]: () => require('./models/LoginAttempt')
+};
 
 const mongooseStub = {
     connect: async () => mongooseStub, disconnect: async () => {}, set() {}, models: {},
@@ -25,7 +30,7 @@ function install({ stubMongo = false } = {}) {
         if (stubMongo && request === 'mongoose') return mongooseStub;
         if (request.startsWith('.') && request.includes('models/') && parent) {
             let file; try { file = Module._resolveFilename(request, parent, isMain); } catch (_) { file = null; }
-            if (file && MODELS[file]) return orig.call(this, path.join(__dirname, MODELS[file]), parent, isMain);
+            if (file && MODELS[file]) return MODELS[file]();
         }
         return orig.apply(this, arguments);
     };
@@ -45,7 +50,13 @@ function install({ stubMongo = false } = {}) {
 
 /** Trả cấu hình đang bật (hoặc null nếu chưa đặt ACCOUNT_REPO). */
 function installIfEnabled() {
-    const c = cfg.load();
+    let c;
+    try { c = cfg.load(); }
+    catch (e) {                                   // cấu hình sai: KHÔNG làm sập cả hàm — báo rõ trong log, các thao tác tài khoản sẽ báo lỗi này
+        if (!cfg.clean(process.env.ACCOUNT_REPO || process.env.ACCOUNT_REPO_URL)) return null;
+        console.error('❌ data-rieng: ' + e.message);
+        c = { owner: '?', repo: '?', branch: '?', dir: '?' };
+    }
     if (!c) return null;
     const stubMongo = !process.env.MONGODB_URI;
     if (stubMongo) process.env.MONGODB_URI = 'data-rieng://github-account-store';   // server.js đòi biến này; giá trị giả không được dùng để nối

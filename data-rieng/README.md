@@ -30,6 +30,7 @@ Giữ nguyên cách cũ: đếm cứ cộng vào **MongoDB** (`MONGODB_URI`), h�
 - Admin cố định `hunganh.okokok.0@gmail.com` nằm ở `data-rieng/config.js` (`ADMIN_EMAIL`).
 
 ## Lưu ý triển khai
+- Trên Vercel, ô Value của Environment Variables điền **không có dấu ngoặc kép**: `https://github.com/hunganhcodeserver/repository-mnha-account` (code đã tự bỏ ngoặc kép nếu lỡ dán). Sau khi thêm/sửa biến phải **Redeploy**. Lỗi `FUNCTION_INVOCATION_FAILED` → vào Deployments → Logs xem dòng `❌ data-rieng:`.
 - Mọi web (chính + web dữ liệu) dùng chung cùng `ACCOUNT_*`, `SESSION_ENC_KEY`.
 - Vercel: giữ nguyên entry cũ, chỉ cần thêm biến `ACCOUNT_REPO`, `ACCOUNT_GITHUB_TOKEN` (và `MONGODB_URI` cho số liệu) rồi redeploy.
 - Tài khoản đã lỡ tạo ở MongoDB **không** tự chuyển sang repo mới: đăng ký lại, hoặc với admin chính dùng `seed-admin.js`.
