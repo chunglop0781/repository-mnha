@@ -2,6 +2,8 @@
 // Dùng CHUNG database người dùng (MongoDB) với dự án Luyện thi CNTT UTC; không phụ thuộc code của dự án đó.
 // Chạy local: .env THẮNG biến môi trường hệ thống (tránh GITHUB_TOKEN cũ đặt trong Windows đè lên .env). Vercel/production: giữ biến của nền tảng.
 require("dotenv").config({ override: !process.env.VERCEL && process.env.NODE_ENV !== "production" });
+// Có ACCOUNT_REPO trong .env → tài khoản (users/OTP/đếm đăng nhập sai) lưu ở repo GitHub riêng, KHÔNG dùng MongoDB (xem data-rieng/README.md). Không có → không làm gì. PHẢI đứng trước mọi require models/mongoose.
+require('./data-rieng/hook').installIfEnabled();
 process.env.TZ = process.env.TZ || 'Asia/Ho_Chi_Minh';
 const path = require('path');
 const express = require('express');

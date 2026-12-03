@@ -1,12 +1,12 @@
 # data-rieng — backend tài khoản riêng (repo `repository-mnha-account`)
 
-Thư mục này **chỉ thêm file mới**, không sửa một file nào của bản cũ. Có `ACCOUNT_REPO` trong env thì tài khoản chuyển sang repo GitHub riêng; không có thì `node data-rieng/start.js` chạy y hệt `node server.js` cũ (MongoDB).
+Thư mục này gần như chỉ thêm file mới; file cũ chỉ có **1 dòng** thêm ở `server.js` (nạp `data-rieng/hook`, không làm gì nếu không có `ACCOUNT_REPO`). Có `ACCOUNT_REPO` trong env thì tài khoản chuyển sang repo GitHub riêng; không có thì `node data-rieng/start.js` chạy y hệt `node server.js` cũ (MongoDB).
 
 ## Bật
 1. Tạo repo **private** `hunganhcodeserver/repository-mnha-account` (nhánh `main`, có ít nhất 1 commit).
 2. Thêm vào `.env` (xem `data-rieng/.env.example`): `ACCOUNT_REPO` (+ `ACCOUNT_GITHUB_TOKEN`) để nối repo tài khoản; giữ `MONGODB_URI` nếu muốn lưu số liệu mức sử dụng.
 3. Tạo admin chính: `ADMIN_PASSWORD='…≥8 ký tự' node data-rieng/seed-admin.js`
-4. Chạy: `node data-rieng/start.js` (hoặc `npm test` không bị ảnh hưởng; test riêng: `node -r ./test/_stubs.js data-rieng/test/account-store.js`).
+4. Chạy bằng **cách nào cũng được** (`npm start`, `node server.js`, Vercel…): `server.js` có 1 dòng nạp `data-rieng/hook`, thấy `ACCOUNT_REPO` là tự chuyển tài khoản sang repo GitHub riêng. Console phải in dòng `🗂️  data-rieng: tài khoản ở GitHub …` — không thấy dòng đó là chưa bật (kiểm tra `.env` có `ACCOUNT_REPO` và đang chạy đúng thư mục). `node data-rieng/start.js` vẫn dùng được (hoặc `npm test` không bị ảnh hưởng; test riêng: `node -r ./test/_stubs.js data-rieng/test/account-store.js`).
 
 ## Lưu gì, ở đâu (trong repo tài khoản, thư mục `data-rieng/`)
 | File | Nội dung |
@@ -31,5 +31,6 @@ Giữ nguyên cách cũ: đếm cứ cộng vào **MongoDB** (`MONGODB_URI`), h�
 
 ## Lưu ý triển khai
 - Mọi web (chính + web dữ liệu) dùng chung cùng `ACCOUNT_*`, `SESSION_ENC_KEY`.
-- Vercel: `vercel.json` / entry cũ trỏ vào `server.js`, nên deploy bản này cần entry trỏ vào `data-rieng/start.js` (ví dụ nhánh riêng có `api/index.js` chỉ gồm `module.exports = require('../data-rieng/start.js')`). Chạy VPS/Render/local thì dùng thẳng lệnh trên.
+- Vercel: giữ nguyên entry cũ, chỉ cần thêm biến `ACCOUNT_REPO`, `ACCOUNT_GITHUB_TOKEN` (và `MONGODB_URI` cho số liệu) rồi redeploy.
+- Tài khoản đã lỡ tạo ở MongoDB **không** tự chuyển sang repo mới: đăng ký lại, hoặc với admin chính dùng `seed-admin.js`.
 - Muốn cắt lịch sử commit repo tài khoản: chạy `scripts/prune-history.js` với `GITHUB_REPO=repository-mnha-account` (cron cũ chỉ cắt repo dữ liệu).

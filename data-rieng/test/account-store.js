@@ -76,5 +76,10 @@ const throttle = (() => { // loginThrottleService thật, trỏ vào LoginAttemp
     const usage = require('../../services/connect/usage'); assert.deepStrictEqual(await usage.flush(), { skipped: true, disabled: true });
     console.log('✓ hook: models/* → repo tài khoản; không có MONGODB_URI → mongoose giả + tắt mức sử dụng (có MONGODB_URI thì usage chạy như cũ)');
     assert.deepStrictEqual(require('../config').parseRepo('hunganhcodeserver/repository-mnha-account'), { owner: 'hunganhcodeserver', repo: 'repository-mnha-account' });
+    // 8. server.js phải nạp hook TRƯỚC khi require mongoose → ACCOUNT_REPO có tác dụng với mọi entry (npm start, Vercel api/index.js)
+    const src = require('fs').readFileSync(path.join(__dirname, '..', '..', 'server.js'), 'utf8');
+    const iHook = src.indexOf("require('./data-rieng/hook').installIfEnabled()"), iMongo = src.indexOf("require('mongoose')");
+    assert(iHook > 0 && iMongo > iHook, 'server.js chưa nạp data-rieng/hook trước mongoose');
+    console.log('✓ server.js nạp hook trước mongoose → mọi cách chạy đều đọc ACCOUNT_REPO');
     console.log('\nTất cả đạt');
 })().catch((e) => { console.error('✘', e); process.exit(1); });
