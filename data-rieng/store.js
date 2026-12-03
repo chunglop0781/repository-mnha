@@ -9,7 +9,9 @@ function getDb() {
     if (!c) throw new Error('Chưa đặt ACCOUNT_REPO — chế độ data-rieng chưa bật.');
     if (!c.token) throw new Error('Thiếu ACCOUNT_GITHUB_TOKEN (hoặc GITHUB_TOKEN) có quyền ghi repo ' + c.owner + '/' + c.repo);
     const gh = require('../services/githubService').createClient({ token: c.token, owner: c.owner, repo: c.repo, branch: c.branch });
-    _db = require('./db').createDb({ gh, dir: c.dir, cacheMs: c.cacheMs, staleMs: c.staleMs });
+    // Khi prefix.js đang bật, thư mục con (c.dir) đã được thêm vào MỌI request tới repo tài khoản → dir '' để khỏi nhân đôi; tắt split thì giữ c.dir.
+    const prefixed = !!require('../utils/githubErrors').__dataRiengPrefix;
+    _db = require('./db').createDb({ gh, dir: prefixed ? '' : c.dir, cacheMs: c.cacheMs, staleMs: c.staleMs });
     return _db;
 }
 const setDb = (d) => { _db = d; };

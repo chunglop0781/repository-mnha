@@ -22,9 +22,10 @@ const mongooseStub = {
 };
 
 let installed = false;
-function install({ stubMongo = false } = {}) {
+function install({ stubMongo = false, prefix = null } = {}) {
     if (installed) return;
     installed = true;
+    if (prefix) require('./prefix').install(prefix);     // PHẢI trước khi config/github tạo Octokit
     const orig = Module._load;
     Module._load = function (request, parent, isMain) {
         if (stubMongo && request === 'mongoose') return mongooseStub;
@@ -55,14 +56,20 @@ function installIfEnabled() {
     catch (e) {                                   // cấu hình sai: KHÔNG làm sập cả hàm — báo rõ trong log, các thao tác tài khoản sẽ báo lỗi này
         if (!cfg.clean(process.env.ACCOUNT_REPO || process.env.ACCOUNT_REPO_URL)) return null;
         console.error('❌ data-rieng: ' + e.message);
-        c = { owner: '?', repo: '?', branch: '?', dir: '?' };
+        c = { owner: '?', repo: '?', branch: '?', dir: '?', bad: true };
     }
     if (!c) return null;
     const stubMongo = !process.env.MONGODB_URI;
     if (stubMongo) process.env.MONGODB_URI = 'data-rieng://github-account-store';   // server.js đòi biến này; giá trị giả không được dùng để nối
-    install({ stubMongo });
-    console.log(`🗂️  data-rieng: tài khoản ở GitHub ${c.owner}/${c.repo}@${c.branch}/${c.dir}/ (bcrypt một chiều; admin chính ${cfg.ADMIN_EMAIL}); số liệu mức sử dụng: ` + (stubMongo ? 'TẮT (không có MONGODB_URI)' : 'lưu MongoDB rồi tự chốt sang GitHub'));
-    return { ...c, mongoForUsage: !stubMongo };
+    // Code + tài liệu (+ session, sổ web kết nối…) cũng nằm trong repo tài khoản, dưới <dir>/ — tắt: ACCOUNT_DATA_SPLIT=off (dữ liệu ở lại GITHUB_REPO cũ).
+    const split = !c.bad && cfg.clean(process.env.ACCOUNT_DATA_SPLIT).toLowerCase() !== 'off';
+    if (split) {
+        process.env.GITHUB_OWNER = c.owner; process.env.GITHUB_REPO = c.repo; process.env.GITHUB_BRANCH = c.branch;   // PHẢI trước khi config/github.js nạp
+        if (cfg.clean(process.env.ACCOUNT_GITHUB_TOKEN)) process.env.GITHUB_TOKEN = c.token;
+    }
+    install({ stubMongo, prefix: split ? { owner: c.owner, repo: c.repo, dir: c.dir } : null });
+    console.log(`🗂️  data-rieng: tài khoản ở GitHub ${c.owner}/${c.repo}@${c.branch}/${c.dir}/ (bcrypt một chiều; admin chính ${cfg.ADMIN_EMAIL}); code/tài liệu: ` + (split ? `cùng repo, dưới ${c.dir}/<user_id>/…` : 'ở lại repo dữ liệu cũ') + '; số liệu mức sử dụng: ' + (stubMongo ? 'TẮT (không có MONGODB_URI)' : 'lưu MongoDB rồi tự chốt sang GitHub'));
+    return { ...c, mongoForUsage: !stubMongo, dataSplit: split };
 }
 
 module.exports = { install, installIfEnabled, mongooseStub };

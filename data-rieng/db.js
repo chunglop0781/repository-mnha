@@ -9,7 +9,7 @@ const SHAPES = { users: 'users', otps: 'otps', 'login-attempts': 'attempts' };
 function createDb({ gh, dir = 'data-rieng', cacheMs = 10000, staleMs = 10 * 60 * 1000 }) {
     const cache = new Map();            // name → { at, data }
     const queue = new Map();            // name → Promise (hàng đợi ghi)
-    const pathOf = (name) => `${dir}/${name}.json`;
+    const pathOf = (name) => (dir ? `${dir}/${name}.json` : `${name}.json`);   // dir rỗng: tiền tố do prefix.js thêm ở tầng Octokit
     const empty = (name) => ({ v: 1, updatedAt: new Date().toISOString(), [SHAPES[name]]: {} });
     const norm = (name, d) => {
         const x = d && typeof d === 'object' ? d : empty(name);

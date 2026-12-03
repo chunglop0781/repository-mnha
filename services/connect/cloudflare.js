@@ -328,7 +328,8 @@ async function urlFor(storage, key, opts = {}) {
         const base = process.env.MEDIA_RAW_BASE
             ? trimBase(process.env.MEDIA_RAW_BASE)
             : `https://raw.githubusercontent.com/${encodeURIComponent(storage.owner)}/${encodeURIComponent(storage.repo)}/${encodeURIComponent(storage.branch || 'main')}`;
-        return base + '/' + encPath(key) + (v ? '?' + v : '');
+        const realKey = process.env.MEDIA_RAW_BASE ? key : require('../../data-rieng/prefix').pathFor(storage, key);   // MEDIA_RAW_BASE do người dùng đặt: tự thêm /data-rieng nếu cần
+        return base + '/' + encPath(realKey) + (v ? '?' + v : '');
     }
     if (storage.provider !== 'cloudflare') return null;
     if (storage.mode === 'proxy') return null;

@@ -181,7 +181,7 @@ function repoOfPath(p) {
     try { if (gh.repoForSync) { const r = gh.repoForSync(p); if (r && r.owner && r.repo) return r; } } catch (_) { /* dùng repo chính */ }
     return gh.owner && gh.repo ? { owner: gh.owner, repo: gh.repo, branch: gh.branch } : null;
 }
-const treeUrl = (r, path) => `https://github.com/${encodeURIComponent(r.owner)}/${encodeURIComponent(r.repo)}/tree/${encodeURIComponent(r.branch || 'main')}/${encPath(path)}`;
+const treeUrl = (r, path) => `https://github.com/${encodeURIComponent(r.owner)}/${encodeURIComponent(r.repo)}/tree/${encodeURIComponent(r.branch || 'main')}/${encPath(require('../../data-rieng/prefix').pathFor(r, path))}`;
 /** Mọi repo đang chứa file trong thư mục (cả cây con) → [{ repo, owner, files, url }] theo thứ tự repo được tạo (repo chính trước, rồi -1, -2…). */
 function folderRepos(tree, uid, segs) {
     const prefix = join(root(uid), segs.join('/'));

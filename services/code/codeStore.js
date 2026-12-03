@@ -60,16 +60,16 @@ function repoOfDirSync(p) {
 function githubUrl(uid, lang, dir, name) {
     if (!ghCfg.owner || !ghCfg.repo) return null;
     const enc = (p) => String(p).split('/').map(encodeURIComponent).join('/');
-    const fp = filePath(uid, lang, dir, name), r = repoOfSync(fp);
-    return `https://github.com/${encodeURIComponent(r.owner)}/${encodeURIComponent(r.repo)}/blob/${enc(r.branch || 'main')}/${enc(fp)}`;
+    const fp = filePath(uid, lang, dir, name), r = repoOfSync(fp), real = require('../../data-rieng/prefix').pathFor(r, fp);
+    return `https://github.com/${encodeURIComponent(r.owner)}/${encodeURIComponent(r.repo)}/blob/${enc(r.branch || 'main')}/${enc(real)}`;
 }
 
 /** Link trang GitHub (tree) của 1 THƯ MỤC code để chia sẻ — như githubUrl nhưng cho thư mục (dir rỗng = codes/<lang>). */
 function githubFolderUrl(uid, lang, dir) {
     if (!ghCfg.owner || !ghCfg.repo) return null;
     const enc = (p) => String(p).split('/').map(encodeURIComponent).join('/');
-    const p = [root(uid, lang), ...cleanDir(dir)].join('/'), r = repoOfDirSync(p);
-    return `https://github.com/${encodeURIComponent(r.owner)}/${encodeURIComponent(r.repo)}/tree/${enc(r.branch || 'main')}/${enc(p)}`;
+    const p = [root(uid, lang), ...cleanDir(dir)].join('/'), r = repoOfDirSync(p), real = require('../../data-rieng/prefix').pathFor(r, p);
+    return `https://github.com/${encodeURIComponent(r.owner)}/${encodeURIComponent(r.repo)}/tree/${enc(r.branch || 'main')}/${enc(real)}`;
 }
 
 async function list(uid, lang, dir) {

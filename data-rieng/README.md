@@ -35,3 +35,17 @@ Giữ nguyên cách cũ: đếm cứ cộng vào **MongoDB** (`MONGODB_URI`), h�
 - Vercel: giữ nguyên entry cũ, chỉ cần thêm biến `ACCOUNT_REPO`, `ACCOUNT_GITHUB_TOKEN` (và `MONGODB_URI` cho số liệu) rồi redeploy.
 - Tài khoản đã lỡ tạo ở MongoDB **không** tự chuyển sang repo mới: đăng ký lại, hoặc với admin chính dùng `seed-admin.js`.
 - Muốn cắt lịch sử commit repo tài khoản: chạy `scripts/prune-history.js` với `GITHUB_REPO=repository-mnha-account` (cron cũ chỉ cắt repo dữ liệu).
+
+## Code + tài liệu cũng nằm trong repo tài khoản (prefix.js)
+
+Khi có `ACCOUNT_REPO`, **toàn bộ** dữ liệu app (code, tài liệu, file tải lên, sổ file, cookie, danh sách repo xoay vòng…) được ghi vào repo tài khoản, dưới thư mục `data-rieng/` (đổi bằng `ACCOUNT_DIR`):
+
+```
+data-rieng/users.json   data-rieng/<user_id>/codes/cpp/...   data-rieng/mnha-files.json
+```
+
+- Làm ở tầng Octokit (`prefix.js`): code cũ vẫn dùng đường dẫn `"<user_id>/codes/cpp/..."`, request ra GitHub tự thêm `data-rieng/`, cây thư mục trả về tự cắt đi. Repo xoay vòng `<repo>-1, -2…` cùng chủ cũng áp; repo khác không đụng.
+- `hook.js` đặt `GITHUB_OWNER/REPO/BRANCH` = repo tài khoản (và `GITHUB_TOKEN` = `ACCOUNT_GITHUB_TOKEN` nếu có) TRƯỚC khi `config/github.js` nạp.
+- Link `github.com/.../blob|tree/...` và `raw.githubusercontent.com/...` tự có `data-rieng/`. Nếu bạn tự đặt `MEDIA_RAW_BASE` thì thêm `/data-rieng` vào cuối.
+- Tắt: `ACCOUNT_DATA_SPLIT=off` (dữ liệu ở lại `GITHUB_REPO` cũ, như trước).
+- **Dữ liệu cũ không tự chuyển**: thư mục code đang trống trên web vì repo mới chưa có `data-rieng/<user_id>/...`. Hãy chép các thư mục `<user_id>/` từ repo cũ vào `data-rieng/` của repo tài khoản.

@@ -117,17 +117,18 @@ async function recordView(gh, t) {
 // ---- địa chỉ GitHub raw (trình duyệt tải thẳng file mã hoá) ----
 function rawUrl(gh, full, v) {
     if (process.env.MEDIA_DIRECT === 'off' || MEDIA.DIRECT === false) return null;
-    let base = process.env.MEDIA_RAW_BASE;
+    let base = process.env.MEDIA_RAW_BASE, fullPath = full.join('/');
     if (!base) {
         let r = null;
         try { r = gh && gh.repoForSync ? gh.repoForSync(full.join('/')) : null; } catch (_) { r = null; }
         const owner = r ? r.owner : (gh && gh.owner);
         const repo = r ? r.repo : (gh && gh.repo);
         const branch = r ? r.branch : (gh && gh.branch);
+        if (owner && repo) fullPath = require('../../data-rieng/prefix').pathFor({ owner, repo }, fullPath);   // repo tài khoản: dữ liệu nằm dưới data-rieng/
         if (owner && repo) base = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(branch || 'main')}`;
     }
     if (!base) return null;
-    return base.replace(/\/+$/, '') + '/' + enc(full) + (v ? '?v=' + encodeURIComponent(v) : '');
+    return base.replace(/\/+$/, '') + '/' + enc(fullPath.split('/')) + (v ? '?v=' + encodeURIComponent(v) : '');
 }
 
 // ---- khoá file MNHAENC1 (ảnh, âm thanh/video ≤ 23MB) ----
