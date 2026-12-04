@@ -24,6 +24,8 @@
         '.pv-sep{width:1px;height:24px;background:#d1d5db;margin:0 2px}.pv-stat{font-size:12px;color:#6b7280;margin-left:4px}',
         '.pv-stage{position:relative;overflow:auto;background:#0b1020;display:flex;cursor:pointer;scrollbar-width:none;-webkit-overflow-scrolling:touch}.pv-stage::-webkit-scrollbar{display:none}',
         '.pv:fullscreen .pv-stage{height:calc(100vh - 53px)!important}.pv-stage.zoomed{cursor:grab}.pv-stage.zoomed.drag{cursor:grabbing}',
+        '.pv-note{position:absolute;left:0;right:0;bottom:0;top:53px;z-index:4;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:auto;background:#fff;color:#1f2937;padding:16px 20px;font-size:14px;line-height:1.55}.pv-note[hidden]{display:none}',
+        '.pv-note h3{margin:0 0 8px;font-size:17px}.pv-note h4{margin:14px 0 4px;font-size:14px}.pv-note pre{margin:6px 0;padding:8px 10px;background:#f3f4f6;border-radius:8px;overflow:auto;font-size:12.5px;white-space:pre-wrap;word-break:break-all}.pv-note code{background:#f3f4f6;padding:0 4px;border-radius:4px}.pv-note ol,.pv-note ul{margin:4px 0;padding-left:20px}',
         '.pv-msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:#e5e7eb;font-size:14px;background:rgba(11,16,32,.85);z-index:3}.pv-msg.err{color:#fecaca}.pv-msg[hidden]{display:none}',
         '.pp-container{position:relative;width:100%}.pp-sh{will-change:transform,opacity}.pp-slide *{box-sizing:border-box}.pp-slide img{user-select:none;-webkit-user-drag:none}'
     ].join('\n');
@@ -43,6 +45,20 @@
     function el(tag, cls) { var e = document.createElement(tag); if (cls) e.className = cls; return e; }
     function btn(label, title) { var b = el('button'); b.type = 'button'; b.textContent = label; b.title = title || label; b.setAttribute('aria-label', title || label); return b; }
     function sep() { return el('span', 'pv-sep'); }
+    /** [BỔ SUNG] Bảng "Ghi chú": hướng dẫn làm file .pptx có giọng nói (nút loa). Nội dung tĩnh, KHÔNG phụ thuộc file đang xem. */
+    var NOTE_HTML = '<h3>📝 Cách làm PowerPoint có giọng nói</h3>' +
+        '<p>Trình xem đọc to khi bấm vào một <b>hình ảnh</b> (vd. biểu tượng loa) có thuộc tính <b>Alt text → Tiêu đề (title)</b> bắt đầu bằng <code>tts:</code> + JSON. Bấm lại để dừng; bấm hình không làm chuyển slide.</p>' +
+        '<h4>1. Giọng trình duyệt (làm nhanh, không cần tệp âm thanh)</h4>' +
+        '<pre>tts:{"t":"sheep","r":0.9}\ntts:{"t":"你好","lang":"zh"}\ntts:{"t":"Hi!","v":"m"}\ntts:{"seq":[{"t":"Hi!","v":"m"},{"t":"Hello","v":"f"}]}</pre>' +
+        '<ul><li><code>t</code> chữ cần đọc · <code>r</code> tốc độ (1 = thường, 0.6 = chậm) · <code>lang</code> ngôn ngữ (en-US, zh, ja…) · <code>v</code> m|f · <code>seq</code> đọc lần lượt nhiều câu</li>' +
+        '<li>Giọng phụ thuộc máy người nghe (Chrome / Edge / Safari). Muốn mọi máy nghe giống nhau → dùng cách 2.</li></ul>' +
+        '<h4>2. Giọng thu sẵn (mp3 NHÚNG trong file .pptx — giọng Mỹ Neural, ai nghe cũng giống nhau)</h4>' +
+        '<ol><li>Trong title của hình, thêm khoá <code>mp3</code>: <pre>tts:{"t":"Didja","mp3":"audio/p_did_you.mp3","lang":"en-US","r":0.9}</pre></li>' +
+        '<li>Tạo các mp3 (cần Python + mạng): <pre>pip install edge-tts\npython make_audio.py --pptx bai-giang.pptx</pre>Script sinh thư mục <code>audio/</code> rồi chép mp3 vào <code>ppt/audio/</code> của file <code>*_audio.pptx</code>.</li>' +
+        '<li>Upload file <code>*_audio.pptx</code>. Nút nào thiếu mp3 hoặc mp3 lỗi sẽ tự đọc chữ <code>t</code> bằng giọng trình duyệt.</li></ol>' +
+        '<h4>3. Mẹo</h4><ul><li>Từ viết theo cách đọc (vd. <code>stepfahthuh riz</code>) để giọng máy nối âm đúng; muốn IPA thật dùng engine Azure (<code>&lt;phoneme alphabet="ipa"&gt;</code>) trong script.</li>' +
+        '<li>Một hình chỉ có 1 title, nên mỗi nút loa là một hình riêng. Đặt tên mp3 ngắn, không dấu, không khoảng trắng.</li></ul>' +
+        '<p style="color:#6b7280">Bấm <b>📝 Ghi chú</b> lần nữa (hoặc Esc) để đóng.</p>';
 
     function render(host, ab, opts) {
         opts = opts || {};
@@ -75,12 +91,19 @@
                 var zo = btn('−', 'Thu nhỏ'), zr = btn('100%', 'Về vừa khung'), zi = btn('+', 'Phóng to');
                 var tdn = btn('A−', 'Chữ nhỏ lại'), tup = btn('A+', 'Chữ to lên');
                 var full = btn('⛶ Toàn màn hình', 'Trình chiếu toàn màn hình (f)');
+                var noteBtn = btn('📝 Ghi chú', 'Hướng dẫn làm PowerPoint có giọng nói');
+                var notePane = el('div', 'pv-note'); notePane.hidden = true; notePane.innerHTML = NOTE_HTML;
+                function toggleNote(on) { notePane.hidden = on === undefined ? !notePane.hidden : !on; noteBtn.classList.toggle('on', !notePane.hidden); }
+                noteBtn.onclick = function (e) { e.stopPropagation(); toggleNote(); };
+                notePane.addEventListener('click', function (e) { e.stopPropagation(); });
+                notePane.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); toggleNote(false); } });
+                pane.appendChild(notePane);
                 [prev, pg, next, sep(), zo, zr, zi, sep(), tdn, tup, sep()].forEach(function (x) { bar.appendChild(x); });
                 var auto = null;
                 if (deck.slides.some(function (s) { return s.transition && s.transition.advTm !== null && s.transition.advTm !== undefined; })) {
                     auto = btn('⏱ Tự chuyển', 'Tự chuyển slide theo thời gian đã cài trong file'); bar.appendChild(auto); bar.appendChild(sep());
                 }
-                bar.appendChild(full); bar.appendChild(stat);
+                bar.appendChild(noteBtn); bar.appendChild(full); bar.appendChild(stat);
 
                 player = new root.PptxPlayer.Player(stage, deck, {
                     onChange: function (i) { pageNo.value = String(i.index + 1); stat.textContent = i.steps ? 'hiệu ứng ' + i.step + '/' + i.steps : ''; }
@@ -133,6 +156,10 @@
                         if (e.altKey || e.ctrlKey || e.metaKey) return;
                         var t = e.target && e.target.tagName; if (t === 'INPUT' || t === 'TEXTAREA') return;
                         var k = e.key, go = 0;
+                        if (!notePane.hidden) {                       // đang mở Ghi chú: Esc đóng, các phím khác để cuộn bình thường
+                            if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); toggleNote(false); }
+                            return;
+                        }
                         if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || k === ' ' || k === 'Enter') go = 1;
                         else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === 'Backspace') go = -1;
                         else if (k === 'Home') { e.preventDefault(); e.stopPropagation(); player.goto(0); return; }
