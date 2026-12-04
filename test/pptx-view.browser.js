@@ -6,6 +6,7 @@ const R = path.join(__dirname, '..'), deck = fs.readFileSync(path.join(__dirname
 const CSP = "default-src 'none'; script-src 'self'; connect-src 'self' https://raw.githubusercontent.com; img-src 'self' blob: data:; font-src 'self' data: blob:; media-src blob:; frame-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 const srv = http.createServer((q, s) => {
   if (q.url === '/') return s.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': CSP }).end('<!doctype html><body style="margin:0"><div id="view"></div><script src="/js/pptxView.js"></script></body>');
+  if (q.url === '/smartart.pptx') return s.writeHead(200, { 'Content-Type': 'application/octet-stream' }).end(fs.readFileSync(path.join(__dirname, 'fixtures', 'smartart-slide3.pptx')));
   if (q.url === '/deck.pptx') return s.writeHead(200, { 'Content-Type': 'application/octet-stream' }).end(deck);
   const f = path.join(R, 'public', q.url.split('?')[0]);
   if (f.startsWith(path.join(R, 'public')) && fs.existsSync(f)) return s.writeHead(200, { 'Content-Type': 'text/javascript' }).end(fs.readFileSync(f));
@@ -42,5 +43,12 @@ const srv = http.createServer((q, s) => {
   const bad = await pg.evaluate(async () => { try { await PptxView.render(document.getElementById('view'), new TextEncoder().encode('khong phai zip').buffer, {}); return 'ok'; } catch (e) { return 'err:' + e.message; } });
   assert(/^err:/.test(bad), 'file hỏng bị báo lỗi: ' + bad);
   assert((await pg.locator('.pv-msg.err').innerText()).includes('Tải'), 'hiện hướng dẫn bấm Tải');
-  await b.close(); srv.close(); console.log('✔ pptx-view.browser: ' + total + ' slide, phím, zoom, destroy, file hỏng');
+  // SmartArt (Cycle matrix: 4 múi quạt + 2 mũi tên vòng + 4 khung chữ) — vẽ từ ppt/diagrams/drawing1.xml
+  await pg.evaluate(async () => { document.getElementById('view').innerHTML = ''; const ab = await (await fetch('/smartart.pptx')).arrayBuffer(); window.__s = await PptxView.render(document.getElementById('view'), ab, { height: '600px' }); });
+  await pg.waitForTimeout(800);
+  const sa = await pg.locator('.pv-stage').innerText();
+  assert(!/SmartArt — chưa/.test(sa), 'SmartArt không còn khung "chưa hỗ trợ"');
+  for (const t of ['Computer Architecture', 'Architectural', 'Organizational', 'Hardware details transparent', 'operational units']) assert(sa.includes(t), 'SmartArt hiện chữ: ' + t);
+  assert.strictEqual(await pg.locator('.pv-stage svg path[d*=" A"]').count() >= 6, true, 'có 4 múi quạt + 2 mũi tên vòng (đường cong)');
+  await b.close(); srv.close(); console.log('✔ pptx-view.browser: ' + total + ' slide, phím, zoom, destroy, file hỏng, SmartArt');
 })().catch((e) => { console.error(e); process.exit(1); });
