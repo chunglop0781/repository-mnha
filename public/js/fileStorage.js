@@ -181,21 +181,28 @@
 
     // ---------------------------------------------------------------- XEM file ngay trên web (ảnh, PDF) + Trước / Sau bằng nút hoặc phím ← →
     var vw = { box: document.getElementById('vwBox'), title: document.getElementById('vwTitle'), body: document.getElementById('vwBody'), count: document.getElementById('vwCount'), prev: document.getElementById('vwPrev'), next: document.getElementById('vwNext'), close: document.getElementById('vwClose'), dl: document.getElementById('vwDl') };
-    var vwList = [], vwIdx = -1, vwUrl = null, vwSeq = 0;
+    var vwList = [], vwIdx = -1, vwUrl = null, vwSeq = 0, vwDeck = null;
     Array.prototype.forEach.call(document.querySelectorAll('[data-view]'), function (b) { vwList.push({ name: b.dataset.view, kind: b.dataset.kind }); });
-    function vwStop() { if (vwUrl) { try { URL.revokeObjectURL(vwUrl); } catch (_) { } vwUrl = null; } }
+    function vwStop() { if (vwDeck) { try { vwDeck.destroy(); } catch (_) { } vwDeck = null; } if (vwUrl) { try { URL.revokeObjectURL(vwUrl); } catch (_) { } vwUrl = null; } }
     function vwShow(i) {
         if (!vw.box || i < 0 || i >= vwList.length) return;
         var it = vwList[i], seq = ++vwSeq; vwIdx = i; vwStop();
         vw.box.classList.remove('hidden'); vw.title.textContent = it.name; vw.count.textContent = vwList.length > 1 ? (i + 1) + ' / ' + vwList.length : '';
         vw.prev.disabled = i <= 0; vw.next.disabled = i >= vwList.length - 1;
         vw.body.innerHTML = '<div class="text-sm text-gray-500">Đang tải & giải mã…</div>';
-        var card = vw.box.firstElementChild; if (card) { card.classList.toggle('max-w-5xl', it.kind !== 'excel'); card.classList.toggle('max-w-[96vw]', it.kind === 'excel'); }
+        var card = vw.box.firstElementChild; if (card) { var wide = it.kind === 'excel' || it.kind === 'powerpoint'; card.classList.toggle('max-w-5xl', !wide); card.classList.toggle('max-w-[96vw]', wide); }
         fetchBlob(dir, it.name).then(function (bl) {
             if (seq !== vwSeq) return;
             if (it.kind === 'excel') {          // bảng tính: đọc .xlsx ngay trong trình duyệt (public/js/xlsxView.js)
                 if (!window.XlsxView) throw new Error('Thiếu xlsxView.js');
                 return bl.arrayBuffer().then(function (ab) { if (seq !== vwSeq) return; vw.body.innerHTML = ''; return window.XlsxView.render(vw.body, ab, { height: 'calc(95vh - 130px)' }); });
+            }
+            if (it.kind === 'powerpoint') {      // slide: dựng lại ngay trong trình duyệt, có chuyển cảnh + hiệu ứng (public/js/pptxView.js ← pptxPlayer.js)
+                if (!window.PptxView) throw new Error('Thiếu pptxView.js');
+                return bl.arrayBuffer().then(function (ab) {
+                    if (seq !== vwSeq) return; vw.body.innerHTML = '';
+                    return window.PptxView.render(vw.body, ab, { height: 'calc(95vh - 190px)' }).then(function (v) { if (seq !== vwSeq) { if (v) v.destroy(); return; } vwDeck = v; });
+                });
             }
             vwUrl = URL.createObjectURL(bl);
             vw.body.innerHTML = '';

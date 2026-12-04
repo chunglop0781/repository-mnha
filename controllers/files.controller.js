@@ -274,7 +274,7 @@ exports.publicPageAt = (rawPath) => async (req, res) => {
         try { if (process.env.MEDIA_RAW_BASE) rawOrigin = ' ' + new URL(process.env.MEDIA_RAW_BASE).origin; } catch (_) { /* bỏ qua */ }
         res.status(200).set({
             'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
-            'Content-Security-Policy': `default-src 'none'; script-src 'self'; connect-src 'self' https://raw.githubusercontent.com${rawOrigin}; img-src 'self' blob:; frame-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`
+            'Content-Security-Policy': `default-src 'none'; script-src 'self'; connect-src 'self' https://raw.githubusercontent.com${rawOrigin}; img-src 'self' blob: data:; font-src 'self' data: blob:; media-src blob:; frame-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`
         }).send(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>${esc(o.name)}</title><style>
 body{margin:0;font-family:system-ui,sans-serif;background:#f8fafc;color:#0f172a}header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:12px 16px;background:#fff;border-bottom:1px solid #e2e8f0}
@@ -283,7 +283,7 @@ main{padding:16px;text-align:center}img{max-width:100%;max-height:calc(100vh - 1
 </style></head><body data-key="${esc(keyUrl)}" data-kind="${esc(kind || '')}" data-size="${esc(o.size)}" data-name="${esc(o.name)}" data-srv-view="${esc(srvView)}" data-srv-dl="${esc(srvDl)}" data-prev="${esc(prevHref)}" data-next="${esc(nextHref)}" data-folder="${esc(folderHref)}">
 <header>${folderHref ? `<a id="aFolder" class="btn alt" href="${esc(folderHref)}" title="Về thư mục (phím Esc)">📁 Thư mục</a>` : ''}<h1>${esc(o.name)}</h1><span class="meta">${esc(fmtSize(o.size))}${counter ? ' · ' + esc(counter) : ''}</span>${prevHref ? `<a id="aPrev" class="btn alt" href="${esc(prevHref)}" title="Trước (phím ←)">‹ Trước</a>` : ''}${nextHref ? `<a id="aNext" class="btn alt" href="${esc(nextHref)}" title="Sau (phím →)">Sau ›</a>` : ''}<button id="btnDl" class="btn" type="button">Tải về</button><a id="aSrv" class="btn alt hide" href="${esc(srvDl)}">Tải qua máy chủ</a></header>
 <main><p id="msg" class="note">Đang tải và giải mã ngay trong trình duyệt…</p><div id="view"></div></main>
-<script src="/js/mnhaFiles.js"></script><script src="/js/xlsxView.js"></script><script src="/js/filePublic.js"></script></body></html>`);
+<script src="/js/mnhaFiles.js"></script><script src="/js/xlsxView.js"></script><script src="/js/pptxView.js"></script><script src="/js/filePublic.js"></script></body></html>`);
     } catch (e) { textErr(res, e.status || 500, e.status === 404 ? NOT_FOUND : (e.message || 'Lỗi')); }
 };
 

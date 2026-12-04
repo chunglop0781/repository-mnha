@@ -1,10 +1,10 @@
 // public/js/filePublic.js — trang xem file CÔNG KHAI (/f): xin khoá ở /f/key rồi tải các phần mã hoá thẳng từ GitHub raw và giải mã NGAY TRONG TRÌNH DUYỆT.
-//   Ảnh / PDF (≤ 25MB) tự hiện; Word / Excel / PowerPoint và file lớn: bấm "Tải về" mới tải + giải mã. Lỗi tải thẳng → hiện nút "Tải qua máy chủ" (dự phòng).
+//   Ảnh / PDF / Excel .xlsx / PowerPoint .pptx (≤ 25MB) tự hiện; Word và các file khác và file lớn: bấm "Tải về" mới tải + giải mã. Lỗi tải thẳng → hiện nút "Tải qua máy chủ" (dự phòng).
 (function () {
     'use strict';
     var b = document.body, msg = document.getElementById('msg'), view = document.getElementById('view'), btn = document.getElementById('btnDl'), srv = document.getElementById('aSrv');
     var kind = b.dataset.kind, size = Number(b.dataset.size) || 0, name = b.dataset.name, AUTO_MAX = 25 * 1024 * 1024, TEXT_MAX = 2 * 1024 * 1024;
-    var info = null, blob = null, isSheet = kind === 'excel' && /\.(xlsx|xlsm|xltx|xltm)$/i.test(name);
+    var info = null, blob = null, isSheet = kind === 'excel' && /\.(xlsx|xlsm|xltx|xltm)$/i.test(name), isDeck = kind === 'powerpoint' && /\.(pptx|pptm|ppsx|ppsm)$/i.test(name);
 
     function say(t, err) { msg.textContent = t; msg.className = err ? 'note err' : 'note'; msg.style.display = t ? '' : 'none'; }
     function fallback(e) {
@@ -42,6 +42,12 @@
                 .catch(function (e) { say((e && e.message ? e.message : 'Không đọc được file Excel.') + ' Bạn có thể bấm "Tải về" để mở bằng Excel.', true); });
             return;
         }
+        if (isDeck && window.PptxView) {        // PowerPoint: dựng lại slide ngay trong trình duyệt, có chuyển cảnh + hiệu ứng (public/js/pptxView.js)
+            view.style.textAlign = 'left';
+            bl.arrayBuffer().then(function (ab) { return window.PptxView.render(view, ab, { height: 'calc(100vh - 190px)' }); })
+                .catch(function (e) { say((e && e.message ? e.message : 'Không đọc được file PowerPoint.') + ' Bạn có thể bấm "Tải về" để mở bằng PowerPoint.', true); });
+            return;
+        }
         var url = URL.createObjectURL(bl);
         if (kind === 'image') { var im = document.createElement('img'); im.src = url; im.alt = name; view.appendChild(im); }
         else if (kind === 'pdf') { var f = document.createElement('iframe'); f.src = url; f.title = name; view.appendChild(f); }
@@ -51,7 +57,7 @@
         load().then(function (bl) { window.MnhaFiles.save(bl, name); say(''); }).catch(function (e) { if (e.fatal) say(e.message, true); else fallback(e); }).then(function () { btn.disabled = false; });
     };
     if (!window.MnhaFiles || !window.MnhaFiles.supported()) { fallback(new Error('Trình duyệt không hỗ trợ giải mã (WebCrypto).')); return; }
-    if (((kind === 'image' || kind === 'pdf' || isSheet) && size <= AUTO_MAX) || (kind === 'text' && size <= TEXT_MAX)) {
+    if (((kind === 'image' || kind === 'pdf' || isSheet || isDeck) && size <= AUTO_MAX) || (kind === 'text' && size <= TEXT_MAX)) {
         load().then(show).catch(function (e) { if (e.fatal) say(e.message, true); else fallback(e); });
     } else {
         say(kind === 'image' || kind === 'pdf' || kind === 'text' ? 'File lớn — bấm "Tải về" (tải và giải mã ngay trong trình duyệt).' : 'File Word / Excel / PowerPoint không xem trực tiếp được trên web — bấm "Tải về" để mở bằng ứng dụng Office. File được tải và giải mã ngay trong trình duyệt của bạn.');

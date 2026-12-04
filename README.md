@@ -63,6 +63,14 @@ Mục **Lưu trữ file** ở menu chính để cất tài liệu (có thư mụ
 - Code: `services/code/fileStore.js`, `controllers/files.controller.js`, `views/code/storage.pug`, `public/js/fileStorage.js`, cấu hình `FILES` trong `config/codeConfig.js`. Test: `node -r ./test/_stubs.js test/files-store.js`, `test/files-controller.js`, `test/files-client.js`.
 
 
+### Xem / trình chiếu PowerPoint (.pptx) — `public/js/pptxView.js` + `pptxPlayer.js`
+Trang Lưu trữ file (nút **Xem slide**) và trang chia sẻ công khai `/f` mở được `.pptx .pptm .ppsx .ppsm` ngay trên web, **dựng lại slide hoàn toàn trong trình duyệt** (file đã giải mã ở máy người xem, không gửi gì thêm lên máy chủ). Lõi `pptxPlayer.js` lấy từ dự án Luyện thi CNTT UTC (đọc zip bằng JSZip → vẽ HTML/SVG).
+- Hỗ trợ: bố cục/master/theme, chữ, hình, ảnh, bảng, biểu đồ cột-đường-tròn, **chuyển cảnh** (fade, push, wipe, zoom…), **hiệu ứng** theo thứ tự click (appear, fly, fade, wipe, zoom…), tự chuyển theo thời gian (nút ⏱), lời giảng trong Ghi chú `[Click 1 – …]` (giọng đọc của trình duyệt).
+- Thanh công cụ: ◀ trang ▶, thu/phóng 50–300%, cỡ chữ A−/A+, toàn màn hình. Phím: → ↓ Space Enter = tiếp (chạy hiệu ứng), ← ↑ = lùi, Home/End, `f` = toàn màn hình. Các phím này không lan ra cửa sổ Xem (← → vẫn chuyển file khi đang xem ảnh/PDF).
+- Chưa hỗ trợ: SmartArt, video/âm thanh nhúng, WordArt; `.ppt/.pps/.odp` đời cũ chỉ **Tải**.
+- `pptxView.js` tự chèn CSS và tự nạp `jszip.min.js` + `pptxPlayer.js` cùng nguồn (`/js/…`) nên chạy dưới CSP chặt của `/f`. CSP của `/f` được thêm `img-src data:`, `font-src`, `media-src blob:` cho slide có ảnh/font nhúng. Google Fonts, YouTube, Google Dịch TTS bị CSP chặn trên `/f` (chỉ mất phần phụ: font thay bằng font gần nhất, không phát video/giọng Google).
+- Test: `node test/pptx-view.browser.js` (Chromium thật, cần `playwright`; không có thì bỏ qua) với `test/fixtures/deck.pptx`.
+
 ### Xem file Excel (.xlsx) như Google Sheets — `public/js/xlsxView.js`
 Trang Lưu trữ file (nút **Xem bảng**) và trang chia sẻ công khai `/f` mở được `.xlsx .xlsm .xltx .xltm` ngay trên web, **đọc hoàn toàn trong trình duyệt** (file đã được giải mã ở máy người xem, không gửi gì thêm lên máy chủ).
 - Cách đọc giống openpyxl: `.xlsx` là zip → giải nén bằng `DecompressionStream('deflate-raw')` → đọc `workbook.xml`, `sharedStrings.xml`, `styles.xml`, `theme1.xml`, `worksheets/sheetN.xml` bằng `DOMParser`.

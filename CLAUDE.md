@@ -2,7 +2,7 @@
 ## ⛔ BẮT BUỘC KHI GIAO KẾT QUẢ: LUÔN ĐƯA FILE ZIP FULL
 - Sau MỖI lần sửa (dù chỉ 1 dòng), PHẢI đưa lại **file zip ĐẦY ĐỦ toàn bộ repo** (cùng cấu trúc như file người dùng tải lên: thư mục gốc `repo/`, đủ mọi thư mục/file). **KHÔNG** chỉ đưa các file đã sửa, không đưa patch/diff, không bắt người dùng tự chép đè.
 - Zip full phải gồm cả bản `CLAUDE.md` này (giữ nguyên mục này) để lần sau AI khác cũng biết. Đặt tên có ngày/nội dung, vd `repository-mnha-fix-<nội-dung>.zip`.
-- Ghi tóm tắt thay đổi vào file `FIX-<ngày>.md` (hoặc mục mới trong file đó) bên trong zip; liệt kê file đã đụng tới.
+- Ghi tóm tắt thay đổi vào file `docs/fix-log/FIX-<ngày>-<nội-dung>.md` (hoặc mục mới trong file cùng ngày) bên trong zip — KHÔNG để file FIX ở thư mục gốc; liệt kê file đã đụng tới. Bắt đầu việc mới: đọc `docs/fix-log/` (file ngày mới nhất) để biết lần sửa trước.
 - Trước khi đóng zip: chạy `node --check` cho mọi file JS đã sửa; không đưa `node_modules`, `.env` thật.
 
 Đọc mục "QUY TẮC BẮT BUỘC" ở đầu `CODE.md` trước khi sửa: luôn hiện số giây chạy + lịch sử có giây cho mọi lệnh chạy (kể cả ngôn ngữ mới), và không đụng đường chạy nhanh của `public/js/cppJs.js`.
