@@ -214,20 +214,23 @@ ${error ? `<div class="err">${esc(error)}</div>` : ''}<button class="go" type="s
 async function blockedByPassword(req, res, kind) {
     const a = await store.publicAccess(req.query.u, req.query.d || '', req.cookies, req.query.pt);
     if (!a.locked) return false;
-    if (kind === 'json') { res.set('Cache-Control', 'no-store').status(401).json({ error: 'Link này cần mật khẩu — hãy tải lại trang và nhập mật khẩu.', code: 'LOCKED' }); return true; }
+    if (kind === 'json') { res.set('Cache-Control', 'no-store').status(401).json({ error: 'Link này cần mật khẩu — hãy tải lại trang và nhập mật khẩu.', code: 'LOCKED', at: a.at || '' }); return true; }
     if (kind === 'text') { textErr(res, 401, 'Link này cần mật khẩu — mở lại trang xem và nhập mật khẩu.'); return true; }
     lockedPage(res, req.query, req.originalUrl || (req.path + '?' + new URLSearchParams(req.query).toString()));
     return true;
 }
 exports.publicUnlock = async (req, res) => {
     const b = req.body || {}, q = { u: String(b.u || ''), d: String(b.d || '') }, next = safeNext(b.next);
+    const wantJson = b.json === '1' || /json/.test(String((req.headers && req.headers.accept) || ''));      // nút "Tải tất cả" nhập mật khẩu ngay trên trang → trả JSON thay vì chuyển trang
+    const fail = (status, msg) => (wantJson ? res.set('Cache-Control', 'no-store').status(status).json({ error: msg }) : lockedPage(res, q, next, msg));
     try {
         keyService.throttle('files-unlock:' + (req.ip || 'x'), 30);
         const r = await store.unlock(q.u, q.d, b.password);
-        if (!r) return lockedPage(res, q, next, 'Sai mật khẩu.');
+        if (!r) return fail(401, 'Sai mật khẩu.');
         if (r.token) res.cookie(r.name, r.token, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: r.maxAge, path: '/' });
+        if (wantJson) return res.set('Cache-Control', 'no-store').json({ ok: true, at: r.at || '' });
         res.redirect(303, next);
-    } catch (e) { lockedPage(res, q, next, e.status === 429 ? 'Thử quá nhiều lần — hãy đợi một lúc.' : (e.message || 'Lỗi')); }
+    } catch (e) { fail(e.status === 429 ? 429 : 400, e.status === 429 ? 'Thử quá nhiều lần — hãy đợi một lúc.' : (e.message || 'Lỗi')); }
 };
 
 /** Khoá + địa chỉ raw của file CÔNG KHAI (không cần đăng nhập). Riêng tư / không có → cùng lỗi 404. Tắt công khai là ngừng cấp khoá. */

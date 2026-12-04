@@ -77,6 +77,12 @@ const pub = (q, cookies, extra) => ({ query: q, headers: {}, cookies: cookies ||
   r = mkRes(); await ctl.publicRaw(pub(q('a.png')), r); assert.strictEqual(r.code, 401);
   r = mkRes(); await ctl.publicKey(pub(q('d.png', 'anh/con')), r); assert.strictEqual(r.code, 401, 'thư mục con thừa hưởng mật khẩu');
 
+  assert.strictEqual(r.body.at, 'anh', '401 báo thư mục nào giữ mật khẩu (để trang hỏi đúng chỗ)');
+  // ---- nhập mật khẩu bằng JSON (nút "Tải tất cả" hỏi ngay trên trang, không chuyển trang)
+  r = mkRes(); await ctl.publicUnlock({ body: { u: 'u9', d: 'anh/con', password: 'sai', json: '1' }, headers: {}, ip: '4.4.4.4' }, r);
+  assert.strictEqual(r.code, 401); assert.strictEqual(r.body.error, 'Sai mật khẩu.'); assert(!Object.keys(r.cookies).length);
+  r = mkRes(); await ctl.publicUnlock({ body: { u: 'u9', d: 'anh/con', password: 'mk1234', json: '1' }, headers: {}, ip: '4.4.4.4' }, r);
+  assert.strictEqual(r.body.ok, true); assert.strictEqual(r.body.at, 'anh'); assert(Object.keys(r.cookies).length, 'đặt cookie mở khoá');
   // ---- nhập sai / đúng
   r = mkRes(); await ctl.publicUnlock({ body: { u: 'u9', d: 'anh', password: 'sai-roi', next: '/f?u=u9&d=anh&n=a.png' }, ip: '2.2.2.2' }, r);
   assert.strictEqual(r.code, 401); assert(/Sai mật khẩu/.test(r.body)); assert(!Object.keys(r.cookies).length);
