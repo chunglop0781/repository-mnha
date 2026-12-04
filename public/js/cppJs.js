@@ -473,6 +473,7 @@
             if (t.type === 'kw' && (t.val === 'const' || t.val === 'unsigned' || t.val === 'signed' || t.val === 'static' || t.val === 'struct' || t.val === 'class' || BASE_TYPES.has(t.val))) return true;
             if (t.type === 'id') {
                 if (t.val === 'std' && tokens[idx + 1] && tokens[idx + 1].val === '::') return isTypeStart(idx + 2);
+                if (structNames.has(t.val) && tokens[idx + 1] && tokens[idx + 1].val === '::') return false;      // Cha::ham(); là biểu thức, không phải khai báo
                 if (BASE_TYPES.has(t.val) || STL_TYPES.has(t.val) || typedefs[t.val] || structNames.has(t.val) || Object.prototype.hasOwnProperty.call(EXC_PARENT, t.val)) return true;
             }
             return false;
@@ -1077,8 +1078,9 @@
                     expect('op', ']');
                     expr = { type: 'index', obj: expr, idx: idx, line: t.line };
                 } else if (match('op', '.') || match('op', '->')) {
-                    var prop = expect('id').val;
-                    expr = { type: 'member', obj: expr, prop: prop, line: t.line };
+                    var prop = expect('id').val, propQual = null;
+                    if (structNames.has(prop) && match('op', '::')) { propQual = prop; prop = expect('id').val; }      // obj.Cha::ham()
+                    expr = { type: 'member', obj: expr, prop: prop, qual: propQual, line: t.line };
                 } else if (match('op', '++') || match('op', '--')) {
                     expr = { type: 'postfix', op: t.val, expr: expr, line: t.line };
                 } else break;
@@ -1126,6 +1128,10 @@
                     var nlWhich = expect('id').val;
                     if (match('op', '(')) expect('op', ')');
                     return { type: 'numlim', ty: nlTy, which: nlWhich, line: t.line };
+                }
+                if (structNames.has(id) && peek().val === '::' && peek(1).type === 'id') {
+                    next(); var memTok = next();
+                    return { type: 'id', val: memTok.val, qual: id, line: memTok.line, col: memTok.col };
                 }
                 if ((id === 'ios' || id === 'ios_base' || id === 'string' || id === 'chrono') && peek().val === '::') {
                     next();
@@ -1738,6 +1744,17 @@
             return { __stl: 'thread' };
         }
         // ---------- tạo đối tượng ----------
+        function hasCtor(name) {           // lớp này hoặc lớp cha có constructor
+            for (var st = structs[name]; st; st = st.base ? structs[st.base] : null) if (st.methods.some(function (m) { return m.isCtor; })) return true;
+            return false;
+        }
+        async function initBase(obj, baseName, env) {      // C++ tự gọi constructor mặc định của lớp cha trước lớp con
+            var st = structs[baseName];
+            if (!st) return;
+            var def = st.methods.filter(function (m) { return m.isCtor && m.params.every(function (p) { return p.defVal; }); })[0];
+            if (def) await invokeFunc(def, [], [], env, obj);
+            else await initBase(obj, st.base, env);
+        }
         async function constructObj(name, argVals, argNodes, env) {
             var obj = instantiateStruct(name, []);
             var ctors = structs[name].methods.filter(function (m) { return m.isCtor; });
@@ -1745,6 +1762,7 @@
             for (var i = 0; i < ctors.length && !pick; i++) if (ctors[i].params.length === argVals.length) pick = ctors[i];
             for (var i2 = 0; i2 < ctors.length && !pick; i2++) if (ctors[i2].params.length >= argVals.length && ctors[i2].params.slice(argVals.length).every(function (q) { return q.defVal; })) pick = ctors[i2];
             if (pick) await invokeFunc(pick, argVals, argNodes || [], env, obj);
+            else if (!argVals.length) await initBase(obj, structs[name].base, env);
             else if (argVals.length && !ctors.length) {      // khởi tạo kiểu tổng hợp: Point p(1,2)
                 var st = structs[name];
                 for (var k = 0; k < st.fields.length && k < argVals.length; k++) obj.fields[st.fields[k].name] = argVals[k];
@@ -2341,6 +2359,15 @@
             return 0;
         }
 
+        // Tìm phương thức từ lớp sName ngược lên các lớp cha (ưu tiên đúng số tham số ở lớp gần nhất).
+        function findMethod(sName, mName, argc) {
+            for (var st = structs[sName]; st; st = st.base ? structs[st.base] : null) {
+                var found = st.methods.filter(function (m) { return m.name === mName && !m.isCtor; });
+                if (found.length) return found.filter(function (m) { return m.params.length === argc; })[0] || found[0];
+            }
+            return null;
+        }
+
         async function evalCall(node, env) {
             // Gọi phương thức: obj.method(args)
             if (node.callee.type === 'member') {
@@ -2435,17 +2462,7 @@
                     if (mName === 'clear') { mObj.data.clear(); return 0; }
                 }
                 if (mObj && mObj.__struct && structs[mObj.__struct]) {
-                    var st = structs[mObj.__struct];
-                    var mPick = null;
-                    while (st && !mPick) {
-                        for (var mi = 0; mi < st.methods.length; mi++) {
-                            if (st.methods[mi].name === mName && !st.methods[mi].isCtor) {
-                                if (st.methods[mi].params.length === mArgs.length) { mPick = st.methods[mi]; break; }
-                                if (!mPick) mPick = st.methods[mi];
-                            }
-                        }
-                        st = st.base ? structs[st.base] : null;
-                    }
+                    var mPick = findMethod(node.callee.qual || mObj.__struct, mName, mArgs.length);
                     if (mPick) return invokeFunc(mPick, mArgs, node.args, env, mObj);
                     if (mName === 'what') {
                         var wRoot = null; for (var wn = mObj.__struct; wn; wn = structs[wn] ? structs[wn].base : null) if (!structs[wn] && Object.prototype.hasOwnProperty.call(EXC_PARENT, wn)) { wRoot = wn; break; }
@@ -2477,6 +2494,15 @@
             }
             if (fnName === 'std' && node.callee.val) fnName = node.callee.val;
 
+            if (node.callee.qual) {            // Cha::ham(): gọi đúng bản của lớp Cha trên đối tượng hiện tại
+                var qThis = resolveVar(env, 'this');
+                var qArgs = [];
+                for (var qi = 0; qi < node.args.length; qi++) qArgs.push(await evalExpr(node.args[qi], env));
+                var qPick = findMethod(node.callee.qual, fnName, qArgs.length);
+                if (qPick) return invokeFunc(qPick, qArgs, node.args, env, qThis ? qThis.val : null);
+                throw diag(q(fnName) + ' is not a member of ' + q(node.callee.qual), node.line, node.callee.col || 0, { tok: fnName, len: fnName.length, fn: fnDesc() });
+            }
+
             var cvar0 = resolveVar(env, fnName);
             if (cvar0) {
                 var cv0 = cvar0.isRef ? cvar0.target.get() : cvar0.val;
@@ -2492,11 +2518,10 @@
             }
             var th0 = resolveVar(env, 'this');
             if (th0 && th0.val && th0.val.__struct && structs[th0.val.__struct]) {
-                var thM = structs[th0.val.__struct].methods.filter(function (m) { return m.name === fnName && !m.isCtor; });
-                if (thM.length) {
+                if (findMethod(th0.val.__struct, fnName, node.args.length)) {
                     var thArgs = [];
                     for (var thi = 0; thi < node.args.length; thi++) thArgs.push(await evalExpr(node.args[thi], env));
-                    var thPick = thM.filter(function (m) { return m.params.length === thArgs.length; })[0] || thM[0];
+                    var thPick = findMethod(th0.val.__struct, fnName, thArgs.length);
                     return invokeFunc(thPick, thArgs, node.args, env, th0.val);
                 }
             }
@@ -3285,6 +3310,8 @@
                     fnEnv.vars[p.name] = { val: p.isArr ? v : castVal(v, p.type), ty: p.isArr ? null : p.type };
                 }
             }
+            if (fn.isCtor && thisObj && structs[fn.name] && structs[fn.name].base && !(fn.inits || []).some(function (it) { return it.name === structs[fn.name].base; }))
+                await initBase(thisObj, structs[fn.name].base, fnEnv);
             if (fn.inits && thisObj) {         // danh sách khởi tạo: A(int a) : x(a), y(0) { ... }
                 for (var ii2 = 0; ii2 < fn.inits.length; ii2++) {
                     var iv = fn.inits[ii2].args.length ? await evalExpr(fn.inits[ii2].args[0], fnEnv) : 0;
@@ -3305,7 +3332,7 @@
         }
 
         async function allocArray(dims, env, ty) {
-            if (!dims.length) return defaultVal(ty, []);
+            if (!dims.length) return ty && !ty.ptr && structs[ty.base] && hasCtor(ty.base) ? constructObj(ty.base, [], [], env) : defaultVal(ty, []);      // phần tử mảng đối tượng cũng chạy constructor
             var n = dims[0] ? Math.trunc(toNum(await evalExpr(dims[0], env))) : 0;
             memReserve(Math.max(0, n) * 8);
             var arr = new Array(Math.max(0, n));
@@ -3351,7 +3378,7 @@
                     continue;
                 } else if (d.init) {
                     val = cloneIfValue(castVal(await evalExpr(d.init, env), d.varType), d.varType);
-                } else if (structs[d.varType.base] && !d.varType.ptr && structs[d.varType.base].methods.some(function (m) { return m.isCtor; })) {
+                } else if (structs[d.varType.base] && !d.varType.ptr && hasCtor(d.varType.base)) {
                     val = await constructObj(d.varType.base, [], [], env);
                 } else {
                     val = defaultVal(d.varType, []);
