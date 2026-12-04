@@ -60,6 +60,7 @@ router.post('/files/folder/share', files.shareFolder);
 router.post('/files/folder/password', files.folderPassword);       // đặt / đổi / xoá mật khẩu chia sẻ (băm một chiều)
 router.post('/files/folder', files.createFolder);
 router.post('/files/folder/delete', files.removeFolder);
+router.post('/files/folder/rename', files.renameFolder);
 router.post('/files/rename', files.rename);
 router.post('/files/delete', files.remove);
 

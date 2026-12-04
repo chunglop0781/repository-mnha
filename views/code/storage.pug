@@ -32,6 +32,7 @@ block content
             if hasPass
                 button(id="btnPassRemove", class="px-3 py-2 text-sm text-red-600 hover:underline") Xoá mật khẩu
             if dir
+                button(id="btnRenFolder", class="px-4 py-2 rounded-lg bg-white border border-gray-300 text-sm font-medium hover:bg-gray-50") Đổi tên thư mục
                 button(id="btnDelFolder", class="px-4 py-2 rounded-lg bg-white border border-red-300 text-red-600 text-sm font-medium hover:bg-red-50") Xoá thư mục này
         if repos && repos.length
             div(class="mt-4 bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm")
@@ -64,6 +65,7 @@ block content
                 div(class="fs-row flex items-center gap-3 px-4 py-3 hover:bg-gray-50", data-name=f)
                     i(data-lucide="folder", class="w-4 h-4 text-amber-500")
                     a(href=base + "?dir=" + encodeURIComponent((dir ? dir + "/" : "") + f), class="flex-1 font-medium text-gray-900 hover:text-indigo-600")= f
+                    button(type="button", class="text-xs text-gray-600 hover:underline", data-ren-folder=(dir ? dir + "/" : "") + f) Đổi tên
             each f in files
                 - var k = KIND[f.kind] || KIND.office
                 - var shareHref = "/f?u=" + encodeURIComponent(uid) + "&d=" + encodeURIComponent(dir) + "&n=" + encodeURIComponent(f.name)

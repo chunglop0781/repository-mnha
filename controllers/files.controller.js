@@ -12,7 +12,7 @@
 //   GET  /code/files/search?q=                 tìm file/thư mục theo tên trong mọi thư mục của tôi
 //   Công khai (không đăng nhập, gắn ở server.js TRƯỚC session): GET /f?u=&d=&n= (trang xem — ảnh, PDF xem thẳng; Word/Excel/PowerPoint có nút Tải),
 //        GET /f/key?u=&d=&n= (khoá + địa chỉ raw nếu file đang công khai; trình duyệt tự giải mã), GET /f/raw (dự phòng qua máy chủ → chuyển sang web kết nối)
-//   POST /code/files/folder | folder/delete | rename | delete
+//   POST /code/files/folder | folder/delete | folder/rename | rename | delete
 'use strict';
 const crypto = require('crypto');
 const store = require('../services/code/fileStore');
@@ -163,6 +163,7 @@ exports.createFolder = wrap(async (req, res) => {
 });
 exports.removeFolder = wrap(async (req, res) => res.json({ ok: true, removed: await store.removeFolder(uidOf(req), (req.body || {}).dir) }));
 exports.remove = wrap(async (req, res) => { const b = req.body || {}; res.json(await store.remove(uidOf(req), b.dir || '', b.name)); });
+exports.renameFolder = wrap(async (req, res) => { const b = req.body || {}; res.json({ ok: true, ...(await store.renameFolder(uidOf(req), b.dir || '', b.name)) }); });
 exports.rename = wrap(async (req, res) => { const b = req.body || {}; res.json(await store.rename(uidOf(req), b.dir || '', b.name, b.newName)); });
 
 // ---------------------------------------------------------------- công khai / riêng tư + tìm kiếm

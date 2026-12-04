@@ -473,6 +473,83 @@ async function rename(uid, dir, oldName, newName) {
     return { ok: true, name: to };
 }
 
+/**
+ * Đổi tên thư mục (đổi đoạn CUỐI của dir, vẫn cùng thư mục cha). Chuyển MỌI thứ trong cây con sang đường dẫn mới: sổ file (mnha-files.json),
+ * .keep, các phần mã hoá _data/<mã>/NNNN.bin (mọi repo của nhóm repo) — 1 commit GitHub, giữ sha blob. Phần nằm ở R2 thì sao chép sang khoá mới
+ * rồi xoá khoá cũ. Khoá mã hoá của file dẫn xuất từ mã tải lên (không phụ thuộc đường dẫn) nên file vẫn giải mã bình thường.
+ * Lưu ý: link công khai /f?d=<thư mục cũ> và /f/d của thư mục đó đổi theo tên mới (link cũ hết hiệu lực).
+ * → { dir: 'đường/dẫn/mới', moved: số file GitHub, r2: số object R2 }
+ */
+async function renameFolder(uid, dir, newName) {
+    const segs = cleanDir(dir);
+    if (!segs.length) throw bad('Không đổi tên được thư mục gốc');
+    const name = String(newName == null ? '' : newName).trim();
+    const nameSegs = cleanDir(name);
+    if (nameSegs.length !== 1) throw bad('Tên thư mục chỉ gồm chữ, số, "-", "_", ".", "," và dấu ngoặc ( ) (không chứa "/").');
+    const old = segs[segs.length - 1];
+    const next = [...segs.slice(0, -1), name];
+    if (name === old) return { dir: segs.join('/'), moved: 0, r2: 0 };
+    const from = join(root(uid), segs.join('/')) + '/', to = join(root(uid), next.join('/')) + '/';
+    const tree = await gh.getRepoTree({ force: true });
+    if (tree.truncated) throw bad('Repo quá lớn để đổi tên thư mục an toàn.');
+    const all = [...tree.files.keys()];
+    if (all.some((p) => p.startsWith(to))) throw bad('Đã có thư mục tên "' + name + '" ở đây — hãy chọn tên khác.', 409);
+    const mine = all.filter((p) => p.startsWith(from));
+    if (!mine.length) throw bad('Không tìm thấy thư mục', 404);
+    if (mine.length > 3000) throw bad('Thư mục quá nhiều file (>3000)');
+
+    // 1) file ở R2 (không có trong cây GitHub): sao chép trước, xoá khoá cũ sau khi commit xong
+    const r2Moves = [];
+    for (const mp of mine.filter((p) => p.endsWith('/' + FILES.MANIFEST))) {
+        const rel = mp.slice(root(uid).length + 1, -(FILES.MANIFEST.length + 1)).split('/').filter(Boolean);
+        const m = await readManifest(uid, rel).catch(() => null);
+        for (const e of Object.values((m && m.files) || {})) {
+            if (!e || !e.id || !isCf(e.storage)) continue;
+            const oldPrefix = dataPrefix(uid, rel, e.id);
+            for (const o of await cloudflare.listObjects(e.storage, oldPrefix)) {
+                r2Moves.push({ storage: e.storage, from: o.key, to: to + o.key.slice(from.length) });
+            }
+        }
+    }
+    const copied = [];
+    try {
+        for (const mv of r2Moves) {
+            const buf = await cloudflare.getObject(mv.storage, mv.from);
+            if (!buf) throw bad('Thiếu object R2 ' + mv.from + ' — không đổi tên được.', 410);
+            await cloudflare.putObject(mv.storage, mv.to, buf);
+            copied.push(mv);
+        }
+        // 2) GitHub: 1 commit chuyển toàn bộ cây con
+        const changes = [];
+        for (const p of mine) { changes.push({ path: to + p.slice(from.length), sha: tree.files.get(p) }); changes.push({ path: p, remove: true }); }
+        await gh.commitFiles(changes, `files: đổi tên thư mục ${segs.join('/')} → ${next.join('/')}`);
+    } catch (e) {
+        for (const mv of copied) await cloudflare.deleteObject(mv.storage, mv.to).catch(() => { });      // hoàn tác phần đã chép
+        throw e;
+    }
+    for (const mv of r2Moves) await cloudflare.deleteObject(mv.storage, mv.from).catch((err) => console.warn('[fileStore] xoá R2 cũ:', err.message));
+    pubCache.clear(); passCache.clear();
+
+    // 3) cập nhật repo ghi trong sổ (phần có thể đã sang repo khác khi chuyển) — chỉ để hiển thị, lỗi thì bỏ qua
+    try {
+        const t2 = await gh.getRepoTree({ force: true });
+        for (const mp of [...t2.files.keys()].filter((p) => p.startsWith(to) && p.endsWith('/' + FILES.MANIFEST))) {
+            const rel = mp.slice(root(uid).length + 1, -(FILES.MANIFEST.length + 1)).split('/').filter(Boolean);
+            const m = await readManifest(uid, rel);
+            let dirty = false;
+            for (const e of Object.values(m.files)) {
+                if (!e || !e.id || isCf(e.storage) || !Array.isArray(e.parts)) continue;
+                e.parts.forEach((pt, i) => {
+                    const r = repoOfPath(partPath(uid, rel, e.id, i));
+                    if (pt && r && r.repo && pt.repo !== r.repo) { pt.repo = r.repo; dirty = true; }
+                });
+            }
+            if (dirty) await mutateManifest(uid, rel, () => m, 'files: cập nhật repo sau khi đổi tên thư mục');
+        }
+    } catch (e) { console.warn('[fileStore] cập nhật repo trong sổ:', e.message); }
+    return { dir: next.join('/'), moved: mine.length, r2: r2Moves.length };
+}
+
 async function removeFolder(uid, dir) {
     const segs = cleanDir(dir);
     if (!segs.length) throw bad('Không xoá được thư mục gốc');
@@ -859,7 +936,7 @@ async function open(uid, dir, name) {
 
 module.exports = {
     cleanDir, cleanName, manifestPath, partPath, uploadIdFor, partsCount, mimeOf,
-    list, tree, publicTree, mkdir, init, putPart, commitBlobs, finish, remove, rename, removeFolder, signDownload, verifyDownload, open, readManifest,
+    list, tree, publicTree, mkdir, init, putPart, commitBlobs, finish, remove, rename, renameFolder, removeFolder, signDownload, verifyDownload, open, readManifest,
     setVisibility, openPublic, search, fold, release, publicInfo, saltFor, setFolderShared, publicFolder,
     setFolderPassword, isFolderShared, publicAccess, unlock, publicSiblings, accessCookieName, signAccess, effectivePass
 };

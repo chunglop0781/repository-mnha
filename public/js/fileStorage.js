@@ -48,6 +48,20 @@
         var n = prompt('Tên thư mục (chữ, số, - _ . , và dấu ngoặc ( ))'); if (!n) return;
         post('/code/files/folder', { dir: dir, name: n.trim() }).then(function () { location.reload(); }).catch(function (e) { alert(e.message); });
     };
+    function renameFolder(path, btn) {
+        var old = path.split('/').pop();
+        var n = prompt('Đổi tên thư mục "' + old + '" thành (chữ, số, - _ . , và dấu ngoặc ( )):', old); if (n === null) return;
+        n = n.trim(); if (!n || n === old) return;
+        if (btn) btn.disabled = true;
+        post('/code/files/folder/rename', { dir: path, name: n }).then(function (j) {
+            if (path === dir) location.href = '/code/files?dir=' + encodeURIComponent(j.dir); else location.reload();
+        }).catch(function (e) { alert(e.message); if (btn) btn.disabled = false; });
+    }
+    var rf = document.getElementById('btnRenFolder');
+    if (rf) rf.onclick = function () { renameFolder(dir, rf); };
+    document.querySelectorAll('[data-ren-folder]').forEach(function (b) {
+        b.onclick = function (e) { e.preventDefault(); e.stopPropagation(); renameFolder(b.dataset.renFolder, b); };
+    });
     var df = document.getElementById('btnDelFolder');
     if (df) df.onclick = function () {
         if (!confirm('Xoá thư mục "' + dir + '" và MỌI file trong đó?')) return;
