@@ -230,7 +230,8 @@
             vw.body.innerHTML = '';
             var el = document.createElement(it.kind === 'image' ? 'img' : 'iframe');
             el.src = vwUrl; if (it.kind === 'image') { el.alt = it.name; el.className = 'max-w-full max-h-[78vh] object-contain mx-auto'; } else { el.title = it.name; el.className = 'w-full h-[78vh] border-0 bg-white'; }
-            vw.body.appendChild(el);
+            if (it.kind === 'image' && window.ImgZoom) { var zm = window.ImgZoom.attach(el, { maxH: '72vh' }); vw.body.appendChild(zm.el); vwDeck = zm; }   // nút phóng to / thu nhỏ ảnh (public/js/imgZoom.js)
+            else vw.body.appendChild(el);
         }).catch(function (e) { if (seq === vwSeq) vw.body.innerHTML = '<div class="text-sm text-red-600">' + esc(e.message) + '</div>'; });
     }
     function vwHide() { if (!vw.box) return; vwSeq++; vwStop(); vw.body.innerHTML = ''; vw.box.classList.add('hidden'); vwIdx = -1; }

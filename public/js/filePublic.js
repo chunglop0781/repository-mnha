@@ -56,7 +56,7 @@
             return;
         }
         var url = URL.createObjectURL(bl);
-        if (kind === 'image') { var im = document.createElement('img'); im.src = url; im.alt = name; view.appendChild(im); }
+        if (kind === 'image') { var im = document.createElement('img'); im.src = url; im.alt = name; if (window.ImgZoom) view.appendChild(window.ImgZoom.attach(im, { maxH: 'calc(100vh - 170px)' }).el); else view.appendChild(im); }
         else if (kind === 'pdf') { var f = document.createElement('iframe'); f.src = url; f.title = name; view.appendChild(f); }
     }
     if (pdfBtn) pdfBtn.onclick = function () {      // Tải PDF: hộp thoại In (chọn "Lưu dưới dạng PDF"), khổ giấy + lề đúng như file Word
