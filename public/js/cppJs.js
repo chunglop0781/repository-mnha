@@ -540,6 +540,14 @@
                     expect('op', '>', 'Thiếu ">" đóng kiểu dữ liệu');
                 }
             }
+            // vector<T>::iterator / list<T>::const_iterator / map<K,V>::iterator ... → iterator: kiểu suy ra từ giá trị khởi tạo (như auto);
+            // vector<T>::size_type → size_t; vector<T>::value_type → T
+            while (peek().type === 'op' && peek().val === '::' && peek(1).type === 'id' && templateArgs) {
+                var qn = peek(1).val; pos += 2;
+                if (/iterator$/.test(qn)) { base = 'auto'; templateArgs = null; }
+                else if (qn === 'size_type' || qn === 'difference_type') { base = 'size_t'; templateArgs = null; }
+                else if (qn === 'value_type' && templateArgs[0] && templateArgs[0].base !== '#num') { var vt = templateArgs[0]; base = vt.base; templateArgs = vt.templateArgs || null; }
+            }
             if (match('kw', 'const')) isConst = true;
             while (match('op', '*')) ptr++;
             if (match('op', '&')) isRef = true;
@@ -2378,6 +2386,7 @@
                 var mName = node.callee.prop;
                 var mArgs = [];
                 for (var i = 0; i < node.args.length; i++) mArgs.push(await evalExpr(node.args[i], env));
+                if (isIt(mObj)) { var itBase = itDeref(mObj); if (itBase !== undefined && itBase !== null) mObj = itBase; }     // it->method(): iterator trỏ tới phần tử (struct/string/...) → gọi phương thức trên phần tử
 
                 if (mObj && mObj.__exc && mName === 'what') return mObj.msg;
                 if (mObj && (mObj.__stl === 'thread' || mObj.__stl === 'mutex')) return mName === 'try_lock' ? true : 0;      // join/detach/lock/unlock... (chạy 1 luồng nên không cần chờ)
