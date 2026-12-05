@@ -664,7 +664,8 @@
             while (!match('op', '}') && peek().type !== 'eof') {
                 if ((peek().val === 'public' || peek().val === 'private' || peek().val === 'protected') && peek(1).val === ':') { pos += 2; continue; }
                 if (match('op', ';')) continue;
-                while (peek().type === 'id' && (peek().val === 'virtual' || peek().val === 'explicit' || peek().val === 'inline')) next();
+                var memVirt = false;
+                while (peek().type === 'id' && (peek().val === 'virtual' || peek().val === 'explicit' || peek().val === 'inline')) { if (peek().val === 'virtual') memVirt = true; next(); }
                 if (peek().type === 'id' && peek().val === 'friend') {
                     next();
                     var frTy = parseType(), frName = parseFuncName(), frLine = peek().line;
@@ -696,10 +697,10 @@
                     if (match('op', '=')) {
                         parseAssign();
                         expect('op', ';');
-                        methods.push({ name: mName, retType: ty, params: mParams, body: { type: 'block', stmts: [], line: line }, pure: true });
+                        methods.push({ name: mName, retType: ty, params: mParams, body: { type: 'block', stmts: [], line: line }, pure: true, virt: true });
                     } else {
                         var mBody = parseBlock();
-                        methods.push({ name: mName, retType: ty, params: mParams, body: mBody });
+                        methods.push({ name: mName, retType: ty, params: mParams, body: mBody, virt: memVirt });
                     }
                 } else {
                     pos--; // quay lại để parse danh sách field
@@ -1683,7 +1684,7 @@
         }
         function cloneIfValue(v, ty) {              // gán/khởi tạo/truyền tham số theo giá trị → sao chép đối tượng (struct, vector, map...)
             if (!ty || ty.ptr > 0 || ty.isRef || !v || typeof v !== 'object' || v.__cppType || Array.isArray(v) || v.__ptr || v.__lambda || v.__fn || v.__io || isIt(v)) return v;
-            return cloneVal(v);
+            return cloneVal(sliceIfDerived(v, ty));
         }
 
         // ---------- bộ so sánh / gọi hàm (lambda, hàm người dùng, greater/less) ----------
@@ -2379,6 +2380,45 @@
             return null;
         }
 
+        // Hàm m (tìm thấy từ lớp sName ngược lên) có phải virtual không (tự ghi virtual, thuần ảo, hoặc ghi đè hàm virtual của lớp cha)?
+        function methodIsVirtual(sName, m) {
+            var own = false;
+            for (var st = structs[sName]; st; st = st.base ? structs[st.base] : null) {
+                if (!own) { if (st.methods.indexOf(m) >= 0) own = true; else continue; }
+                var hit = st.methods.some(function (x) { return x.name === m.name && !x.isCtor && x.params.length === m.params.length && (x.virt || x.pure); });
+                if (hit) return true;
+            }
+            return false;
+        }
+        // Chọn phương thức theo C++: kiểu KHAI BÁO (sName) quyết định bản không-virtual; chỉ hàm virtual mới theo kiểu THẬT của đối tượng (dName).
+        function resolveMethod(sName, dName, mName, argc) {
+            var p = findMethod(sName, mName, argc);
+            if (!p || sName === dName) return p || findMethod(dName, mName, argc);
+            return methodIsVirtual(sName, p) ? (findMethod(dName, mName, argc) || p) : p;
+        }
+        // Kiểu lớp khai báo của biểu thức đối tượng (QLH* p, QLH& r, vector<QLH*> v ...) — null nếu không xác định được
+        function staticStructOf(nd, env) {
+            if (!nd) return null;
+            var vn = null, el = false;
+            if (nd.type === 'id') vn = nd.val;
+            else if (nd.type === 'index' && nd.obj && nd.obj.type === 'id') { vn = nd.obj.val; el = true; }
+            if (!vn) return null;
+            var rv = resolveVar(env, vn);
+            if (!rv) return null;
+            var t = rv.sty || rv.ty;
+            if (el) t = t && t.base === 'vector' && t.templateArgs ? t.templateArgs[0] : null;
+            return t && structs[t.base] ? t.base : null;
+        }
+        function sliceIfDerived(v, ty) {            // QLH a = dienTu;  → "cắt" bỏ phần của lớp con, chỉ còn phần lớp cha
+            if (!ty || ty.ptr > 0 || ty.isRef || !v || !v.__struct || v.__struct === ty.base || !structs[ty.base]) return v;
+            var d = false; for (var sn = structs[v.__struct]; sn; sn = sn.base ? structs[sn.base] : null) if (sn === structs[ty.base]) { d = true; break; }
+            if (!d) return v;
+            var keep = instantiateStruct(ty.base, []).fields, c = cloneVal(v), nf = {};
+            Object.keys(keep).forEach(function (k) { nf[k] = c.fields[k] !== undefined ? c.fields[k] : keep[k]; });
+            c.fields = nf; c.__struct = ty.base;
+            return c;
+        }
+
         async function evalCall(node, env) {
             // Gọi phương thức: obj.method(args)
             if (node.callee.type === 'member') {
@@ -2474,7 +2514,8 @@
                     if (mName === 'clear') { mObj.data.clear(); return 0; }
                 }
                 if (mObj && mObj.__struct && structs[mObj.__struct]) {
-                    var mPick = findMethod(node.callee.qual || mObj.__struct, mName, mArgs.length);
+                    var mStat = node.callee.qual || (structs[mObj.__struct].base ? staticStructOf(node.callee.obj, env) : null);
+                    var mPick = node.callee.qual ? findMethod(node.callee.qual, mName, mArgs.length) : (mStat ? resolveMethod(mStat, mObj.__struct, mName, mArgs.length) : findMethod(mObj.__struct, mName, mArgs.length));
                     if (mPick) return invokeFunc(mPick, mArgs, node.args, env, mObj);
                     if (mName === 'what') {
                         var wRoot = null; for (var wn = mObj.__struct; wn; wn = structs[wn] ? structs[wn].base : null) if (!structs[wn] && Object.prototype.hasOwnProperty.call(EXC_PARENT, wn)) { wRoot = wn; break; }
@@ -2533,7 +2574,9 @@
                 if (findMethod(th0.val.__struct, fnName, node.args.length)) {
                     var thArgs = [];
                     for (var thi = 0; thi < node.args.length; thi++) thArgs.push(await evalExpr(node.args[thi], env));
-                    var thPick = findMethod(th0.val.__struct, fnName, thArgs.length);
+                    var thOwn = null;        // lớp chứa hàm đang chạy (kiểu tĩnh của *this)
+                    if (structs[th0.val.__struct].base && curFn) for (var ow = structs[th0.val.__struct]; ow; ow = ow.base ? structs[ow.base] : null) if (ow.methods.indexOf(curFn) >= 0) { thOwn = ow.name; break; }
+                    var thPick = thOwn ? resolveMethod(thOwn, th0.val.__struct, fnName, thArgs.length) : findMethod(th0.val.__struct, fnName, thArgs.length);
                     return invokeFunc(thPick, thArgs, node.args, env, th0.val);
                 }
             }
@@ -3316,10 +3359,10 @@
                 var p = fn.params[i];
                 if (p.type.isRef && argNodes[i]) {
                     var lv = await evalLValue(argNodes[i], callerEnv);
-                    fnEnv.vars[p.name] = { isRef: true, target: lv };
+                    fnEnv.vars[p.name] = { isRef: true, target: lv, sty: p.type };
                 } else {
                     var v = i < argVals.length ? argVals[i] : (p.defVal ? await evalExpr(p.defVal, callerEnv) : defaultVal(p.type, []));
-                    fnEnv.vars[p.name] = { val: p.isArr ? v : castVal(v, p.type), ty: p.isArr ? null : p.type };
+                    fnEnv.vars[p.name] = { val: p.isArr ? v : castVal(sliceIfDerived(v, p.type), p.type), ty: p.isArr ? null : p.type };
                 }
             }
             if (fn.isCtor && thisObj && structs[fn.name] && structs[fn.name].base && !(fn.inits || []).some(function (it) { return it.name === structs[fn.name].base; }))
@@ -3386,7 +3429,7 @@
                     else if (structs[d.varType.base] && structs[d.varType.base].methods.some(function (m) { return m.isCtor; })) val = await makeObj(d.varType, iLst, d.init.items, env);   // Lớp có constructor: P p{1,2};
                     else val = await buildFromList(d.varType, iLst, env);
                 } else if (d.init && d.varType.isRef && (d.init.type === 'id' || d.init.type === 'index' || d.init.type === 'member')) {
-                    env.vars[d.name] = { isRef: true, target: await evalLValue(d.init, env) };
+                    env.vars[d.name] = { isRef: true, target: await evalLValue(d.init, env), sty: d.varType };
                     continue;
                 } else if (d.init) {
                     val = cloneIfValue(castVal(await evalExpr(d.init, env), d.varType), d.varType);
