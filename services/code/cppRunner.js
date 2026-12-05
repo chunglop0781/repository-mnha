@@ -83,11 +83,28 @@ class CppSession {
     }
     onFinish(fn) { this.listeners.push(fn); }
     _append(t, s) {
-        if (this.consoleText.length > LIMITS.MAX_CONSOLE_BYTES) { if (!this._trunc) { this._trunc = true; this.chunks.push({ t: 'err', s: '\n[Đã cắt bớt: đầu ra quá dài]\n' }); this.consoleText += '\n[Đã cắt bớt: đầu ra quá dài]\n'; } return; }
+        if (this.consoleText.length > LIMITS.MAX_CONSOLE_BYTES) { if (!this._trunc) { this._trunc = true; this._overflow('in ra quá nhiều dữ liệu'); } return; }
         this.chunks.push({ t, s }); this.consoleText += s;
     }
 
+    // Có dấu hiệu tràn bộ nhớ → dừng ngay, báo tràn bộ nhớ.
+    _overflow(why) {
+        if (this.status === 'finished' || this._memHit) return;
+        this._memHit = true;
+        this.chunks.push({ t: 'err', s: '\n[⚠ TRÀN BỘ NHỚ' + (why ? ' — ' + why : '') + '. Đã dừng chạy code.]\n' });
+        this.consoleText += '\n[⚠ TRÀN BỘ NHỚ' + (why ? ' — ' + why : '') + '. Đã dừng chạy code.]\n';
+        this.error = 'Tràn bộ nhớ';
+        this.kill();
+    }
+    _rssBytes() {
+        const pid = this.proc && this.proc.pid;
+        if (!pid || process.platform !== 'linux') return 0;
+        try { const m = /VmRSS:\s+(\d+)\s*kB/.exec(fs.readFileSync(`/proc/${pid}/status`, 'utf8')); return m ? Number(m[1]) * 1024 : 0; } catch (_) { return 0; }
+    }
+
     async start() {
+        const mem = require('../../public/js/memScan.js').scan('cpp', this.code);      // có lệnh chắc chắn tràn bộ nhớ → không biên dịch/chạy
+        if (mem) { this.error = 'Tràn bộ nhớ'; this.chunks.push({ t: 'err', s: require('../../public/js/memScan.js').message(mem) + '\n' }); this.consoleText += require('../../public/js/memScan.js').message(mem) + '\n'; return this._fail('memory', 'Tràn bộ nhớ'); }
         const bad = checkSource(this.code);
         if (bad) return this._fail('forbidden', bad);
         const srcs = [];       // header / file .cpp được #include (mỗi file đều qua bộ lọc như main.cpp)
@@ -141,8 +158,8 @@ class CppSession {
         const base = [exe];
         let cmd = exe, args = [];
         if (!IS_WIN) {
-            // giới hạn tài nguyên: CPU 10s, RAM ảo 512MB, tạo file ≤ 8MB, ≤ 64 tiến trình
-            const sh = `ulimit -t 10 -v 524288 -f 8192 -u 64 2>/dev/null; exec "$0"`;
+            // giới hạn tài nguyên: RAM ảo 512MB (không giới hạn thời gian), tạo file ≤ 8MB, ≤ 64 tiến trình
+            const sh = `ulimit -v 524288 -f 8192 -u 64 2>/dev/null; exec "$0"`;
             cmd = 'sh'; args = ['-c', sh, exe];
             if (canUnshare()) { args = ['-c', sh, exe]; cmd = 'unshare'; args = ['-rn', 'sh', '-c', sh, exe]; }
         }
@@ -153,7 +170,12 @@ class CppSession {
         p.stderr.on('data', (d) => { this._lastOut = Date.now(); this._append('err', d.toString('utf8')); });
         p.stdin.on('error', () => { /* tiến trình đã đóng stdin */ });
         p.on('error', (e) => this._fail('run', 'Không chạy được chương trình: ' + e.message));
-        p.on('close', (code, sig) => { this.exitCode = code; this.signal = sig; this._finish(); });
+        p.on('close', (code, sig) => {
+            this.exitCode = code; this.signal = sig;
+            // bad_alloc / hết RAM ảo (ulimit -v) / bị SIGKILL-SIGSEGV-SIGABRT kèm dấu hiệu cấp phát → báo tràn bộ nhớ
+            if (!this.error && /bad_alloc|Cannot allocate memory|out of memory/i.test(this.consoleText)) this._overflow('chương trình xin cấp phát quá lớn');
+            this._finish();
+        });
         this._tick = setInterval(() => this._watch(), 100);
         this._runStart = Date.now(); this._waitStart = null;
     }
@@ -179,10 +201,9 @@ class CppSession {
         else if (!blocked && this.waiting) { this.waiting = false; this.status = 'running'; this._waitStart = null; }
         if (this.waiting) {
             if (now - this._waitStart > LIMITS.IDLE_INPUT_MS) { this.error = 'Chờ nhập quá lâu — đã dừng.'; this.kill(); }
-        } else {
-            this._cpuMs += 100;
-            if (this._cpuMs > LIMITS.RUN_WALL_MS) { this.error = 'Chạy quá thời gian cho phép (60 giây) — đã dừng.'; this.kill(); }
         }
+        const rss = this._rssBytes();
+        if (rss > LIMITS.MAX_RSS_BYTES) this._overflow('chương trình dùng ~' + Math.round(rss / 1048576) + ' MB RAM');
     }
 
     sendInput(text) {

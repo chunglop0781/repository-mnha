@@ -57,7 +57,7 @@ const LIMITS = {
     MAX_FILE_BYTES: 200 * 1024,
     MAX_FILES_PER_DIR_SYNC: 30,       // số file .txt cùng thư mục được nạp vào thư mục chạy
     MAX_OUT_FILE_BYTES: 512 * 1024,   // file .txt do chương trình ghi ra (output.txt...)
-    RUN_WALL_MS: 60 * 1000,           // tổng thời gian chạy (không tính lúc chờ nhập)
+    MAX_RSS_BYTES: 400 * 1024 * 1024, // RAM thật của chương trình vượt mức này → dừng, báo tràn bộ nhớ (không còn giới hạn thời gian chạy)
     IDLE_INPUT_MS: 5 * 60 * 1000,     // chờ nhập quá lâu → dừng
     COMPILE_MS: 25 * 1000,
     MAX_CONSOLE_BYTES: 1024 * 1024,

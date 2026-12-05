@@ -14,8 +14,12 @@
     // ⚠ Nếu clang báo thiếu thư viện C++ khi link, chỉnh các cờ ở đây (xem thông báo lỗi hiện ra khi dịch).
     var CLANG_ARGS = ['-x', 'c++', '-std=c++17', '-O0', '-w', '-I/project', '-include', '/project/mnha_prelude.h'];
     var LINK_ARGS = ['-lc++', '-lc++abi'];
-    var RUN_LIMIT_MS = 60000, COMPILE_LIMIT_MS = 240000;
-    var CACHE_VER = 'v1', CACHE_NAME = 'mnha-wasm-' + CACHE_VER, CACHE_MAX = 6;
+    var COMPILE_LIMIT_MS = 240000;                                   // (giới hạn biên dịch giữ nguyên; KHÔNG còn giới hạn thời gian chạy)
+    // Chặn tràn bộ nhớ: (1) trần bộ nhớ wasm 512MB lúc link → cấp phát quá mức sẽ báo bad_alloc thay vì ngốn hết RAM; (2) in quá nhiều; (3) đo RAM của trang.
+    var MEM_ARGS = ['-Wl,--max-memory=536870912'];
+    var MAX_OUT_CHARS = 16 * 1024 * 1024, MEM_PAGE_BYTES = 1536 * 1024 * 1024;
+    var MEM_RE = /bad_alloc|out of memory|cannot allocate memory|memory access out of bounds|memory allocation|stack overflow|call stack size exceeded|RangeError|Array buffer allocation failed|grow memory|memory\.grow/i;
+    var CACHE_VER = 'v2', CACHE_NAME = 'mnha-wasm-' + CACHE_VER, CACHE_MAX = 6;
 
     // ---- (3) Cô lập origin: Safari không hiểu COEP credentialless. Nếu UA bị đoán sai thì trình duyệt tự xin lại trang với ?coep=rc (1 lần).
     function ensureIsolation() {
@@ -75,7 +79,7 @@
     }
     function cacheKey(code, srcFiles, lean) {
         var shim = root.CppShims.files, names = Object.keys(shim).sort();
-        var parts = [CACHE_VER, CLANG_ARGS.join(' '), LINK_ARGS.join(' '), lean, code];
+        var parts = [CACHE_VER, CLANG_ARGS.join(' '), LINK_ARGS.join(' '), MEM_ARGS.join(' '), lean, code];
         names.forEach(function (n) { parts.push(n, n === 'bits/stdc++.h' ? '' : shim[n]); });
         srcFiles.slice().sort(function (a, b) { return a.name < b.name ? -1 : 1; }).forEach(function (f) { parts.push(f.name, f.unit ? 'U' : 'H', f.content); });
         return PK.hash(parts);
@@ -86,10 +90,17 @@
 
     // opts: {code, files:[{name,content}], onStatus(msg), onOut(text, kind:'out'|'err'), onCompiled()}
     function start(opts) {
-        var st = { stopped: false, finished: false, writer: null, pendingStdin: [] };
+        var st = { stopped: false, finished: false, writer: null, pendingStdin: [], outChars: 0, memPoll: null };
         var done, project, userFiles = {};
         var promise = new Promise(function (r) { done = r; });
-        function finish(res) { if (st.finished) return; st.finished = true; done(res); }
+        function finish(res) { if (st.finished) return; st.finished = true; if (st.memPoll) { clearInterval(st.memPoll); st.memPoll = null; } done(res); }
+        // Có dấu hiệu tràn bộ nhớ → dừng ngay, báo tràn bộ nhớ, không chạy tiếp.
+        function overflow(why) {
+            if (st.finished) return;
+            st.stopped = true;
+            opts.onOut('\n[⚠ TRÀN BỘ NHỚ' + (why ? ' — ' + why : '') + '. Thường do vòng lặp vô hạn cấp phát (vector / string / new), in vô hạn hoặc đệ quy không dừng. Đã dừng chạy code.]', 'err');
+            finish({ status: 'memory', exitCode: null, files: {}, error: 'Tràn bộ nhớ' });
+        }
 
         (async function () {
             try {
@@ -126,7 +137,11 @@
                     var t0 = Date.now(), tick = setInterval(function () { opts.onStatus('Đang biên dịch... ' + Math.round((Date.now() - t0) / 1000) + ' giây (lần đầu có thể mất 1–3 phút vì phải nạp clang)'); }, 1000);
                     var limitT, limit = new Promise(function (_, rej) { limitT = setTimeout(function () { rej(new Error('Biên dịch quá ' + COMPILE_LIMIT_MS / 1000 + ' giây — clang WASM không phản hồi. Thử Ctrl+F5, dùng Chrome/Edge bản mới, và kiểm tra tab Console (F12) xem có lỗi SharedArrayBuffer/COEP.')); }, COMPILE_LIMIT_MS); });
                     var co;
-                    try { co = await Promise.race([tryCompile(LINK_ARGS), limit]); } catch (e) { clearTimeout(limitT); throw e; } finally { clearInterval(tick); }
+                    try {
+                        co = await Promise.race([tryCompile(LINK_ARGS.concat(MEM_ARGS)), limit]);
+                        // linker không nhận cờ trần bộ nhớ → thử lại không có cờ đó (vẫn còn chặn in quá nhiều + đo RAM trang)
+                        if (!co.ok && /max-memory|--max-memory|unknown argument|unknown option|memory/i.test(td(co.stderr || '')) && !/error:.*(undefined|expected|redefinition)/i.test(td(co.stderr || ''))) co = await Promise.race([tryCompile(LINK_ARGS), limit]);
+                    } catch (e) { clearTimeout(limitT); throw e; } finally { clearInterval(tick); }
                     // gói clang đã tự gắn libc++ thì cờ -lc++ có thể báo "không tìm thấy" → thử lại không có LINK_ARGS
                     if (!co.ok && /(-lc\+\+|unable to find library|cannot find -l)/.test(td(co.stderr || ''))) co = await Promise.race([tryCompile([]), limit]);
                     clearTimeout(limitT);
@@ -159,13 +174,29 @@
                 var pump = function (stream, kind) {
                     if (!stream || !stream.getReader) return Promise.resolve();
                     var rd = stream.getReader();
-                    return (function loop() { return rd.read().then(function (r) { if (r.done) return; if (!st.stopped) opts.onOut(td(r.value), kind); return loop(); }); })();
+                    return (function loop() { return rd.read().then(function (r) {
+                        if (r.done || st.finished) return;
+                        var txt = td(r.value);
+                        st.outChars += txt.length;
+                        if (!st.stopped) opts.onOut(txt, kind);
+                        if (st.outChars > MAX_OUT_CHARS) { overflow('in ra quá nhiều dữ liệu'); return; }
+                        if (kind === 'err' && /bad_alloc|std::bad_alloc|out of memory|Cannot allocate memory/i.test(txt)) { overflow('chương trình xin cấp phát quá lớn (bad_alloc)'); return; }
+                        return loop();
+                    }); })();
                 };
                 var streamed = !!(inst.stdout && inst.stdout.getReader);
                 var pumps = Promise.all([pump(inst.stdout, 'out'), pump(inst.stderr, 'err')]).catch(function () { });
-                var timer = setTimeout(function () { if (!st.finished) { st.stopped = true; opts.onOut('\n[Hết ' + RUN_LIMIT_MS / 1000 + ' giây — đã dừng]', 'err'); finish({ status: 'timeout', exitCode: null, files: {}, error: 'Chạy quá thời gian' }); } }, RUN_LIMIT_MS);
-                var out = await inst.wait(); await pumps; clearTimeout(timer);
+                // Đo RAM của cả trang (kể cả bộ nhớ wasm trong worker) — chỉ Chrome/Edge và khi trang đã cô lập; nơi khác thì dựa vào trần 512MB ở trên.
+                if (root.crossOriginIsolated && root.performance && typeof root.performance.measureUserAgentSpecificMemory === 'function') {
+                    var polling = false;
+                    st.memPoll = setInterval(function () {
+                        if (polling || st.finished) return; polling = true;
+                        root.performance.measureUserAgentSpecificMemory().then(function (m) { polling = false; if (m && m.bytes > MEM_PAGE_BYTES) overflow('RAM của trang vượt ~' + Math.round(m.bytes / 1048576) + ' MB'); }, function () { polling = false; });
+                    }, 1500);
+                }
+                var out = await inst.wait(); await pumps;
                 if (st.finished) return;
+                if (out && !out.ok && MEM_RE.test(td(out.stderr || ''))) return overflow('chương trình bị hủy vì hết bộ nhớ');
                 if (!streamed) { if (out.stdout) opts.onOut(td(out.stdout), 'out'); if (out.stderr) opts.onOut(td(out.stderr), 'err'); }
 
                 // file .txt chương trình ghi ra (output.txt...) hoặc đã sửa
@@ -182,6 +213,8 @@
                 } catch (_) { /* không đọc được thì bỏ qua */ }
                 finish({ status: 'finished', exitCode: out.code, files: files, error: out.ok ? null : 'Chương trình kết thúc với mã ' + out.code });
             } catch (e) {
+                if (st.stopped || st.finished) return;
+                if (/out of bounds|out of memory|bad_alloc|memory|stack overflow|call stack/i.test(String(e && e.message)) && !/import|fetch|network/i.test(String(e && e.message))) return overflow('chương trình bị hủy vì hết bộ nhớ');
                 var msg = /import|fetch|Failed|network|load/i.test(String(e && e.message)) ? 'Không tải được trình biên dịch WebAssembly (' + e.message + '). Kiểm tra mạng / trình duyệt (cần Chrome/Edge/Firefox mới).' : String(e && e.message || e);
                 opts.onOut(msg, 'err'); finish({ status: 'error', exitCode: null, files: {}, error: msg });
             }

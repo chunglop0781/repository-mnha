@@ -3,12 +3,13 @@
 (function (root) {
     'use strict';
 
-    var RUN_LIMIT_MS = 60000;
+    // Không còn giới hạn thời gian chạy (người dùng nhập chậm / chạy lâu vẫn được) — chỉ dừng khi nhấn Dừng hoặc có dấu hiệu TRÀN BỘ NHỚ.
+    var MAX_OUT_CHARS = 16 * 1024 * 1024;           // in ra quá 16 triệu ký tự (vòng lặp in vô hạn) → coi như tràn, dừng ngay
     var CHECK_MASK = 255;                           // kiểm tra dừng/bộ nhớ/đồng hồ mỗi 256 bước thay vì mỗi bước (Date.now() mỗi bước rất tốn)
     var SLICE_MS = 12;                              // mỗi lát chạy ≈12ms rồi nhường trình duyệt (UI/nút Dừng vẫn mượt, vòng lặp nặng chạy hết tốc lực)
     // Giới hạn bộ nhớ tạm (ước lượng): từ giây thứ 5 trở đi, nếu bộ nhớ vẫn đang TĂNG nhanh và vượt ngưỡng mềm → dừng + cảnh báo.
     // Nếu không tràn (bộ nhớ ổn định/đã giải phóng) → cho chạy tiếp. Ngưỡng cứng chặn ngay để tab trình duyệt không bị sập.
-    var MEM_CHECK_AFTER_MS = 5000;
+    var MEM_CHECK_AFTER_MS = 0;                     // có dấu hiệu tràn là dừng ngay, không chờ thêm
     var MEM_GROW_MIN_BYTES = 2 * 1024 * 1024;       // dưới mức này luôn coi là bình thường
     var MEM_SOFT_BYTES = 96 * 1024 * 1024;          // từ giây 5: vượt mức này là dừng dù tốc độ tăng chậm
     var MEM_HARD_BYTES = 768 * 1024 * 1024;         // vượt mức này dừng ngay (không đợi giây 5)
@@ -1221,7 +1222,7 @@
             if (now - startedAt >= MEM_CHECK_AFTER_MS && used > MEM_GROW_MIN_BYTES) {
                 if (used > MEM_SOFT_BYTES) throw memOver('soft');
                 var old = null;
-                for (var i = memSamples.length - 1; i >= 0; i--) if (memSamples[i].t <= now - 2000) { old = memSamples[i]; break; }
+                for (var i = memSamples.length - 1; i >= 0; i--) if (memSamples[i].t <= now - 1000) { old = memSamples[i]; break; }
                 if (old && used > old.u * 1.25 + 256 * 1024) throw memOver('growing');   // 2 giây qua vẫn tăng nhanh
             }
         }
@@ -1237,7 +1238,6 @@
         function checkStop() {
             if (stopped) throw { __halt: 'stopped' };
             var now = Date.now();
-            if (now - startedAt > RUN_LIMIT_MS) throw { __halt: 'timeout' };
             memCheck(now);
         }
         var lastYieldAt = startedAt;
@@ -1251,7 +1251,10 @@
             return yieldNow().then(function () { lastYieldAt = Date.now(); checkStop(); });
         }
 
+        var outChars = 0;
         function emitOut(text, kind) {
+            outChars += String(text).length;
+            if (outChars > MAX_OUT_CHARS) throw memOver('output');
             if (stdoutFile && kind === 'out') {
                 virtualFiles[stdoutFile] = (virtualFiles[stdoutFile] || '') + text;
             } else {
@@ -3971,11 +3974,8 @@
             } catch (e) {
                 if (e && e.__halt === 'stopped') {
                     finish({ status: 'stopped', exitCode: null, files: rt.collectOutFiles(), error: 'Đã dừng bởi người dùng.' });
-                } else if (e && e.__halt === 'timeout') {
-                    opts.onOut('\n[Hết ' + (RUN_LIMIT_MS / 1000) + ' giây — đã dừng]', 'err');
-                    finish({ status: 'timeout', exitCode: null, files: rt.collectOutFiles(), error: 'Chạy quá thời gian' });
                 } else if (e && e.__halt === 'memory') {
-                    opts.onOut('\n[⚠ CẢNH BÁO TRÀN BỘ NHỚ: bộ nhớ tạm tăng bất thường' + (e.mb ? ' (~' + e.mb + ' MB)' : '') + (e.why === 'hard' || e.why === 'heap' ? ' — vượt giới hạn an toàn' : ' — vẫn tăng đến giây thứ ' + Math.round((Date.now() - rt.startedAt()) / 1000)) + '. Thường do vòng lặp vô hạn cấp phát (push_back / += / new) hoặc đệ quy không dừng. Đã dừng chạy code.]', 'err');
+                    opts.onOut('\n[⚠ TRÀN BỘ NHỚ' + (e.mb ? ' (~' + e.mb + ' MB)' : '') + (e.why === 'output' ? ' — in ra quá nhiều dữ liệu' : '') + '. Thường do vòng lặp vô hạn cấp phát (push_back / += / new), in vô hạn hoặc đệ quy không dừng. Đã dừng chạy code.]', 'err');
                     finish({ status: 'memory', exitCode: null, files: rt.collectOutFiles(), error: 'Tràn bộ nhớ' });
                 } else if (e && e.__halt === 'stack') {
                     nl();

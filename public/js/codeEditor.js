@@ -153,7 +153,6 @@
         (function tick() {
             if (r.finished) { r.pumping = false; return; }
             var m = r.m;
-            if (Date.now() - r.startedAt > 240000 && !m.waiting) m.fault('Chạy quá thời gian cho phép.');
             // Lát chạy tự chỉnh ≈ 12ms (PerfKit.nextBatch) và nhường bằng MessageChannel: không bị khoá ≥ 4ms của setTimeout(0)
             // (Chrome/Safari) nên vòng lặp nặng chạy nhanh hơn mà ô nhập/nút Dừng vẫn mượt. Không có PerfKit → như cũ (100000 lệnh).
             var PKit = window.PerfKit, t0 = PKit ? performance.now() : 0;
@@ -248,7 +247,17 @@
               .then(function (x) { var el=$('sv'); if(el) el.textContent='Đã lưu: '+x.saved; loadHistory(); }).catch(function(e){var el=$('sv');if(el)el.textContent='Lưu lịch sử lỗi: '+e.message;});
         }});
     }
+    // Quét code trước khi chạy: có lệnh chắc chắn gây TRÀN BỘ NHỚ thì KHÔNG chạy, báo luôn (memScan.js).
+    function memBlocked() {
+        if (!window.MemScan || !/^(cpp|java|python)$/.test(P.lang)) return false;
+        var r = window.MemScan.scan(P.lang, text()); if (!r) return false;
+        termOut.textContent = ''; $('outFiles').innerHTML = '';
+        var sp = document.createElement('span'); sp.className = 't-err'; sp.textContent = window.MemScan.message(r) + '\n'; termOut.appendChild(sp);
+        info.innerHTML = '<span class="bad">Tràn bộ nhớ — dòng ' + r.line + ' (không chạy code)</span>';
+        return true;
+    }
     function run() {
+        if (memBlocked()) return;
         if (P.lang === 'java' || P.lang === 'python' || P.lang === 'sql') return runSourceJs();
         if (browserEmu) return P.runnable ? runEmuBrowser() : undefined;
         if (browserCpp) return P.runnable ? runBrowser() : undefined;

@@ -52,8 +52,8 @@ class Machine {
         this.status = 'running';     // running | waiting | halted | error
         this.error = null;
         this.steps = 0;
-        this.maxTotalSteps = opts.maxTotalSteps || 20000000;
-        this.t0 = 0; this.stackWrapped = false; this.stackBase = 0; this.stackWarnMs = opts.stackWarnMs || 5000; this.stackNormal = opts.stackNormal || 0x2000;
+        this.maxTotalSteps = opts.maxTotalSteps || Infinity;      // không còn giới hạn số lệnh/thời gian
+        this.t0 = 0; this.stackWrapped = false; this.stackBase = 0; this.stackWarnMs = opts.stackWarnMs === undefined ? 0 : opts.stackWarnMs;   // có dấu hiệu tràn ngăn xếp là dừng ngay this.stackNormal = opts.stackNormal || 0x2000;
         this.r = { AX: 0, BX: 0, CX: 0, DX: 0, SP: 0, BP: 0, SI: 0, DI: 0 };
         this.s = { ES: prog.psp, CS: prog.codeSeg, SS: prog.stackSeg, DS: prog.psp };
         this.f = { CF: 0, PF: 0, AF: 0, ZF: 0, SF: 0, TF: 0, IF: 1, DF: 0, OF: 0 };
@@ -187,7 +187,7 @@ class Machine {
         const over = this.stackWrapped || depth > this.stackNormal;
         this.stackWrapped = false;
         if (over && (force || Date.now() - this.t0 >= this.stackWarnMs)) {
-            this.fault(`Dòng ${ins.line}: ⚠ CẢNH BÁO TRÀN NGĂN XẾP: ngăn xếp (SS:SP) phình bất thường (~${depth} byte) và vẫn chưa giảm sau ${Math.max(1, Math.round((Date.now() - this.t0) / 1000))} giây — thường do PUSH/CALL lặp vô hạn hoặc thiếu POP/RET. Đã dừng chạy code.`);
+            this.fault(`Dòng ${ins.line}: ⚠ TRÀN BỘ NHỚ (ngăn xếp SS:SP phình bất thường ~${depth} byte) — thường do PUSH/CALL lặp vô hạn hoặc thiếu POP/RET. Đã dừng chạy code.`);
             return true;
         }
         return false;

@@ -6,7 +6,14 @@ function createJavaRuntime(io) {
   $.q = 1000000; $.limit = io.timeLimitMs || 20000;
   function Halt(msg, code) { this.message = msg || ''; this.code = code || 0; }
   $.Halt = Halt; $.isHalt = function (e) { return e instanceof Halt; };
-  $.tick = function () { if (Date.now() - startT > $.limit) throw new Halt('Vượt quá thời gian chạy cho phép (' + ($.limit / 1000) + 's)', 124); $.q = 1000000; };
+  // Không tính thời gian chờ nhập (prompt) vào giới hạn; bộ nhớ trình duyệt gần cạn → dừng ngay, báo tràn bộ nhớ.
+  var rawRead = io.read;
+  if (rawRead) io = Object.assign({}, io, { read: function (q) { var s = Date.now(); try { return rawRead(q); } finally { startT += Date.now() - s; } } });
+  function heapNear() { try { var pm = typeof performance !== 'undefined' && performance.memory; return !!(pm && pm.jsHeapSizeLimit && pm.usedJSHeapSize > pm.jsHeapSizeLimit * 0.8); } catch (e) { return false; } }
+  $.tick = function () {
+    if (heapNear()) throw new Halt('java.lang.OutOfMemoryError: TRÀN BỘ NHỚ — bộ nhớ tăng quá mức (Java heap space). Đã dừng chạy code.', 137);
+    if (Date.now() - startT > $.limit) throw new Halt('Vượt quá thời gian chạy cho phép (' + ($.limit / 1000) + 's)', 124); $.q = 1000000;
+  };
   function idHash(o) { if (!o.$h) o.$h = (((++idc) * 2654435761) >>> 0) % 2147483647 + 1; return o.$h; }
   function hex(n) { return (n >>> 0).toString(16); }
   // ───────── lớp gốc & ngoại lệ ─────────
@@ -81,7 +88,7 @@ function createJavaRuntime(io) {
   });
   $.exc = function (e) {
     if (e instanceof Throwable || e instanceof Halt) return e;
-    if (e instanceof RangeError) return /call stack/i.test(e.message) ? new $.StackOverflowError() : new $.OutOfMemoryError('Java heap space');
+    if (e instanceof RangeError) return /call stack/i.test(e.message) ? new $.StackOverflowError() : new $.OutOfMemoryError('TRÀN BỘ NHỚ (Java heap space)');
     if (e instanceof TypeError) return new $.NullPointerException();
     return new $.RuntimeException(String(e && e.message || e));
   };

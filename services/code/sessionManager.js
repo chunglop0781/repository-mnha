@@ -31,7 +31,6 @@ class EmuSession {
         this._pumping = true;
         const tick = () => {
             if (this.status === 'finished') { this._pumping = false; return; }
-            if (Date.now() - this.startedAt > LIMITS.RUN_WALL_MS * 4 + 0 && !this.m.waiting) { this.m.fault('Chạy quá thời gian cho phép.'); }
             const st = this.m.run(100000);
             if (st === 'running') return setImmediate(tick);
             this._pumping = false;

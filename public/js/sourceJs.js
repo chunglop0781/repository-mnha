@@ -125,7 +125,7 @@
         +'try{(new Function("$",'+pp+'))($);send("done","")}catch(e){let m;try{m=$.isHalt(e)?e.message:$.isExc(e)?"Traceback (most recent call last):\\n  dòng "+$.ln+"\\n"+$.excText(e):(e&&e.stack)||String(e)}catch(_){m=String(e&&e.message||e)}parent.postMessage({token:T,type:"log",text:m+"\\n",kind:"err"},"*");parent.postMessage({token:T,type:"done",text:"",error:m.split("\\n").pop()},"*")}</script>';
       return;
     }
-    js='let __mnhaSteps=0;\n'+js.replace(/\b(for|while)\s*\([^{}]*\)\s*\{/g, function(m){return m+' if (++__mnhaSteps > 1000000) throw new Error(\"Vuot qua 1.000.000 buoc lap\");';});
+    js='let __mnhaSteps=0;const __mnhaMem=()=>{try{const p=performance.memory;return !!(p&&p.jsHeapSizeLimit&&p.usedJSHeapSize>p.jsHeapSizeLimit*0.8)}catch(e){return false}};\n'+js.replace(/\b(for|while)\s*\([^{}]*\)\s*\{/g, function(m){return m+' if (++__mnhaSteps > 1000000) throw new Error(\"Vuot qua 1.000.000 buoc lap\"); if ((__mnhaSteps&0x3fff)===0&&__mnhaMem()) throw new Error(\"TRAN BO NHO — bo nho tang qua muc, da dung chay code\");';});
     var frame=document.createElement('iframe'); frame.setAttribute('sandbox','allow-scripts allow-modals'); frame.style.display='none'; document.body.appendChild(frame);
     var token='mnha-'+Date.now()+'-'+Math.random().toString(36).slice(2);
     function receive(ev){if(!ev.data||ev.data.token!==token)return; if(ev.data.type==='log')log(ev.data.text); if(ev.data.type==='done'){window.removeEventListener('message',receive);frame.remove();done(!ev.data.error,ev.data.error);}}

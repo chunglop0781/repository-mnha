@@ -91,7 +91,7 @@
     $.exc = function (e) {
       if (isExc(e) || (e && e.halt)) return e;
       if (e instanceof RangeError && /call stack|recursion/i.test(e.message)) return mkexc('RecursionError', 'maximum recursion depth exceeded');
-      if (e instanceof RangeError && /Invalid (array|string) length|Array buffer allocation/i.test(e.message)) return mkexc('MemoryError', 'out of memory');
+      if (e instanceof RangeError && /Invalid (array|string) length|Array buffer allocation/i.test(e.message)) return mkexc('MemoryError', 'TRÀN BỘ NHỚ (out of memory)');
       if (e instanceof TypeError) return mkexc('TypeError', pyTypeMsg(e.message));
       if (e instanceof ReferenceError) return mkexc('NameError', e.message);
       if (e instanceof Error) return mkexc('RuntimeError', e.message);
@@ -526,8 +526,15 @@
       return [a, b, c];
     };
     // bộ đếm bước + giới hạn thời gian
-    var ticks = 0, t0 = Date.now(), timeLimit = io.timeLimitMs || 20000;
-    $.tick = function () { if ((++ticks & 0x3fff) === 0 && Date.now() - t0 > timeLimit) throw new Halt('Vượt quá giới hạn thời gian chạy (' + Math.round(timeLimit / 1000) + 's) — có thể vòng lặp vô hạn.'); };
+    // Không tính thời gian chờ người dùng nhập (prompt) vào giới hạn; dừng ngay khi bộ nhớ trình duyệt gần cạn → báo tràn bộ nhớ.
+    var ticks = 0, t0 = Date.now(), timeLimit = io.timeLimitMs || 20000, rawRead = io.read;
+    if (rawRead) io.read = function (q) { var s = Date.now(); try { return rawRead(q); } finally { t0 += Date.now() - s; } };
+    function heapNear() { try { var pm = typeof performance !== 'undefined' && performance.memory; return !!(pm && pm.jsHeapSizeLimit && pm.usedJSHeapSize > pm.jsHeapSizeLimit * 0.8); } catch (e) { return false; } }
+    $.tick = function () {
+      if ((++ticks & 0x3fff) !== 0) return;
+      if (heapNear()) throw new Halt('MemoryError: TRÀN BỘ NHỚ — bộ nhớ tăng quá mức (thường do vòng lặp vô hạn append / += / nhân list). Đã dừng chạy code.');
+      if (Date.now() - t0 > timeLimit) throw new Halt('Vượt quá giới hạn thời gian chạy (' + Math.round(timeLimit / 1000) + 's) — có thể vòng lặp vô hạn.');
+    };
     $.ln = 0;
     // ───────────────────────── truy cập phần tử ─────────────────────────
     function idxNorm(i, n, what) {
