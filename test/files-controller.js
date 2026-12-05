@@ -107,7 +107,7 @@ const req = (o = {}) => ({ user: { _id: 'u9', status: 'approved', role: 'student
   assert(/script-src 'self'/.test(r.headers['Content-Security-Policy']) && /connect-src 'self' https:\/\/raw\.githubusercontent\.com/.test(r.headers['Content-Security-Policy']) && /default-src 'none'/.test(r.headers['Content-Security-Policy']));
   assert(/data-kind="image"/.test(r.body)); assert(!/<img|<iframe/.test(r.body));
   r = mkRes(); await ctl.publicPageAt('/f/raw')(Q('tai lieu.pdf'), r); assert(/data-kind="pdf"/.test(r.body)); assert(/data-srv-dl="\/f\/raw\?[^"]*dl=1/.test(r.body));
-  r = mkRes(); await ctl.publicPageAt('/f/raw')(Q('bien ban.docx'), r); assert(/data-kind="word"/.test(r.body) && /Tải về/.test(r.body));
+  r = mkRes(); await ctl.publicPageAt('/f/raw')(Q('bien ban.docx'), r); assert(/data-kind="word"/.test(r.body) && /Tải \.docx/.test(r.body) && /id="btnPdf"[^>]*>Tải PDF/.test(r.body) && /\/js\/docxView\.js/.test(r.body));   // .docx: 2 nút tải (docx + PDF) + bộ xem Word
   // khoá công khai cho trình duyệt: có khoá riêng + địa chỉ raw từng phần; file riêng tư / không có → cùng 404
   r = mkRes(); await ctl.publicKey({ query: { u: 'u9', d: 'cong-khai', n: 'tai lieu.pdf' }, headers: {}, ip: '1.2.3.4' }, r);
   assert.strictEqual(r.code, 200); assert.strictEqual(r.body.mode, 'direct'); assert.strictEqual(r.body.parts.length, 2); assert(/^https:\/\/raw\.githubusercontent\.com\/o\/r\/main\/u9\//.test(r.body.parts[0].url));

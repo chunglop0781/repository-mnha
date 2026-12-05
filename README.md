@@ -64,6 +64,13 @@ Mục **Lưu trữ file** ở menu chính để cất tài liệu (có thư mụ
 - Code: `services/code/fileStore.js`, `controllers/files.controller.js`, `views/code/storage.pug`, `public/js/fileStorage.js`, cấu hình `FILES` trong `config/codeConfig.js`. Test: `node -r ./test/_stubs.js test/files-store.js`, `test/files-controller.js`, `test/files-client.js`.
 
 
+### Xem Word (.docx) + Tải .docx / Tải PDF — `public/js/docxView.js`
+Trang Lưu trữ file (nút **Xem Word**) và trang công khai `/f` dựng lại tài liệu Word **ngay trong trình duyệt** (file đã giải mã ở máy người xem, không gửi gì lên máy chủ), kèm **chân trang nhỏ "repository-mnha"**. File Word có **2 nút tải**: **Tải .docx** (file gốc) và **Tải PDF**.
+- **Tải PDF** mở hộp thoại In của trình duyệt với khổ giấy + lề đúng như file Word (`@page`), chân trang "repository-mnha" ở **mọi** trang; chọn **Lưu dưới dạng PDF** (Chrome / Edge cho kết quả chuẩn nhất; chân trang cần Chrome/Edge ≥ 131). Đây là in từ HTML, không phải LibreOffice: bố cục gần giống Word nhưng có thể lệch ít ở bảng phức tạp, công thức MathType (.wmf) và hình đặt tự do.
+- `docxView.js` là **file sinh tự động** từ `services/word/{xml,omml,wmf,docxToHtml}.js` (bộ chuyển docx→HTML dùng chung) bằng `node scripts/build-docx-view.js`. Sửa `services/word/*` hoặc `public/css/word-doc.css` xong phải chạy lại lệnh này (test `docx-view.browser.js` sẽ báo nếu quên).
+- Chỉ `.docx .docm .dotx .dotm` xem được; `.doc / .rtf / .odt` đời cũ chỉ có nút Tải. Tài liệu xem/in nằm trong iframe `blob:` có thẻ CSP chặn mọi script.
+- Test: `node test/docx-view.browser.js` (Chromium thật).
+
 ### Xem / trình chiếu PowerPoint (.pptx) — `public/js/pptxView.js` + `pptxPlayer.js`
 Trang Lưu trữ file (nút **Xem slide**) và trang chia sẻ công khai `/f` mở được `.pptx .pptm .ppsx .ppsm` ngay trên web, **dựng lại slide hoàn toàn trong trình duyệt** (file đã giải mã ở máy người xem, không gửi gì thêm lên máy chủ). Lõi `pptxPlayer.js` lấy từ dự án Luyện thi CNTT UTC (đọc zip bằng JSZip → vẽ HTML/SVG).
 - Hỗ trợ: bố cục/master/theme, chữ, hình, ảnh, bảng, biểu đồ cột-đường-tròn, **chuyển cảnh** (fade, push, wipe, zoom…), **hiệu ứng** theo thứ tự click (appear, fly, fade, wipe, zoom…), tự chuyển theo thời gian (nút ⏱), lời giảng trong Ghi chú `[Click 1 – …]` (giọng đọc của trình duyệt).

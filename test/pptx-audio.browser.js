@@ -1,4 +1,4 @@
-// test/pptx-audio.browser.js — nút loa phát mp3 NHÚNG trong .pptx (tts:{"mp3":"audio/x.mp3"}) + nút "📝 Ghi chú" của pptxView.js.
+// test/pptx-audio.browser.js — nút loa phát mp3 NHÚNG trong .pptx (tts:{"mp3":"audio/x.mp3"}) + bảng "Ghi chú PPTX" (PptxView.openNote).
 //   fixtures/voice-deck.pptx = deck thật + 26 mp3 giả (tiếng bíp). Chạy:  node test/pptx-audio.browser.js
 let chromium; try { ({ chromium } = require('playwright')); } catch (_) { console.log('bỏ qua: chưa cài playwright'); process.exit(0); }
 const assert = require('assert'), http = require('http'), fs = require('fs'), path = require('path');
@@ -30,13 +30,13 @@ const srv = http.createServer((q, s) => {
   assert(await all.count() >= 1, 'slide 9 có nút "Nghe cả hội thoại"');
   await all.first().click(); await pg.waitForTimeout(4500);
   const seq = await pg.evaluate(() => window.__played.length); assert(seq === 5, 'seq phát đủ 5 mp3: ' + seq);
-  // nút Ghi chú
-  assert(await pg.locator('.pv-note').isHidden(), 'Ghi chú mặc định đóng');
-  await pg.locator('.pv-bar button', { hasText: 'Ghi chú' }).click();
-  assert(await pg.locator('.pv-note').isVisible(), 'bấm Ghi chú → mở'); assert((await pg.locator('.pv-note').innerText()).includes('mp3'), 'Ghi chú có hướng dẫn mp3');
+  // "Ghi chú PPTX" không còn nằm trong trình xem; mở bằng PptxView.openNote() (nút ở trang Lưu trữ file)
+  assert((await pg.locator('.pv-bar button', { hasText: 'Ghi chú' }).count()) === 0, 'thanh công cụ player không còn nút Ghi chú');
+  await pg.evaluate(() => PptxView.openNote());
+  assert(await pg.locator('.pv-note').isVisible(), 'openNote → mở'); assert((await pg.locator('.pv-note').innerText()).includes('mp3'), 'Ghi chú PPTX có hướng dẫn mp3');
   await pg.screenshot({ path: process.env.SHOT || '/tmp/pptx-note.png' });
-  await pg.keyboard.press('Escape'); assert(await pg.locator('.pv-note').isHidden(), 'Esc đóng Ghi chú');
+  await pg.keyboard.press('Escape'); assert(await pg.locator('.pv-note').isHidden(), 'Esc đóng Ghi chú PPTX');
   await pg.evaluate(() => window.__v.destroy());
   assert.deepStrictEqual(errs, [], 'không lỗi JS / CSP: ' + errs.join(' | '));
-  await b.close(); srv.close(); console.log('✔ pptx-audio.browser: mp3 nhúng (đơn + hội thoại), nút Ghi chú');
+  await b.close(); srv.close(); console.log('✔ pptx-audio.browser: mp3 nhúng (đơn + hội thoại), Ghi chú PPTX');
 })().catch((e) => { console.error(e); process.exit(1); });

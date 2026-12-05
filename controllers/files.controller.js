@@ -265,6 +265,7 @@ exports.publicPageAt = (rawPath) => async (req, res) => {
         const o = await store.publicInfo(req.query.u, req.query.d || '', req.query.n);
         if (await blockedByPassword(req, res, 'html')) return;
         const kind = fileKind(o.name);
+        const isDocx = kind === 'word' && /\.(docx|docm|dotx|dotm)$/i.test(o.name);
         // Trước / Sau: ảnh đi giữa các ảnh, loại khác đi giữa các file không phải ảnh (cùng thư mục, chỉ file công khai)
         const sib = (await store.publicSiblings(req.query.u, req.query.d || '')).filter((x) => (x.kind === 'image') === (kind === 'image'));
         const at = sib.findIndex((x) => x.name === o.name);
@@ -285,9 +286,9 @@ body{margin:0;font-family:system-ui,sans-serif;background:#f8fafc;color:#0f172a}
 h1{font-size:16px;margin:0;flex:1;min-width:10rem;word-break:break-all}.meta{font-size:12px;color:#64748b}.btn{background:#4f46e5;color:#fff;text-decoration:none;padding:8px 14px;border-radius:8px;font-size:14px;border:0;cursor:pointer}.btn.alt{background:#fff;color:#4f46e5;border:1px solid #c7d2fe}.hide{display:none}
 main{padding:16px;text-align:center}img{max-width:100%;max-height:calc(100vh - 110px);width:auto;height:auto;object-fit:contain;border-radius:8px}iframe{width:100%;height:calc(100vh - 90px);border:1px solid #e2e8f0;border-radius:8px;background:#fff}.note{color:#475569}#msg.err{color:#b91c1c}
 </style></head><body data-key="${esc(keyUrl)}" data-kind="${esc(kind || '')}" data-size="${esc(o.size)}" data-name="${esc(o.name)}" data-srv-view="${esc(srvView)}" data-srv-dl="${esc(srvDl)}" data-prev="${esc(prevHref)}" data-next="${esc(nextHref)}" data-folder="${esc(folderHref)}">
-<header>${folderHref ? `<a id="aFolder" class="btn alt" href="${esc(folderHref)}" title="Về thư mục (phím Esc)">📁 Thư mục</a>` : ''}<h1>${esc(o.name)}</h1><span class="meta">${esc(fmtSize(o.size))}${counter ? ' · ' + esc(counter) : ''}</span>${prevHref ? `<a id="aPrev" class="btn alt" href="${esc(prevHref)}" title="Trước (phím ←)">‹ Trước</a>` : ''}${nextHref ? `<a id="aNext" class="btn alt" href="${esc(nextHref)}" title="Sau (phím →)">Sau ›</a>` : ''}<button id="btnDl" class="btn" type="button">Tải về</button><a id="aSrv" class="btn alt hide" href="${esc(srvDl)}">Tải qua máy chủ</a></header>
+<header>${folderHref ? `<a id="aFolder" class="btn alt" href="${esc(folderHref)}" title="Về thư mục (phím Esc)">📁 Thư mục</a>` : ''}<h1>${esc(o.name)}</h1><span class="meta">${esc(fmtSize(o.size))}${counter ? ' · ' + esc(counter) : ''}</span>${prevHref ? `<a id="aPrev" class="btn alt" href="${esc(prevHref)}" title="Trước (phím ←)">‹ Trước</a>` : ''}${nextHref ? `<a id="aNext" class="btn alt" href="${esc(nextHref)}" title="Sau (phím →)">Sau ›</a>` : ''}<button id="btnDl" class="btn" type="button">${isDocx ? 'Tải .docx' : 'Tải về'}</button>${isDocx ? '<button id="btnPdf" class="btn alt" type="button" title="Xuất PDF đúng khổ giấy và lề của file Word (hộp thoại In → Lưu dưới dạng PDF)">Tải PDF</button>' : ''}<a id="aSrv" class="btn alt hide" href="${esc(srvDl)}">Tải qua máy chủ</a></header>
 <main><p id="msg" class="note">Đang tải và giải mã ngay trong trình duyệt…</p><div id="view"></div></main>
-<script src="/js/mnhaFiles.js"></script><script src="/js/xlsxView.js"></script><script src="/js/pptxView.js"></script><script src="/js/filePublic.js"></script></body></html>`);
+<script src="/js/mnhaFiles.js"></script><script src="/js/xlsxView.js"></script><script src="/js/pptxView.js"></script><script src="/js/docxView.js"></script><script src="/js/filePublic.js"></script></body></html>`);
     } catch (e) { textErr(res, e.status || 500, e.status === 404 ? NOT_FOUND : (e.message || 'Lỗi')); }
 };
 

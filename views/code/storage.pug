@@ -18,6 +18,7 @@ block content
                 a(href=base + "?dir=" + encodeURIComponent(parts.slice(0, i + 1).join("/")), class="text-indigo-600 hover:underline")= p
         div(class="mt-5 flex flex-wrap gap-3")
             button(id="btnNewFolder", class="px-4 py-2 rounded-lg bg-white border border-gray-300 text-sm font-medium hover:bg-gray-50") + Thư mục mới
+            button(type="button", id="btnPptxNote", class="px-4 py-2 rounded-lg bg-white border border-orange-300 text-orange-700 text-sm font-medium hover:bg-orange-50", title="Hướng dẫn làm PowerPoint có giọng nói (nút loa)") 📝 Ghi chú PPTX
             if files.length
                 button(id="btnPublicAll", class="px-4 py-2 rounded-lg bg-white border border-emerald-300 text-emerald-700 text-sm font-medium hover:bg-emerald-50", title="Bật công khai cho mọi file trong thư mục này") Công khai tất cả
                 button(id="btnPrivateAll", class="px-4 py-2 rounded-lg bg-white border border-gray-300 text-gray-700 text-sm font-medium hover:bg-gray-50", title="Chuyển mọi file trong thư mục này về riêng tư") Riêng tư tất cả
@@ -92,7 +93,12 @@ block content
                         button(type="button", class="text-xs text-emerald-700 hover:underline", data-view=f.name, data-kind="excel", title="Xem bảng tính ngay trên web, như Google Sheets") Xem bảng
                     if f.kind === "powerpoint" && /\.(pptx|pptm|ppsx|ppsm)$/i.test(f.name)
                         button(type="button", class="text-xs text-orange-600 hover:underline", data-view=f.name, data-kind="powerpoint", title="Xem / trình chiếu slide ngay trên web (có chuyển cảnh và hiệu ứng)") Xem slide
-                    button(type="button", class="text-xs text-indigo-600 hover:underline", data-dl=f.name) Tải
+                    - var isDocx = f.kind === "word" && /\.(docx|docm|dotx|dotm)$/i.test(f.name)
+                    if isDocx
+                        button(type="button", class="text-xs text-blue-700 hover:underline", data-view=f.name, data-kind="word", title="Xem tài liệu Word ngay trên web (chân trang repository-mnha)") Xem Word
+                    button(type="button", class="text-xs text-indigo-600 hover:underline", data-dl=f.name, title=isDocx ? "Tải file Word gốc (.docx)" : "Tải về") #{isDocx ? "Tải .docx" : "Tải"}
+                    if isDocx
+                        button(type="button", class="text-xs text-red-600 hover:underline", data-pdf=f.name, title="Xuất PDF đúng khổ giấy và lề của file Word (hộp thoại In → Lưu dưới dạng PDF)") Tải PDF
                     button(type="button", class="text-xs text-gray-600 hover:underline", data-ren=f.name) Đổi tên
                     button(type="button", class="text-xs text-red-500 hover:underline", data-del=f.name) Xoá
             if !folders.length && !files.length
@@ -133,6 +139,7 @@ block content
                 span(id="vwCount", class="text-xs text-gray-500")
                 h3(id="vwTitle", class="flex-1 min-w-[8rem] font-semibold text-gray-900 break-all text-sm")
                 button(type="button", id="vwDl", class="text-sm text-indigo-600 hover:underline") Tải
+                button(type="button", id="vwPdf", class="hidden text-sm text-red-600 hover:underline", title="Xuất PDF đúng khổ giấy và lề của file Word (hộp thoại In → Lưu dưới dạng PDF)") Tải PDF
                 button(type="button", id="vwClose", class="text-sm text-gray-500 hover:text-gray-800") Đóng (Esc)
             div(id="vwBody", class="flex-1 overflow-auto p-3 text-center")
     //- Đặt / đổi mật khẩu chia sẻ
@@ -152,5 +159,6 @@ block content
     script(src="/js/zipKit.js")
     script(src="/js/xlsxView.js")
     script(src="/js/pptxView.js")
+    script(src="/js/docxView.js")
     script(src="/js/pwToggle.js")
     script(src="/js/fileStorage.js")

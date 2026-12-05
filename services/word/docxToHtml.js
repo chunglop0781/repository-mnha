@@ -100,6 +100,9 @@ function parseParaProps(pPr) {
         const line = attr(spacing, 'line'); if (line != null) p.line = num(line);
         const rule = attr(spacing, 'lineRule'); if (rule != null) p.lineRule = String(rule);
     }
+    const pbb = child(pPr, 'pageBreakBefore'); if (pbb && truthy(valOf(pbb))) p.pageBreakBefore = true;   // "Ngắt trang trước đoạn"
+    const mark = child(pPr, 'rPr'); if (mark) p.markRun = parseRunProps(mark);    // định dạng dấu ¶: quyết định cỡ chữ của số/bullet và chiều cao dòng trống
+    const ctxSp = child(pPr, 'contextualSpacing'); if (ctxSp) p.contextual = truthy(valOf(ctxSp));
     const shd = child(pPr, 'shd');
     if (shd) { const c = hex(attr(shd, 'fill')); if (c && c !== 'FFFFFF') p.fill = c; }
     const pBdr = child(pPr, 'pBdr');
@@ -159,7 +162,15 @@ function readNumbering(zip) {
             const fmt = valOf(child(lvl, 'numFmt')) || 'decimal';
             const text = valOf(child(lvl, 'lvlText')) || '';
             const start = num(valOf(child(lvl, 'start')), 1);
-            levels[il] = { fmt, text, start };
+            const lpPr = child(lvl, 'pPr'), lind = lpPr ? child(lpPr, 'ind') : null;
+            const lrf = child(child(lvl, 'rPr') || lvl, 'rFonts');
+            const lleft = lind ? (attr(lind, 'left') != null ? attr(lind, 'left') : attr(lind, 'start')) : null;
+            levels[il] = {
+                fmt, text, start,
+                leftTw: lleft != null ? num(lleft) : null,
+                hangingTw: lind && attr(lind, 'hanging') != null ? num(attr(lind, 'hanging')) : null,
+                font: lrf ? (attr(lrf, 'ascii') || attr(lrf, 'hAnsi') || '') : ''
+            };
         }
         abstracts.set(String(id), levels);
     }
@@ -179,8 +190,8 @@ function readNumbering(zip) {
     };
 }
 
-function readRels(zip) {
-    const root = parseXml(zip.text('word/_rels/document.xml.rels') || '');
+function readRels(zip, part) {
+    const root = parseXml(zip.text(part ? 'word/_rels/' + part + '.rels' : 'word/_rels/document.xml.rels') || '');
     const map = new Map();
     for (const r of descendants(root, 'Relationship')) {
         const id = attr(r, 'Id'); if (!id) continue;
@@ -274,7 +285,18 @@ function imageFrom(xmlNode, ctx) {
 }
 
 // ---------------------------------------------------------------- render
-function cssFont(f) { return String(f || '').replace(/['"\\]/g, '').trim(); }
+// Phông cũ của Việt Nam (.VnTime, VNI-Times, .VnArial...) và phông Word không có trên máy xem → thêm phương án thay thế cùng kiểu để chữ không rơi về phông sans mặc định
+const FONT_FALLBACK = [
+    [/^\.?vn(time|bookman|century|centurys|palatin)|^vni-(times|book|century|palatino|garamond)|times|georgia|garamond|cambria|palatino|bookman|century|minion|serif$/i, '"Times New Roman", Times, "Liberation Serif", serif'],
+    [/^\.?vn(arial|helvet|avant|sans)|^vni-(helve|avant)|arial|helvetica|calibri|aptos|segoe|tahoma|verdana|trebuchet|roboto/i, 'Arial, "Liberation Sans", Helvetica, sans-serif'],
+    [/courier|consolas|mono|lucida console/i, '"Courier New", Consolas, monospace']
+];
+function cssFont(f) {
+    const name = String(f || '').replace(/['"\\;{}<>]/g, '').trim();
+    if (!name) return '';
+    const hit = FONT_FALLBACK.find((x) => x[0].test(name));
+    return hit ? `'${name}',${hit[1]}`.replace(/"/g, "'") : `'${name}'`;
+}
 function preserveSpaces(s) {
     let t = escapeText(s);
     t = t.replace(/ {2,}/g, (m) => '\u00a0'.repeat(m.length));
@@ -393,6 +415,25 @@ function shapeSvg(wsp, w, h) {
 
 /** Hình trong run: ảnh → <img>; hộp văn bản (w:txbxContent) → khối đặt tự do hoặc .word-textbox; đường nối/ink → SVG/ảnh.
  *  fb = nhánh Fallback của mc:AlternateContent (dùng khi nhánh chính là ink/đối tượng không dựng được). */
+/** Đối tượng VML/OLE (MathType...) đặt tự do: <v:shape style="position:absolute;margin-left:…;margin-top:…"> — toạ độ tính từ lề cột chữ và đỉnh đoạn, y như Word. */
+function vmlFloat(node, ctx) {
+    const sh = firstDesc(node, 'shape');
+    if (!sh) return null;
+    const st = styleMap(attr(sh, 'style'));
+    if (!/^absolute$/i.test(st.position || '')) return null;
+    if (st['mso-position-horizontal'] && !/^(absolute|left)$/i.test(st['mso-position-horizontal'])) return null;   // căn giữa/phải theo trang: không đủ dữ liệu để đặt chính xác
+    if (st['mso-position-vertical'] && !/^(absolute|inline)$/i.test(st['mso-position-vertical'])) return null;
+    const vr = String(st['mso-position-vertical-relative'] || 'text').toLowerCase();
+    if (vr === 'page') return null;
+    const hr = String(st['mso-position-horizontal-relative'] || 'text').toLowerCase();
+    let left = cssLenPx(st['margin-left'] != null ? st['margin-left'] : st.left);
+    const top = cssLenPx(st['margin-top'] != null ? st['margin-top'] : st.top);
+    if (hr === 'page' && ctx.page && ctx.page.marginsPx) left -= ctx.page.marginsPx.left;
+    const w = cssLenPx(st.width), h = cssLenPx(st.height);
+    const z = num(st['z-index'], 1) < 0 ? -1 : 1;
+    return { float: true, left, top, w, h, z };
+}
+
 function drawingHtml(node, ctx, fb) {
     const boxes = [];
     (function find(n) {
@@ -441,6 +482,12 @@ function drawingHtml(node, ctx, fb) {
     if (!img && fb) img = imageFrom(fb, ctx);                 // ink (nét viết tay): Word kèm sẵn ảnh dự phòng
     if (!img) return '';
     if (info && info.float) { ctx.floats.push(floatDiv(info, img.replace(/;max-width:100%;height:auto/, ';max-width:none'), false, '')); return ''; }
+    const vf = !info ? vmlFloat(node, ctx) : null;
+    if (vf) {
+        const sz = imageSize(node);
+        ctx.floats.push(floatDiv(vf, img.replace(/;max-width:100%;height:auto/, `;max-width:none;height:${Math.round(sz.h) || 'auto'}${sz.h ? 'px' : ''}`), false, ''));
+        return '';
+    }
     return img;
 }
 
@@ -517,7 +564,9 @@ function renderInline(n, ctx, baseProps) {
 
 function paragraphInfo(p, ctx) {
     const own = parseParaProps(child(p, 'pPr'));
-    const style = own.styleId ? ctx.styles.resolve(own.styleId) : { name: '', run: {}, para: {} };
+    // Đoạn không ghi pStyle vẫn dùng style mặc định (Normal) của file — Word áp đúng như vậy (vd Normal: after=0, giãn dòng đơn)
+    const styleId = own.styleId || ctx.styles.defaultParaId;
+    const style = styleId ? ctx.styles.resolve(styleId) : { name: '', run: {}, para: {} };
     const para = { ...ctx.styles.defaults.para, ...style.para, ...own };
     const run = { ...ctx.styles.defaults.run, ...style.run };
     const name = String(style.name || '');
@@ -539,20 +588,36 @@ function paragraphInfo(p, ctx) {
     return { own, para, run, tag, cls };
 }
 
-function paraStyleAttr(info) {
+function paraStyleAttr(info, forList) {
     const p = info.para, st = [];
     const align = String(p.align || '').toLowerCase();
     if (align === 'center') st.push('text-align:center');
     else if (align === 'right' || align === 'end') st.push('text-align:right');
     else if (align === 'both' || align === 'justify' || align === 'distribute') st.push('text-align:justify');
     const left = p.indLeftTw != null ? p.indLeftTw : null;
-    if (left != null) st.push('margin-left:' + px(left) + 'px');
+    if (!forList) {          // mục danh sách: thụt lề do <ul>/<ol>/<li> lo (theo numbering.xml), không áp lại ở đây
+        if (left != null) st.push('margin-left:' + px(left) + 'px');
+        if (p.firstLineTw != null) st.push('text-indent:' + px(p.firstLineTw) + 'px');
+        else if (p.hangingTw != null) st.push('text-indent:-' + px(p.hangingTw) + 'px');
+    }
     if (p.indRightTw != null) st.push('margin-right:' + px(p.indRightTw) + 'px');
-    if (p.firstLineTw != null) st.push('text-indent:' + px(p.firstLineTw) + 'px');
-    else if (p.hangingTw != null) st.push('text-indent:-' + px(p.hangingTw) + 'px');
+    // cỡ chữ + phông của dấu ¶ (Word dùng cho số thứ tự / bullet và dòng trống)
+    const mk = p.markRun || {};
+    const fsz = mk.sizePt || (info.run && info.run.sizePt);
+    if (fsz) st.push('font-size:' + Math.round(fsz * 100) / 100 + 'pt');
+    const ffam = mk.font || (info.run && info.run.font);
+    if (ffam) st.push('font-family:' + cssFont(ffam));
     if (p.fill) st.push('background-color:#' + p.fill);
     if (p.hasBorder) st.push('border-bottom:1px solid #cbd5e1');
-    if (p.afterTw != null) st.push('margin-bottom:' + px(p.afterTw) + 'pt');
+    // Khoảng cách đoạn + giãn dòng đúng như Word (twips ÷ 20 = pt; trước đây chia 15 rồi ghi "pt" nên dày hơn ~33%, và bỏ qua "before" / "line")
+    const tpt = (tw) => Math.max(0, Math.round(num(tw) / 20 * 100) / 100);
+    // contextualSpacing (List Paragraph...): không cộng khoảng cách giữa các đoạn cùng style liền nhau
+    if (p.beforeTw != null) st.push('margin-top:' + (forList && p.contextual ? 0 : tpt(p.beforeTw)) + 'pt');
+    if (p.afterTw != null) st.push('margin-bottom:' + (forList && p.contextual ? 0 : tpt(p.afterTw)) + 'pt');
+    if (p.line != null && p.line > 0) {
+        const rule = String(p.lineRule || 'auto').toLowerCase();
+        st.push('line-height:' + (rule === 'exact' || rule === 'atleast' ? tpt(p.line) + 'pt' : Math.round(p.line / 240 * 1000) / 1000));
+    }
     return st.length ? ` style="${escapeAttr(st.join(';'))}"` : '';
 }
 
@@ -573,7 +638,7 @@ function renderParagraph(p, ctx) {
             return (has ? `<${info.tag}${attrs}>${seg}</${info.tag}>` : '') + (i < arr.length - 1 ? PB : '');
         }).join('') };
     }
-    return { html: `<${info.tag}${attrs}>${body}</${info.tag}>` };
+    return { html: (info.own.pageBreakBefore ? PB : '') + `<${info.tag}${attrs}>${body}</${info.tag}>` };
 }
 
 function renderTable(tbl, ctx) {
@@ -613,12 +678,35 @@ function renderTable(tbl, ctx) {
 
 const LIST_CSS = { decimal: 'decimal', lowerLetter: 'lower-alpha', upperLetter: 'upper-alpha', lowerRoman: 'lower-roman', upperRoman: 'upper-roman', decimalZero: 'decimal-leading-zero' };
 const LIST_PAREN = { decimal: 'wd-decimal-paren', lowerLetter: 'wd-alpha-paren', upperLetter: 'wd-upper-alpha-paren', lowerRoman: 'wd-roman-paren', upperRoman: 'wd-upper-roman-paren' };
+// Ký tự bullet của Word nằm ở vùng riêng (Symbol / Wingdings, U+F0xx) → đổi sang kiểu có sẵn của CSS
+const PUA_BULLET = { 0xF0B7: 'disc', 0xF0A7: 'square', 0xF0A8: 'square', 0xF076: 'square', 0xF06E: 'square', 0xF0D8: "'\u27a2\u00a0'", 0xF0FC: "'\u2713\u00a0'", 0xF0E0: "'\u2794\u00a0'", 0xF0B2: 'circle', 0xF06F: 'circle' };
+/** Kiểu dấu đầu dòng đúng như lvlText của Word: "-" → gạch, "o" → vòng tròn, "§" → vuông, "•" → chấm... */
+function bulletCss(L, lvl) {
+    const ch = String(L.text || '').trim();
+    if (!ch) return ['disc', 'circle', 'square'][lvl % 3];
+    const cp = ch.codePointAt(0);
+    if (cp >= 0xF000 && cp <= 0xF0FF) return PUA_BULLET[cp] || 'disc';
+    if (ch === 'o' && /courier|mono/i.test(String(L.font || ''))) return 'circle';
+    if (/^[\u2022\u00b7\u25cf]$/.test(ch)) return 'disc';
+    if (/^[\u25cb\u25e6]$/.test(ch)) return 'circle';
+    if (/^[\u00a7\u25aa\u25a0\u25fe]$/.test(ch)) return 'square';
+    if (/['"\\;{}<>]/.test(ch) || ch.length > 3) return ['disc', 'circle', 'square'][lvl % 3];
+    return "'" + ch + "\u00a0'";                          // "-" "+" "*" "–" "✓"... giữ nguyên ký tự gốc
+}
 /** Kiểu đánh số của mức danh sách: bullet / số / chữ / La Mã, kể cả dạng "a)" "1)" "i)". */
 function listKind(ctx, numId, lvl) {
     const L = ctx.numbering.level(numId, lvl);
-    if (/^bullet$/i.test(L.fmt)) return { tag: 'ul', css: ['disc', 'circle', 'square'][lvl % 3] };
+    if (/^bullet$/i.test(L.fmt)) return { tag: 'ul', css: bulletCss(L, lvl) };
     const paren = /\)\s*$/.test(String(L.text || '')) && LIST_PAREN[L.fmt];
     return { tag: 'ol', css: paren || LIST_CSS[L.fmt] || 'decimal' };
+}
+/** Lề trái (px) của mục danh sách: lề riêng của đoạn > lề của mức trong numbering.xml > lề của style (mặc định 36px = 0,375"). */
+function listLeftPx(ctx, info, lvl) {
+    const L = ctx.numbering.level(info.own.numId, lvl);
+    if (info.own.indLeftTw != null) return px(info.own.indLeftTw);
+    if (L.leftTw != null) return px(L.leftTw);
+    if (info.para.indLeftTw != null) return px(info.para.indLeftTw);
+    return 48;
 }
 /** Số thứ tự của mục kế tiếp (nối tiếp qua các đoạn xen giữa, đặt lại khi sang mức nông hơn). */
 function nextListNumber(ctx, numId, lvl) {
@@ -633,7 +721,7 @@ function nextListNumber(ctx, numId, lvl) {
 
 function renderBlocks(nodes, ctx) {
     const out = [];
-    let listOpen = null, listNumId = null;
+    let listOpen = null, listNumId = null, listBase = 0;
     const closeList = () => { if (listOpen) { out.push('</' + listOpen + '>'); listOpen = null; listNumId = null; } };
     // hình nổi (wrapNone) neo vào đoạn văn: khối cao 0 đặt ngay trước đoạn, toạ độ tính từ đỉnh đoạn → đúng vị trí như trong Word
     const flushFloats = () => { if (ctx.floats && ctx.floats.length) out.push('<div class="word-anchor">' + ctx.floats.splice(0).join('') + '</div>'); };
@@ -645,17 +733,25 @@ function renderBlocks(nodes, ctx) {
                 const lvl = info.own.ilvl || 0;
                 const kind = listKind(ctx, info.own.numId, lvl);
                 const num0 = nextListNumber(ctx, info.own.numId, lvl);
+                const leftPx = listLeftPx(ctx, info, lvl);
                 if (listOpen !== kind.tag || listNumId !== info.own.numId) {
-                    closeList(); listOpen = kind.tag; listNumId = info.own.numId;
-                    const base = lvl === 0 && kind.css !== 'decimal' && kind.css !== 'disc' ? ` style="list-style-type:${kind.css}"` : '';
-                    out.push(`<${kind.tag}${kind.tag === 'ol' && num0 > 1 ? ` start="${num0}"` : ''}${base}>`);
+                    closeList(); listOpen = kind.tag; listNumId = info.own.numId; listBase = leftPx;
+                    const css = lvl === 0 && kind.css !== 'decimal' && kind.css !== 'disc' ? `;list-style-type:${kind.css}` : '';
+                    out.push(`<${kind.tag}${kind.tag === 'ol' && num0 > 1 ? ` start="${num0}"` : ''} style="margin:0;padding-left:${leftPx}px${css}">`);
+                    listBase = leftPx;
                 }
                 const inner = renderInline(n, ctx, info.run);
-                const st = lvl > 0 ? ` style="margin-left:${lvl * 24}px;list-style-type:${kind.css}"` : '';
-                out.push(`<li${st}>${inner || '<br>'}</li>`);
-                if ((ctx.boxes && ctx.boxes.length) || (ctx.floats && ctx.floats.length)) {
-                    closeList(); flushFloats();
-                    if (ctx.boxes.length) out.push(ctx.boxes.splice(0).join(''));
+                const lst = [];
+                if (leftPx !== listBase) lst.push(`margin-left:${leftPx - listBase}px`);
+                if (lvl > 0 || kind.tag === 'ul') lst.push(`list-style-type:${kind.css}`);
+                const pst = paraStyleAttr(info, true).replace(/^ style="|"$/g, '');
+                if (pst) lst.push(pst);
+                // hình nổi neo vào mục này: đặt khối neo (cao 0) NGAY ĐẦU <li> → toạ độ tính từ đỉnh mục, lùi về lề cột chữ (không bị lệch theo thụt lề danh sách)
+                const anchor = ctx.floats && ctx.floats.length ? `<div class="word-anchor" style="margin-left:-${leftPx}px">${ctx.floats.splice(0).join('')}</div>` : '';
+                out.push(`<li${lst.length ? ` style="${lst.join(';')}"` : ''}>${anchor}${inner || '<br>'}</li>`);
+                if (ctx.boxes && ctx.boxes.length) {
+                    closeList();
+                    out.push(ctx.boxes.splice(0).join(''));
                 }
                 continue;
             }
@@ -695,10 +791,62 @@ function pageSettings(body) {
     const all = ['top', 'right', 'bottom', 'left'].map((k) => margins[k]);
     const close = (v) => all.every((x) => Math.abs(x - v) <= 6);
     const margin = close(96) ? 'normal' : close(48) ? 'narrow' : close(144) ? 'wide' : 'custom';
-    return { size, orientation, margin, marginsPx: margins, widthPx, heightPx };
+    // khoảng cách mép giấy → đầu trang / chân trang (Word mặc định 0,5 inch)
+    const headerPx = px(pgMar && attr(pgMar, 'header') != null ? attr(pgMar, 'header') : 720);
+    const footerPx = px(pgMar && attr(pgMar, 'footer') != null ? attr(pgMar, 'footer') : 720);
+    return { size, orientation, margin, marginsPx: margins, widthPx, heightPx, headerPx, footerPx };
 }
 
-/** convertDocx(buffer) → { html, page, title } */
+// ---------------------------------------------------------------- đầu trang / chân trang / watermark
+/** Watermark của Word = hình chữ VML (v:textpath string="...") trong header, hoặc ảnh chìm. */
+function findWatermark(root) {
+    for (const sh of descendants(root, 'shape')) {
+        const tp = firstDesc(sh, 'textpath');
+        const str = tp && attr(tp, 'string');
+        if (!str) continue;
+        const st = styleMap(attr(sh, 'style'));
+        const fill = String(attr(sh, 'fillcolor') || 'silver').replace(/\s.*$/, '');
+        const op = firstDesc(sh, 'fill');
+        const tst = styleMap(attr(tp, 'style'));
+        return {
+            text: str, color: hex(fill) ? '#' + hex(fill) : (fill.startsWith('#') ? fill : fill.replace(/[^a-z]/gi, '') || 'silver'),
+            opacity: op && attr(op, 'opacity') ? Math.min(1, num(String(attr(op, 'opacity')).replace(/f$/, '')) > 1 ? num(attr(op, 'opacity')) / 65536 : num(String(attr(op, 'opacity')).replace(/^\./, '0.'), 0.5)) : 0.5,
+            rotation: num(st.rotation, 0), font: String(tst['font-family'] || '').replace(/&quot;|["']/g, '') || 'Calibri',
+            wPx: cssLenPx(st.width), hPx: cssLenPx(st.height)
+        };
+    }
+    return null;
+}
+function renderPart(zip, ctx, partPath) {
+    const xml = zip.text(partPath);
+    if (!xml) return { html: '', watermark: null };
+    const root = parseXml(xml);
+    const base = partPath.replace(/^word\//, '');
+    const pctx = { ...ctx, rels: readRels(zip, base), boxes: [], floats: [], counters: new Map() };
+    const holder = firstDesc(root, 'hdr') || firstDesc(root, 'ftr') || root;
+    const html = renderBlocks(elementChildren(holder), pctx);
+    return { html, watermark: findWatermark(root) };
+}
+function headerFooter(zip, body, ctx) {
+    const sect = child(body, 'sectPr') || descendants(body, 'sectPr').pop();
+    const out = { header: '', footer: '', watermark: null };
+    if (!sect) return out;
+    const pick = (kind) => {
+        const refs = kids(sect, kind + 'Reference');
+        const ref = refs.find((r) => attr(r, 'type') === 'default') || refs[0];
+        if (!ref) return null;
+        const rel = ctx.rels.get(String(attr(ref, 'id')));
+        return rel ? relTargetPath(rel) : null;
+    };
+    try {
+        const h = pick('header'), f = pick('footer');
+        if (h) { const r = renderPart(zip, ctx, h); out.header = r.html; out.watermark = r.watermark; }
+        if (f) { const r = renderPart(zip, ctx, f); out.footer = r.html; if (!out.watermark) out.watermark = r.watermark; }
+    } catch (_) { /* header/footer hỏng không được làm mất thân bài */ }
+    return out;
+}
+
+/** convertDocx(buffer) → { html, page, title, header, footer, watermark } */
 function convertDocx(buf) {
     const zip = readZip(buf);
     const root = parseXml(zip.text('word/document.xml'));
@@ -719,7 +867,8 @@ function convertDocx(buf) {
     if (Buffer.byteLength(html) > MAX_HTML_BYTES) {
         throw Object.assign(new Error('Tài liệu Word quá lớn sau khi chuyển sang HTML (tối đa ' + Math.round(MAX_HTML_BYTES / 1048576) + 'MB). Hãy bớt ảnh hoặc chia nhỏ tài liệu.'), { status: 413 });
     }
-    return { html, page, title };
+    const hf = headerFooter(zip, body, ctx);
+    return { html, page, title, header: hf.header, footer: hf.footer, watermark: hf.watermark };
 }
 
 module.exports = { convertDocx, pageSettings, parseRunProps, parseParaProps };

@@ -5,7 +5,8 @@
 //   Dữ liệu KHÔNG rời trình duyệt: file đã được giải mã ở máy người xem (mnhaFiles.js) rồi mới tới đây.
 //   Tự chứa CSS (chèn thẻ <style>) nên dùng được ở cả trang có CSP chặt như /f (style-src 'unsafe-inline').
 //
-//   API:  PptxView.canView(tên) → true với .pptx .pptm .ppsx .ppsm   (.ppt / .pps / .odp đời cũ KHÔNG đọc được → chỉ Tải)
+//   API:  PptxView.openNote() → mở bảng "Ghi chú PPTX" (hướng dẫn làm pptx có giọng nói; nút nằm ở trang Lưu trữ file)
+//         PptxView.canView(tên) → true với .pptx .pptm .ppsx .ppsm   (.ppt / .pps / .odp đời cũ KHÔNG đọc được → chỉ Tải)
 //         PptxView.render(phầnTử, ArrayBuffer, { height, onError }) → Promise<{ destroy(), player, deck }>
 //   Phím (khi đang xem): → ↓ PageDown Space Enter = bước tiếp · ← ↑ PageUp Backspace = lùi · Home / End · f = toàn màn hình.
 //   Các phím này được chặn lại để không lan ra cửa sổ cha (vd. ← → chuyển file ở trang Lưu trữ). Esc vẫn để cửa sổ cha đóng.
@@ -24,7 +25,8 @@
         '.pv-sep{width:1px;height:24px;background:#d1d5db;margin:0 2px}.pv-stat{font-size:12px;color:#6b7280;margin-left:4px}',
         '.pv-stage{position:relative;overflow:auto;background:#0b1020;display:flex;cursor:pointer;scrollbar-width:none;-webkit-overflow-scrolling:touch}.pv-stage::-webkit-scrollbar{display:none}',
         '.pv:fullscreen .pv-stage{height:calc(100vh - 53px)!important}.pv-stage.zoomed{cursor:grab}.pv-stage.zoomed.drag{cursor:grabbing}',
-        '.pv-note{position:absolute;left:0;right:0;bottom:0;top:53px;z-index:4;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:auto;background:#fff;color:#1f2937;padding:16px 20px;font-size:14px;line-height:1.55}.pv-note[hidden]{display:none}',
+        '.pv-notebox{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:12px}.pv-notebox[hidden]{display:none}',
+        '.pv-note{position:relative;width:100%;max-width:760px;max-height:92vh;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:auto;background:#fff;color:#1f2937;padding:16px 20px;font-size:14px;line-height:1.55;border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.3)}.pv-note-x{position:sticky;float:right;top:0;height:32px;padding:0 12px;border:1px solid #d1d5db;border-radius:8px;background:#fff;cursor:pointer;font-size:13px;color:#374151}.pv-note-x:hover{background:#f3f4f6}',
         '.pv-note h3{margin:0 0 8px;font-size:17px}.pv-note h4{margin:14px 0 4px;font-size:14px}.pv-note pre{margin:6px 0;padding:8px 10px;background:#f3f4f6;border-radius:8px;overflow:auto;font-size:12.5px;white-space:pre-wrap;word-break:break-all}.pv-note code{background:#f3f4f6;padding:0 4px;border-radius:4px}.pv-note ol,.pv-note ul{margin:4px 0;padding-left:20px}',
         '.pv-msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:#e5e7eb;font-size:14px;background:rgba(11,16,32,.85);z-index:3}.pv-msg.err{color:#fecaca}.pv-msg[hidden]{display:none}',
         '.pp-container{position:relative;width:100%}.pp-sh{will-change:transform,opacity}.pp-slide *{box-sizing:border-box}.pp-slide img{user-select:none;-webkit-user-drag:none}'
@@ -45,8 +47,9 @@
     function el(tag, cls) { var e = document.createElement(tag); if (cls) e.className = cls; return e; }
     function btn(label, title) { var b = el('button'); b.type = 'button'; b.textContent = label; b.title = title || label; b.setAttribute('aria-label', title || label); return b; }
     function sep() { return el('span', 'pv-sep'); }
-    /** [BỔ SUNG] Bảng "Ghi chú": hướng dẫn làm file .pptx có giọng nói (nút loa). Nội dung tĩnh, KHÔNG phụ thuộc file đang xem. */
-    var NOTE_HTML = '<h3>📝 Cách làm PowerPoint có giọng nói</h3>' +
+    /** [BỔ SUNG] Bảng "Ghi chú PPTX": hướng dẫn làm file .pptx có giọng nói (nút loa). Nội dung tĩnh, KHÔNG phụ thuộc file đang xem.
+     *  Nút mở bảng nằm ở trang Lưu trữ file (/code/files, views/code/storage.pug → fileStorage.js gọi PptxView.openNote()), KHÔNG còn nằm trong trình xem slide. */
+    var NOTE_HTML = '<h3 style="margin-top:0">📝 Cách làm PowerPoint có giọng nói</h3>' +
         '<p>Trình xem đọc to khi bấm vào một <b>hình ảnh</b> (vd. biểu tượng loa) có thuộc tính <b>Alt text → Tiêu đề (title)</b> bắt đầu bằng <code>tts:</code> + JSON. Bấm lại để dừng; bấm hình không làm chuyển slide.</p>' +
         '<h4>1. Giọng trình duyệt (làm nhanh, không cần tệp âm thanh)</h4>' +
         '<pre>tts:{"t":"sheep","r":0.9}\ntts:{"t":"你好","lang":"zh"}\ntts:{"t":"Hi!","v":"m"}\ntts:{"seq":[{"t":"Hi!","v":"m"},{"t":"Hello","v":"f"}]}</pre>' +
@@ -58,7 +61,29 @@
         '<li>Upload file <code>*_audio.pptx</code>. Nút nào thiếu mp3 hoặc mp3 lỗi sẽ tự đọc chữ <code>t</code> bằng giọng trình duyệt.</li></ol>' +
         '<h4>3. Mẹo</h4><ul><li>Từ viết theo cách đọc (vd. <code>stepfahthuh riz</code>) để giọng máy nối âm đúng; muốn IPA thật dùng engine Azure (<code>&lt;phoneme alphabet="ipa"&gt;</code>) trong script.</li>' +
         '<li>Một hình chỉ có 1 title, nên mỗi nút loa là một hình riêng. Đặt tên mp3 ngắn, không dấu, không khoảng trắng.</li></ul>' +
-        '<p style="color:#6b7280">Bấm <b>📝 Ghi chú</b> lần nữa (hoặc Esc) để đóng.</p>';
+        '<p style="color:#6b7280">Bấm <b>Đóng</b> hoặc phím Esc để đóng bảng này.</p>';
+
+    var noteBox = null, noteKey = null;
+    function closeNote() {
+        if (noteKey) { document.removeEventListener('keydown', noteKey, true); noteKey = null; }
+        if (noteBox) noteBox.hidden = true;
+    }
+    /** Mở bảng "Ghi chú PPTX" (modal, tự chèn CSS, đóng bằng nút Đóng / Esc / bấm nền). Gọi lần nữa khi đang mở = đóng. */
+    function openNote() {
+        injectCss();
+        if (noteBox && !noteBox.hidden) { closeNote(); return; }
+        if (!noteBox) {
+            noteBox = el('div', 'pv-notebox'); noteBox.hidden = true;
+            var card = el('div', 'pv-note'), x = btn('Đóng (Esc)', 'Đóng'); x.className = 'pv-note-x';
+            var body = el('div'); body.innerHTML = NOTE_HTML;
+            x.onclick = closeNote; card.appendChild(x); card.appendChild(body); noteBox.appendChild(card);
+            noteBox.addEventListener('click', function (e) { if (e.target === noteBox) closeNote(); });
+            document.body.appendChild(noteBox);
+        }
+        noteBox.hidden = false;
+        noteKey = function (e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeNote(); } };
+        document.addEventListener('keydown', noteKey, true);
+    }
 
     function render(host, ab, opts) {
         opts = opts || {};
@@ -91,19 +116,12 @@
                 var zo = btn('−', 'Thu nhỏ'), zr = btn('100%', 'Về vừa khung'), zi = btn('+', 'Phóng to');
                 var tdn = btn('A−', 'Chữ nhỏ lại'), tup = btn('A+', 'Chữ to lên');
                 var full = btn('⛶ Toàn màn hình', 'Trình chiếu toàn màn hình (f)');
-                var noteBtn = btn('📝 Ghi chú', 'Hướng dẫn làm PowerPoint có giọng nói');
-                var notePane = el('div', 'pv-note'); notePane.hidden = true; notePane.innerHTML = NOTE_HTML;
-                function toggleNote(on) { notePane.hidden = on === undefined ? !notePane.hidden : !on; noteBtn.classList.toggle('on', !notePane.hidden); }
-                noteBtn.onclick = function (e) { e.stopPropagation(); toggleNote(); };
-                notePane.addEventListener('click', function (e) { e.stopPropagation(); });
-                notePane.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); toggleNote(false); } });
-                pane.appendChild(notePane);
                 [prev, pg, next, sep(), zo, zr, zi, sep(), tdn, tup, sep()].forEach(function (x) { bar.appendChild(x); });
                 var auto = null;
                 if (deck.slides.some(function (s) { return s.transition && s.transition.advTm !== null && s.transition.advTm !== undefined; })) {
                     auto = btn('⏱ Tự chuyển', 'Tự chuyển slide theo thời gian đã cài trong file'); bar.appendChild(auto); bar.appendChild(sep());
                 }
-                bar.appendChild(noteBtn); bar.appendChild(full); bar.appendChild(stat);
+                bar.appendChild(full); bar.appendChild(stat);
 
                 player = new root.PptxPlayer.Player(stage, deck, {
                     onChange: function (i) { pageNo.value = String(i.index + 1); stat.textContent = i.steps ? 'hiệu ứng ' + i.step + '/' + i.steps : ''; }
@@ -156,10 +174,6 @@
                         if (e.altKey || e.ctrlKey || e.metaKey) return;
                         var t = e.target && e.target.tagName; if (t === 'INPUT' || t === 'TEXTAREA') return;
                         var k = e.key, go = 0;
-                        if (!notePane.hidden) {                       // đang mở Ghi chú: Esc đóng, các phím khác để cuộn bình thường
-                            if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); toggleNote(false); }
-                            return;
-                        }
                         if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || k === ' ' || k === 'Enter') go = 1;
                         else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === 'Backspace') go = -1;
                         else if (k === 'Home') { e.preventDefault(); e.stopPropagation(); player.goto(0); return; }
@@ -190,5 +204,5 @@
             .catch(fail);
     }
 
-    root.PptxView = { canView: canView, render: render, EXTS: VIEW_EXTS };
+    root.PptxView = { canView: canView, render: render, openNote: openNote, closeNote: closeNote, EXTS: VIEW_EXTS };
 })(typeof window !== 'undefined' ? window : this);

@@ -194,7 +194,7 @@
     };
 
     // ---------------------------------------------------------------- XEM file ngay trên web (ảnh, PDF) + Trước / Sau bằng nút hoặc phím ← →
-    var vw = { box: document.getElementById('vwBox'), title: document.getElementById('vwTitle'), body: document.getElementById('vwBody'), count: document.getElementById('vwCount'), prev: document.getElementById('vwPrev'), next: document.getElementById('vwNext'), close: document.getElementById('vwClose'), dl: document.getElementById('vwDl') };
+    var vw = { box: document.getElementById('vwBox'), title: document.getElementById('vwTitle'), body: document.getElementById('vwBody'), count: document.getElementById('vwCount'), prev: document.getElementById('vwPrev'), next: document.getElementById('vwNext'), close: document.getElementById('vwClose'), dl: document.getElementById('vwDl'), pdf: document.getElementById('vwPdf') };
     var vwList = [], vwIdx = -1, vwUrl = null, vwSeq = 0, vwDeck = null;
     Array.prototype.forEach.call(document.querySelectorAll('[data-view]'), function (b) { vwList.push({ name: b.dataset.view, kind: b.dataset.kind }); });
     function vwStop() { if (vwDeck) { try { vwDeck.destroy(); } catch (_) { } vwDeck = null; } if (vwUrl) { try { URL.revokeObjectURL(vwUrl); } catch (_) { } vwUrl = null; } }
@@ -203,6 +203,7 @@
         var it = vwList[i], seq = ++vwSeq; vwIdx = i; vwStop();
         vw.box.classList.remove('hidden'); vw.title.textContent = it.name; vw.count.textContent = vwList.length > 1 ? (i + 1) + ' / ' + vwList.length : '';
         vw.prev.disabled = i <= 0; vw.next.disabled = i >= vwList.length - 1;
+        if (vw.pdf) vw.pdf.classList.toggle('hidden', it.kind !== 'word'); if (vw.dl) vw.dl.textContent = it.kind === 'word' ? 'Tải .docx' : 'Tải';
         vw.body.innerHTML = '<div class="text-sm text-gray-500">Đang tải & giải mã…</div>';
         var card = vw.box.firstElementChild; if (card) { var wide = it.kind === 'excel' || it.kind === 'powerpoint'; card.classList.toggle('max-w-5xl', !wide); card.classList.toggle('max-w-[96vw]', wide); }
         fetchBlob(dir, it.name).then(function (bl) {
@@ -210,6 +211,13 @@
             if (it.kind === 'excel') {          // bảng tính: đọc .xlsx ngay trong trình duyệt (public/js/xlsxView.js)
                 if (!window.XlsxView) throw new Error('Thiếu xlsxView.js');
                 return bl.arrayBuffer().then(function (ab) { if (seq !== vwSeq) return; vw.body.innerHTML = ''; return window.XlsxView.render(vw.body, ab, { height: 'calc(95vh - 130px)' }); });
+            }
+            if (it.kind === 'word') {            // Word (.docx): dựng tờ giấy ngay trong trình duyệt + chân trang repository-mnha (public/js/docxView.js)
+                if (!window.DocxView) throw new Error('Thiếu docxView.js');
+                return bl.arrayBuffer().then(function (ab) {
+                    if (seq !== vwSeq) return; vw.body.innerHTML = ''; vw.body.style.textAlign = 'left';
+                    return window.DocxView.render(vw.body, ab, { height: 'calc(95vh - 130px)', name: it.name }).then(function (v) { if (seq !== vwSeq) { if (v) v.destroy(); return; } vwDeck = v; });
+                });
             }
             if (it.kind === 'powerpoint') {      // slide: dựng lại ngay trong trình duyệt, có chuyển cảnh + hiệu ứng (public/js/pptxView.js ← pptxPlayer.js)
                 if (!window.PptxView) throw new Error('Thiếu pptxView.js');
@@ -231,11 +239,26 @@
     if (vw.next) vw.next.onclick = function () { vwShow(vwIdx + 1); };
     if (vw.close) vw.close.onclick = vwHide;
     if (vw.dl) vw.dl.onclick = function () { if (vwIdx >= 0) download(vw.dl, dir, vwList[vwIdx].name); };
+    // Tải PDF của file Word: mở hộp thoại In (chọn "Lưu dưới dạng PDF") với khổ giấy + lề đúng như file, chân trang repository-mnha
+    function pdfOf(btn, getAb, name) {
+        var old = btn.textContent; btn.disabled = true; btn.textContent = '…';
+        Promise.resolve().then(getAb).then(function (ab) { if (!window.DocxView) throw new Error('Thiếu docxView.js'); return window.DocxView.printPdf(ab, name); })
+            .catch(function (e) { alert(e.message); }).then(function () { btn.textContent = old; btn.disabled = false; });
+    }
+    document.querySelectorAll('[data-pdf]').forEach(function (b) { b.onclick = function () { var n = b.dataset.pdf; pdfOf(b, function () { return fetchBlob(dir, n).then(function (bl) { return bl.arrayBuffer(); }); }, n); }; });
+    if (vw.pdf) vw.pdf.onclick = function () {
+        if (vwIdx < 0) return; var n = vwList[vwIdx].name;
+        if (vwDeck && vwDeck.printPdf) { var old = vw.pdf.textContent; vw.pdf.disabled = true; vwDeck.printPdf().catch(function (e) { alert(e.message); }).then(function () { vw.pdf.disabled = false; vw.pdf.textContent = old; }); return; }
+        pdfOf(vw.pdf, function () { return fetchBlob(dir, n).then(function (bl) { return bl.arrayBuffer(); }); }, n);
+    };
     document.addEventListener('keydown', function (e) {
         if (vwIdx < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
         if (e.key === 'ArrowLeft') { e.preventDefault(); vwShow(vwIdx - 1); } else if (e.key === 'ArrowRight') { e.preventDefault(); vwShow(vwIdx + 1); } else if (e.key === 'Escape') vwHide();
     });
 
+    // ---------------------------------------------------------------- nút "Ghi chú PPTX": hướng dẫn làm PowerPoint có giọng nói (bảng nằm ở pptxView.js)
+    var bnote = document.getElementById('btnPptxNote');
+    if (bnote) bnote.onclick = function () { if (window.PptxView && PptxView.openNote) PptxView.openNote(); };
     // ---------------------------------------------------------------- mật khẩu chia sẻ (băm một chiều ở máy chủ — không xem lại được, chỉ đặt lại)
     var pw = { box: document.getElementById('pwBox'), input: document.getElementById('pwInput'), msg: document.getElementById('pwMsg'), save: document.getElementById('pwSave'), cancel: document.getElementById('pwCancel') };
     var bpw = document.getElementById('btnPass'), bpr = document.getElementById('btnPassRemove');
