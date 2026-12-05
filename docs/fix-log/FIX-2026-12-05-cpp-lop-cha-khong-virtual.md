@@ -12,3 +12,8 @@ Sửa (public/js/cppJs.js):
 
 Test: thêm 2 ca vào `test/cpp-js.js` (đối chiếu g++); `cpp-js`, `cpp-errors`, `cpp-fast` đều đạt.
 File đụng tới: public/js/cppJs.js, test/cpp-js.js, docs/fix-log/FIX-2026-12-05-cpp-lop-cha-khong-virtual.md
+
+## Bổ sung: báo nhầm "TRÀN BỘ NHỚ — hàm nhap() gọi lại chính nó" (public/js/memScan.js)
+`DIENTU::nhap(){ QLH::nhap(); ... }` bị bộ quét trước khi chạy coi là đệ quy vô hạn (regex `\bnhap\(` khớp cả `QLH::nhap(`).
+Sửa: bỏ qua lời gọi có qualifier (`X::ham(`, `obj.ham(`, `p->ham(`) ở C++; Python bỏ qua `super().ham(`, `Cha.ham(self)`, `obj.ham(` (vẫn bắt `self.ham()`/`ham()`). Java vốn đã đúng.
+Test mới: test/mem-scan-recursion.js (đạt). File đụng tới thêm: public/js/memScan.js, test/mem-scan-recursion.js

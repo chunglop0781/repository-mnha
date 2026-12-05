@@ -222,7 +222,9 @@
             if (!/\b(void|int|long|double|float|bool|char|auto|string|unsigned|short|ll|size_t|T|vector\s*<[^>]*>|\w+\s*[*&]?)\s*[*&]?\s*$/.test(before)) continue;
             var ob2 = s.indexOf('{', m.index + m[0].length - 1), cb2 = matchBrace(s, ob2); if (cb2 < 0) continue;
             var fbody = s.slice(ob2 + 1, cb2);
-            if (!new RegExp('\\b' + name + '\\s*\\(').test(fbody)) continue;
+            // Lời gọi có qualifier (QLH::nhap(), obj.nhap(), p->nhap()) là gọi hàm của lớp cha / đối tượng khác, KHÔNG phải tự gọi lại chính nó
+            var selfBody = fbody.replace(new RegExp('(?:::|\\.|->)\\s*' + name + '\\s*\\(', 'g'), ' (');
+            if (!new RegExp('\\b' + name + '\\s*\\(').test(selfBody)) continue;
             if (/\b(if|switch|while|for|try|else|exit|abort|throw|goto)\b|\?|&&|\|\||\bassert\b/.test(fbody)) continue;
             var rest = s.slice(0, m.index) + ' ' + s.slice(cb2 + 1);
             if (name !== 'main' && !new RegExp('\\b' + name + '\\s*\\(').test(rest)) continue;       // không ai gọi → không chạy tới
@@ -312,7 +314,9 @@
         for (var k = 0; k < lines.length; k++) {
             var dm = /^(\s*)def\s+(\w+)\s*\(/.exec(lines[k]); if (!dm || seen[dm[2]]) continue;
             var body = pyBlock(lines, k), name = dm[2];
-            if (!new RegExp('\\b' + name + '\\s*\\(').test(body)) continue;
+            // super().nhap() / Cha.nhap(self) / obj.nhap() là gọi hàm của lớp cha / đối tượng khác — chỉ self.nhap() hoặc nhap() mới là tự gọi lại
+            var selfBody = body.replace(new RegExp('\\b(?!self\\b|cls\\b)\\w+(?:\\([^()]*\\))?\\s*\\.\\s*' + name + '\\s*\\(', 'g'), ' (');
+            if (!new RegExp('\\b' + name + '\\s*\\(').test(selfBody)) continue;
             if (/\b(if|elif|while|for|try|except|raise|assert|and|or|else|yield|lambda|exit)\b|\bsys\.exit/.test(body)) continue;
             var rest = lines.slice(0, k).concat(lines.slice(k + 1 + body.split('\n').length)).join('\n');
             if (!new RegExp('\\b' + name + '\\s*\\(').test(rest)) continue;
