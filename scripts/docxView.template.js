@@ -84,7 +84,7 @@
                     get: function (n) { return map.get(clean(n)) || null; },
                     text: function (n) { var b = map.get(clean(n)); return b ? b.toString('utf8') : null; }
                 };
-                return load('docxToHtml').convertDocx(zip);
+                return load('docxToHtml').convertDocx(zip, { fidelity: !!(opts && opts.fidelity) });
             });
         });
     }
@@ -154,12 +154,17 @@
             '#mn-pages{display:flex;flex-direction:column;align-items:center;gap:16px}' +
             '.mn-page{box-shadow:0 12px 34px rgba(15,23,42,.18);border-radius:2px}';
     }
+    // Chế độ "Chuẩn Word": bỏ các giá trị trình soạn (lề đoạn 10px, giãn dòng 1,5, màu/cỡ tiêu đề) — mọi thứ lấy đúng từ file Word
+    var FID_CSS = '.wd-content{line-height:normal}.wd-content p,.wd-content li{margin:0}.wd-content ul,.wd-content ol{margin:0}.wd-content li>ul,.wd-content li>ol{margin:0}' +
+        '.wd-content h1,.wd-content h2,.wd-content h3,.wd-content h4,.wd-content h5,.wd-content h6{margin:0;font:inherit;font-weight:inherit;color:inherit;line-height:normal}' +
+        '.wd-content table.wdf{margin:0;font-size:inherit}.wd-content table.wdf td,.wd-content table.wdf th{padding:0;border:0;min-width:0}.wd-content .word-title,.wd-content .word-subtitle{margin:0;color:inherit}' +
+        '.wd-content.mn-mc td,.wd-content.mn-mc th{vertical-align:top}';
     function buildPaged(res, o) {
         var p = res.page || {}, m = p.marginsPx || { top: 96, right: 96, bottom: 96, left: 96 };
         var w = p.widthPx || 794, h = p.heightPx || 1123;
         var title = esc(o.title || res.title || 'Tài liệu Word');
         return '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + CSP + '"><title>' + title + '</title><style>' + WORD_CSS + pagesCss(w, h, m, o.mode) +
-            '</style></head><body class="' + (o.mode === 'print' ? 'mn-p' : 'mn-v') + '"><div id="mn-pages"></div><div id="mn-src" class="wd-content" style="position:absolute;left:0;top:0;visibility:hidden">' + res.html + '</div></body></html>';
+            (res.fidelity ? FID_CSS : '') + '</style></head><body class="' + (o.mode === 'print' ? 'mn-p' : 'mn-v') + '"><div id="mn-pages"></div><div id="mn-src" class="wd-content" style="position:absolute;left:0;top:0;visibility:hidden">' + res.html + '</div></body></html>';
     }
     function measure(d, html, cw) {
         if (!html) return 0;
@@ -188,7 +193,7 @@
         var pages = [], clips = [], live = [];
         function populate(i) {
             if (live[i]) return; var c = src.cloneNode(true); c.removeAttribute('id');
-            c.style.cssText += ';display:block;visibility:visible;transform:translateX(' + (-i * (cw + GAP)) + 'px)';
+            c.style.cssText += ';left:8px;display:block;visibility:visible;transform:translateX(' + (-i * (cw + GAP)) + 'px)';
             clips[i].appendChild(c); live[i] = true;
         }
         function unpopulate(i) { if (!live[i]) return; while (clips[i].firstChild) clips[i].removeChild(clips[i].firstChild); live[i] = false; }
@@ -197,7 +202,7 @@
             var pg = d.createElement('div'); pg.className = 'mn-page'; pg.setAttribute('data-page', String(i + 1));
             pg.innerHTML = wmHtmlStr +
                 (res.header ? '<div class="mn-ph wd-content" style="left:' + m.left + 'px;top:' + hdrD + 'px;width:' + cw + 'px">' + res.header + '</div>' : '') +
-                '<div class="mn-clip" style="left:' + m.left + 'px;top:' + top + 'px;width:' + cw + 'px;height:' + bodyH + 'px;overflow:hidden"></div>' +
+                '<div class="mn-clip" style="left:' + (m.left - 8) + 'px;top:' + top + 'px;width:' + (cw + 16) + 'px;height:' + (bodyH + 4) + 'px;overflow:hidden"></div>' +
                 (res.footer ? '<div class="mn-pf wd-content" style="left:' + m.left + 'px;bottom:' + ftrD + 'px;width:' + cw + 'px">' + res.footer + '</div>' : '') +
                 '<div class="mn-brand">' + FOOTER_TEXT + '</div>';
             clips[i] = pg.querySelector('.mn-clip'); pages.push(pg); frag.appendChild(pg);
@@ -224,7 +229,11 @@
     }
     function blobUrl(html) { return URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' })); }
     function baseName(n) { return String(n || 'tai-lieu').replace(/\.[^.]+$/, ''); }
-    function toResult(x, opts) { return x && typeof x.html === 'string' ? Promise.resolve(x) : convert(x, opts); }
+    function toResult(x, opts) { return x && typeof x.html === 'string' ? Promise.resolve(x) : convert(x, { base: opts && opts.base, fidelity: opts && opts.fidelity != null ? !!opts.fidelity : getPref() }); }
+    // Chế độ hiển thị nhớ theo trình duyệt: "Chuẩn Word" (mặc định) hay "Mặc định" (HTML gọn). Cả xem lẫn Tải PDF dùng cùng chế độ.
+    var PREF_KEY = 'mnha.docx.fidelity';
+    function getPref() { try { var v = root.localStorage.getItem(PREF_KEY); return v == null ? true : v === '1'; } catch (_) { return true; } }
+    function setPref(f) { try { root.localStorage.setItem(PREF_KEY, f ? '1' : '0'); } catch (_) { } }
 
     /** Mở hộp thoại In của trình duyệt cho tài liệu (khổ giấy + lề đúng như Word, chân trang "repository-mnha"). Người dùng chọn "Lưu dưới dạng PDF". */
     function printPdf(src, name, opts) {
@@ -257,43 +266,77 @@
         });
     }
 
-    /** Vẽ tài liệu vào host (iframe cuộn được, tự thu nhỏ vừa chiều ngang). */
+    /** Vẽ tài liệu vào host (iframe cuộn được, tự thu nhỏ vừa chiều ngang).
+     *  opts.fidelity = true → chế độ "Chuẩn Word" (bảng, viền, lề, màu đúng như file Word); mặc định = dạng HTML gọn.
+     *  Trả { setFidelity(bool), fidelity, printPdf(), destroy(), pages, result } — "Tải PDF" in đúng chế độ đang xem. */
     function render(host, ab, opts) {
         opts = opts || {};
         host.innerHTML = '';
         var msg = document.createElement('div'); msg.style.cssText = 'padding:16px;font-size:14px;color:#475569'; msg.textContent = 'Đang dựng tài liệu…'; host.appendChild(msg);
-        var dead = false, frame = null, url = null;
-        return convert(ab, opts).then(function (res) {
-            if (dead) return null;
-            var ttl = baseName(opts.name) || res.title, fellBack = false, pager = null;
-            url = blobUrl(buildDoc(res, { mode: 'view', title: ttl }));
-            frame = document.createElement('iframe');
-            frame.setAttribute('sandbox', 'allow-same-origin'); frame.title = opts.name || res.title || 'Tài liệu Word';
-            frame.style.cssText = 'width:100%;border:0;border-radius:8px;background:#e2e8f0;height:' + (opts.height || 'calc(100vh - 220px)');
-            var pageW = (res.page && res.page.widthPx) || 794;
-            function fit() {
-                try {
-                    var d = frame.contentDocument; if (!d || !d.documentElement) return;
-                    var z = Math.min(1, (frame.clientWidth - 20) / pageW); d.documentElement.style.zoom = z > 0 ? String(z) : '1';
-                } catch (_) { }
-            }
-            frame.onload = function () {
-                if (!fellBack) {
-                    try { pager = paginate(frame.contentDocument, res, 'view'); }
-                    catch (e) {   // chia trang lỗi → bản dòng chảy cũ (một tờ dài)
-                        fellBack = true; try { URL.revokeObjectURL(url); } catch (_) { } url = blobUrl(buildDoc(res, { mode: 'flow', title: ttl })); frame.src = url; return;
-                    }
+        var dead = false, frame = null, url = null, fid = opts.fidelity != null ? !!opts.fidelity : getPref(), resCache = {}, pager = null, cur = null, onResize = null, seq = 0;
+        var bar = document.createElement('div'), bBtns = {};
+        bar.className = 'mn-modebar'; bar.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0 0 8px;font:13px system-ui,Arial,sans-serif;color:#475569';
+        bar.appendChild(document.createTextNode('Hiển thị:'));
+        [[false, 'Mặc định', 'Dạng HTML gọn, dễ đọc'], [true, 'Chuẩn Word', 'Bảng, viền, màu, căn lề đúng như file Word (cũng là bản dùng khi Tải PDF)']].forEach(function (d) {
+            var b = document.createElement('button'); b.type = 'button'; b.textContent = d[1]; b.title = d[2]; b.setAttribute('data-mode', d[0] ? 'word' : 'default');
+            b.style.cssText = 'padding:4px 12px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#334155;cursor:pointer;font:inherit';
+            b.onclick = function () { setPref(d[0]); if (api) api.setFidelity(d[0]); };
+            bBtns[d[0] ? 'w' : 'd'] = b; bar.appendChild(b);
+        });
+        function paintBar() { ['d', 'w'].forEach(function (k) { var on = (k === 'w') === fid; bBtns[k].style.background = on ? '#1d4ed8' : '#fff'; bBtns[k].style.color = on ? '#fff' : '#334155'; bBtns[k].style.borderColor = on ? '#1d4ed8' : '#cbd5e1'; bBtns[k].setAttribute('aria-pressed', on ? 'true' : 'false'); }); }
+        var api = null;
+        function getRes(f) {
+            var k = f ? 'w' : 'd';
+            if (!resCache[k]) resCache[k] = convert(ab, { base: opts.base, fidelity: f });
+            return resCache[k];
+        }
+        function draw(f) {
+            var my = ++seq;
+            msg.textContent = 'Đang dựng tài liệu…'; if (!bar.parentNode) host.insertBefore(bar, host.firstChild); paintBar(); if (!msg.parentNode) host.appendChild(msg);
+            return getRes(f).then(function (res) {
+                if (dead || my !== seq) return null;
+                cur = res; fid = f; paintBar();
+                var ttl = baseName(opts.name) || res.title, fellBack = false;
+                if (frame) { try { frame.remove(); } catch (_) { } }
+                if (url) { try { URL.revokeObjectURL(url); } catch (_) { } }
+                pager = null;
+                url = blobUrl(buildDoc(res, { mode: 'view', title: ttl }));
+                frame = document.createElement('iframe');
+                frame.setAttribute('sandbox', 'allow-same-origin'); frame.title = opts.name || res.title || 'Tài liệu Word';
+                frame.style.cssText = 'width:100%;border:0;border-radius:8px;background:#e2e8f0;height:calc(' + (opts.height || 'calc(100vh - 220px)') + ' - 40px)';
+                var pageW = (res.page && res.page.widthPx) || 794, fr = frame;
+                function fit() {
+                    try {
+                        var d = fr.contentDocument; if (!d || !d.documentElement) return;
+                        var z = Math.min(1, (fr.clientWidth - 20) / pageW); d.documentElement.style.zoom = z > 0 ? String(z) : '1';
+                    } catch (_) { }
                 }
-                msg.remove(); fit();
-            };
-            frame.src = url; host.appendChild(frame);
-            var onResize = function () { fit(); }; window.addEventListener('resize', onResize);
-            return {
-                result: res,
+                fr._fit = fit;
+                fr.onload = function () {
+                    if (!fellBack) {
+                        try { pager = paginate(fr.contentDocument, res, 'view'); }
+                        catch (e) {   // chia trang lỗi → bản dòng chảy cũ (một tờ dài)
+                            fellBack = true; try { URL.revokeObjectURL(url); } catch (_) { } url = blobUrl(buildDoc(res, { mode: 'flow', title: ttl })); fr.src = url; return;
+                        }
+                    }
+                    msg.remove(); fit();
+                };
+                fr.src = url; host.appendChild(fr);
+                return res;
+            });
+        }
+        return draw(fid).then(function (res) {
+            if (dead) return null;
+            onResize = function () { if (frame && frame._fit) frame._fit(); }; window.addEventListener('resize', onResize);
+            api = {
+                get result() { return cur; },
+                get fidelity() { return fid; },
                 get pages() { return pager ? pager.pages : 0; },
-                printPdf: function () { return printPdf(res, opts.name, opts); },
-                destroy: function () { dead = true; window.removeEventListener('resize', onResize); try { if (url) URL.revokeObjectURL(url); } catch (_) { } host.innerHTML = ''; }
+                setFidelity: function (f) { f = !!f; return f === fid ? Promise.resolve(cur) : draw(f); },
+                printPdf: function () { return printPdf(cur, opts.name, { base: opts.base, fidelity: fid }); },
+                destroy: function () { dead = true; if (onResize) window.removeEventListener('resize', onResize); try { if (url) URL.revokeObjectURL(url); } catch (_) { } host.innerHTML = ''; }
             };
+            return api;
         }).catch(function (e) {
             msg.style.color = '#b91c1c'; msg.textContent = (e && e.message ? e.message : 'Không đọc được file Word.') + ' Bạn có thể bấm "Tải .docx" để mở bằng Word.';
             if (opts.onError) opts.onError(e);
