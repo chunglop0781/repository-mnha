@@ -211,9 +211,10 @@
         emuFinish(r);
     }
     var sqlGrid = window.SqlGrid && window.SqlGrid.grid, sqlTextToTables = window.SqlGrid && window.SqlGrid.fromText;   // dùng chung với trang lịch sử (public/js/sqlGrid.js)
+    function sqlEngine() { var s = $('sqlEngine'); return s ? s.value : 'mysql'; }
     function runSourceJs() {
         if (!P.runnable || !window.SourceJs) return;
-        if (P.lang !== 'sql' || !window.SqlDb || !window.SqlJs) return runSourceJsNow();
+        if (P.lang !== 'sql' || !window.SqlDb || !window.SqlJs || sqlEngine() === 'sqlite') return runSourceJsNow();
         // SQL: khôi phục database từ GitHub (codes/sql-db, CSV) rồi mới chạy; không lấy được thì KHÔNG chạy (tránh ghi đè database bằng bản rỗng)
         termOut.textContent = ''; $('outFiles').innerHTML = ''; setRunning(true); info.textContent = 'Đang khôi phục database từ codes/sql-db...';
         SqlDb.load(P.dir || '', P.file).then(function (state) {
@@ -234,12 +235,16 @@
             $('outFiles').innerHTML = panels;
             var warnEl = $('outFiles').querySelector('[data-output-warnings]'); if (warnEl) warnEl.textContent = intermediate.warnings.join('\n');
         } else if (P.lang === 'sql') {
-            $('outFiles').innerHTML = '<details open><summary>SQL engine</summary><pre>MNHA Offline SQL relational subset. Có JOIN, subquery IN/EXISTS, GROUP BY/HAVING, CTE đơn, index unique cơ bản và transaction/savepoint snapshot. Database được khôi phục từ GitHub trước khi chạy và lưu lại (CSV) ở codes/sql-db/ sau khi chạy xong; không phải SQLite engine/ACID đầy đủ.</pre></details>';
+            $('outFiles').innerHTML = '<details open><summary>SQL engine</summary><pre>' + (sqlEngine() === 'sqlite'
+                ? 'SQLite (WebAssembly). Mỗi lần chạy bắt đầu từ database trống và không lưu database. Cú pháp riêng của MySQL sẽ báo lỗi.'
+                : 'MySQL Workbench (chế độ cú pháp MySQL trên engine MNHA, không phải MySQL Server thật). Database được khôi phục từ GitHub trước khi chạy và lưu lại (CSV) ở codes/sql-db/.') + '</pre></details>';
         }
         var output = '', sqlTables = [];
-        window.SourceJs.run({ lang: P.lang, source: source, log: function (t, kind, extra) { output += t; if (extra && extra.sql && extra.sql.length) { extra.sql.forEach(function (rs) { sqlTables.push({ columns: rs.columns, values: rs.values.map(function (r) { return r.map(function (x) { return x == null || typeof x === 'number' ? x : String(x); }); }) }); termOut.appendChild(sqlGrid(rs)); }); return; } var span = document.createElement('span'); if (kind === 'err') span.className = 't-err'; span.textContent = t; termOut.appendChild(span); }, done: function (r) {
+        var engine = P.lang === 'sql' && window.SqlEngines ? sqlEngine() : null;
+        var runner = engine ? function (o) { window.SqlEngines.run(engine, o); } : window.SourceJs.run;
+        runner({ lang: P.lang, source: source, log: function (t, kind, extra) { output += t; if (extra && extra.sql && extra.sql.length) { extra.sql.forEach(function (rs) { sqlTables.push({ columns: rs.columns, values: rs.values.map(function (r) { return r.map(function (x) { return x == null || typeof x === 'number' ? x : String(x); }); }) }); termOut.appendChild(sqlGrid(rs)); }); return; } var span = document.createElement('span'); if (kind === 'err') span.className = 't-err'; span.textContent = t; termOut.appendChild(span); }, done: function (r) {
             setRunning(false); info.innerHTML = (r.ok ? '<span class="ok">Chạy xong' + secTag(r.durationMs) + '.</span>' : '<span class="bad">' + esc(r.error || 'Có lỗi khi chạy') + '</span>') + ' <span id="sv">Đang lưu lịch sử...</span>' ;
-            if (P.lang === 'sql' && r.ok && window.SqlDb && window.SqlJs) {
+            if (P.lang === 'sql' && engine !== 'sqlite' && r.ok && window.SqlDb && window.SqlJs) {
                 info.insertAdjacentHTML('beforeend', ' <span id="dbsv">Đang lưu database...</span>');
                 SqlDb.save(P.dir || '', P.file, SqlJs.exportState()).then(function (x) { var el = $('dbsv'); if (el) el.textContent = x.saved ? (x.removed ? 'Database trống → đã xoá khỏi codes/sql-db.' : 'Đã lưu database (CSV) ở codes/sql-db.') : 'Database không đổi.'; })
                   .catch(function (e) { var el = $('dbsv'); if (el) el.innerHTML = '<span class="bad">Lưu database lỗi: ' + esc(e.message) + '</span>'; });
