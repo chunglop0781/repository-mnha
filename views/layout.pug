@@ -4,6 +4,7 @@ html(lang="vi")
         meta(charset="utf-8")
         meta(name="viewport", content="width=device-width, initial-scale=1")
         title #{title || 'repository-mnha'} · repository-mnha
+        script(src="/js/theme.js")
         // Third-party CDN scripts are proxied to same-origin /vendor/* so Safari + COEP=require-corp does not depend on CDN CORS.
         // If the proxy is unreachable, fall back to the CDN (crossorigin only when the page is cross-origin isolated, i.e. COEP=require-corp).
         script(src="/vendor/tailwind.js", onerror="var s=document.createElement('script');s.src='https://cdn.tailwindcss.com/3.4.17';if(window.crossOriginIsolated)s.crossOrigin='anonymous';document.head.appendChild(s)")
@@ -13,17 +14,23 @@ html(lang="vi")
             a(href="/", class="flex items-center gap-2 font-bold text-indigo-600")
                 i(data-lucide="terminal-square", class="w-5 h-5")
                 | repository-mnha
-            if user
-                div(class="flex items-center gap-4 text-sm")
-                    if dataNode
-                        span(class="hidden sm:inline rounded-full bg-amber-50 text-amber-700 px-2 py-0.5 text-xs", title="Web dữ liệu") #{nodeName || 'data node'}
-                    span(id="connBadge", class="hidden sm:inline rounded-full bg-gray-100 text-gray-600 px-2 py-0.5 text-xs", title="Web kết nối đang giữ dữ liệu (ảnh / âm thanh / video)") Web kết nối: …
-                    if user.role === 'admin' && !user.userKey
-                        a(href="/connect", class="text-indigo-600 hover:underline") Web kết nối
-                    span(class="text-gray-600")= user.name
-                    form(method="post", action="/auth/logout")
-                        button(type="submit", class="text-gray-500 hover:text-red-600") Đăng xuất
+            div(class="flex items-center gap-3")
+                button(type="button", id="themeBtn", class="rounded-lg border border-gray-200 px-2 py-1 text-xs text-gray-600", title="Đổi chế độ sáng / tối") 🌙 Tối
+                if user
+                    div(class="flex items-center gap-4 text-sm")
+                        if dataNode
+                            span(class="hidden sm:inline rounded-full bg-amber-50 text-amber-700 px-2 py-0.5 text-xs", title="Web dữ liệu") #{nodeName || 'data node'}
+                        span(id="connBadge", class="hidden sm:inline rounded-full bg-gray-100 text-gray-600 px-2 py-0.5 text-xs", title="Web kết nối đang giữ dữ liệu (ảnh / âm thanh / video)") Web kết nối: …
+                        if user.role === 'admin' && !user.userKey
+                            a(href="/connect", class="text-indigo-600 hover:underline") Web kết nối
+                        span(class="text-gray-600")= user.name
+                        form(method="post", action="/auth/logout")
+                            button(type="submit", class="text-gray-500 hover:text-red-600") Đăng xuất
         block content
+        link(rel="stylesheet", href="/css/theme.css")
+        script(src="/vendor/prettify/prettify.js")
+        script(src="/vendor/prettify/lang-sql.js")
+        script(src="/js/codeHighlight.js")
         if user
             script(src="/js/connectBadge.js")
         script.

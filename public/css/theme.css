@@ -1,0 +1,29 @@
+/* ===== Màu code: CỐ ĐỊNH, giống nhau ở cả chế độ sáng và tối ===== */
+.hl{background:#0f172a;color:#e2e8f0}
+.hl .com{color:#7c8ba1;font-style:normal}.hl .str,.hl .atv{color:#86efac}.hl .kwd,.hl .tag{color:#c4b5fd}
+.hl .typ,.hl .atn{color:#67e8f9}.hl .lit,.hl .dec{color:#fdba74}.hl .pun{color:#94a3b8}.hl .pln{color:#e2e8f0}
+.hl-layer{position:absolute;margin:0;border:0;overflow:hidden;white-space:pre;pointer-events:none;box-sizing:border-box}
+.hl-layer span{font:inherit}
+textarea.hl-on{position:relative;z-index:1;background:transparent!important;color:transparent!important;caret-color:#f8fafc}
+textarea.hl-on::selection{background:rgba(56,189,248,.35);color:transparent}
+
+/* ===== Chế độ SÁNG cho khung ngoài của trang code (vùng code + kết quả giữ nền tối) ===== */
+html:not(.dark) .code-top,html:not(.dark) .code-share,html:not(.dark) .code-tabs{background:#f1f5f9;border-color:#cbd5e1;color:#0f172a}
+html:not(.dark) .code-top .code-btn:not(.code-btn-run):not(.code-btn-stop),html:not(.dark) .code-share .code-btn{background:#e2e8f0;color:#0f172a}
+html:not(.dark) .code-share a{color:#0369a1}
+html:not(.dark) .code-dirty{color:#b45309}
+html:not(.dark) .code-tab{color:#475569}html:not(.dark) .code-tab.on{color:#e2e8f0}
+
+/* ===== Chế độ TỐI cho các trang nền sáng ===== */
+html.dark{color-scheme:dark}
+html.dark body{background:#0b1120;color:#e2e8f0}
+html.dark .bg-white{background-color:#111827}
+html.dark .bg-gray-50{background-color:#0b1120}
+html.dark .bg-gray-100{background-color:#1f2937}
+html.dark .hover\:bg-gray-50:hover,html.dark .hover\:bg-gray-100:hover{background-color:#1f2937}
+html.dark .text-gray-900,html.dark .text-gray-800{color:#f1f5f9}
+html.dark .text-gray-700,html.dark .text-gray-600{color:#cbd5e1}
+html.dark .text-gray-500,html.dark .text-gray-400{color:#94a3b8}
+html.dark .text-indigo-600{color:#a5b4fc}
+html.dark .border-gray-100,html.dark .border-gray-200,html.dark .border-gray-300{border-color:#334155}
+html.dark input:not([type=checkbox]):not([type=radio]):not(.code-app input),html.dark select:not(.code-btn),html.dark textarea:not(#editor):not(#hxEditor){background-color:#0f172a;color:#e2e8f0}
