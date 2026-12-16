@@ -21,7 +21,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     'output.txt': { content: '11\n', isNew: true, changed: true },
     'input.txt': { content: '5 6\n', isNew: false, changed: false },
     '../evil.txt': { content: 'x', isNew: true },
-    'big.txt': { content: 'a'.repeat(300 * 1024), isNew: true },
+    'big.txt': { content: 'a'.repeat(23 * 1024 * 1024 + 1), isNew: true },
     'input1.cpp': { content: 'data', isNew: true }
   });
   assert.deepStrictEqual(r.saved.sort(), ['tren-mang/input1.cpp', 'tren-mang/output.txt']);

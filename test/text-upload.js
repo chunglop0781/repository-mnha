@@ -18,7 +18,7 @@ const store = require('../services/code/codeStore');
   const r = await store.saveUploads(uid, 'cpp', 'Bai(1)', [
     { name: 'bai1.cpp', content: 'int main(){}' }, { name: 'input.txt', content: '1 2\n' }, { name: 'ham.HPP', content: '#pragma once' },
     { name: 'blank.txt', content: '' }, { name: 'anh.png', content: 'x' }, { name: 'khong-duoi', content: 'x' },
-    { name: '../evil.cpp', content: 'x' }, { name: 'bin.cpp', content: 'a\u0000b' }, { name: 'to.cpp', content: 'a'.repeat(300 * 1024) }, { name: 'sai.cpp', content: 5 }
+    { name: '../evil.cpp', content: 'x' }, { name: 'bin.cpp', content: 'a\u0000b' }, { name: 'to.cpp', content: 'a'.repeat(23 * 1024 * 1024 + 1) }, { name: 'sai.cpp', content: 5 }
   ]);
   assert.deepStrictEqual(r.saved.sort(), ['bai1.cpp', 'blank.txt', 'ham.hpp', 'input.txt']);
   assert.strictEqual(r.skipped.length, 6);

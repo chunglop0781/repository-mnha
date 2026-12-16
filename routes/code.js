@@ -89,6 +89,8 @@ router.post('/:lang/rename-folder', ctrl.renameFolder);
 router.post('/:lang/rename-file', ctrl.renameFile);      // đổi tên thư mục (cả html)
 router.post('/:lang/file', ctrl.createFile);
 router.post('/:lang/save', ctrl.save);
+router.put('/:lang/save/part', raw, ctrl.savePart);      // file lớn: gửi từng phần rồi ghép (html đã có route riêng ở trên)
+router.post('/:lang/save/finish', ctrl.saveFinish);
 router.post('/:lang/upload-text', ctrl.uploadText);      // tải file văn bản (cpp, txt, h...) lên thư mục; trùng tên → ghi đè
 router.get('/:lang/tree', ctrl.tree);                    // cả cây thư mục (gồm thư mục con) để tải thư mục mẹ thành .zip
 router.get('/:lang/download', ctrl.download);            // tải 1 file văn bản về máy

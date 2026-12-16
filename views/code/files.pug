@@ -3,7 +3,7 @@ extends ../layout
 block content
     - var base = "/code/" + lang.key
     - var parts = dir ? dir.split("/") : []
-    div(class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8", id="codeFiles", data-lang=lang.key, data-dir=dir, data-exts=lang.exts.join(","), data-max=(lang.maxFileBytes ? Math.min(lang.maxFileBytes, 3 * 1024 * 1024) : 200 * 1024))
+    div(class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8", id="codeFiles", data-lang=lang.key, data-dir=dir, data-exts=lang.exts.join(","), data-max=23 * 1024 * 1024)
         a(href="/", class="text-sm text-indigo-600 hover:underline inline-flex items-center gap-1")
             i(data-lucide="arrow-left", class="w-4 h-4")
             | Chọn ngôn ngữ
@@ -72,4 +72,5 @@ block content
     script(src="/js/codeFiles.js")
     script(src="/js/folderTools.js")
     script(src="/js/zipKit.js")
+    script(src="/js/bigSave.js")
     script(src="/js/textTransfer.js")

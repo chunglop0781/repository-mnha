@@ -54,7 +54,7 @@ const LANGS = {
 // Khi chạy code, file chỉ chứa đúng dòng này được nạp như file RỖNG (siblingTextFiles).
 const EMPTY_TXT_PLACEHOLDER = '\nhap-du-lieu-input-vao-day';
 const LIMITS = {
-    MAX_FILE_BYTES: 200 * 1024,
+    MAX_FILE_BYTES: 23 * 1024 * 1024,   // file > 1MB được trình duyệt gửi theo từng phần (Vercel chặn request > 4.5MB)
     MAX_FILES_PER_DIR_SYNC: 30,       // số file .txt cùng thư mục được nạp vào thư mục chạy
     MAX_OUT_FILE_BYTES: 512 * 1024,   // file .txt do chương trình ghi ra (output.txt...)
     MAX_RSS_BYTES: 400 * 1024 * 1024, // RAM thật của chương trình vượt mức này → dừng, báo tràn bộ nhớ (không còn giới hạn thời gian chạy)

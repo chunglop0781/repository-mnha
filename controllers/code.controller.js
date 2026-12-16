@@ -257,6 +257,9 @@ exports.save = wrap(async (req, res) => {
     res.json({ ok: true });
 });
 
+exports.savePart = wrap(async (req, res) => res.json(await store.putTextPart(uidOf(req), langOf(req).key, req.query, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0))));
+exports.saveFinish = wrap(async (req, res) => res.json(await store.finishText(uidOf(req), langOf(req).key, req.body || {})));
+
 // Tải file văn bản (cpp, txt, h...) từ máy lên thư mục hiện tại — trùng tên thì ghi đè. Body: { dir, files:[{name, content}] }
 exports.uploadText = wrap(async (req, res) => {
     const lang = langOf(req);
@@ -272,14 +275,17 @@ exports.download = wrap(async (req, res) => {
     let content = await store.readFile(uidOf(req), lang.key, dir, file);
     if (content === null) throw Object.assign(new Error('Không tìm thấy file'), { status: 404 });
     if (content.trim() === EMPTY_TXT_PLACEHOLDER.trim()) content = '';      // .txt chỉ có dòng gợi ý → tải về như file rỗng
-    if (Buffer.byteLength(content) > 4 * 1024 * 1024) throw Object.assign(new Error('File lớn hơn 4MB, không tải trực tiếp được (Vercel giới hạn 4.5MB/lần trả về) — hãy mở link GitHub của thư mục để tải.'), { status: 413 });
     res.set({
         'Content-Type': 'text/plain; charset=utf-8',
         'Content-Disposition': `attachment; filename="${file.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(file)}`,
         'Cache-Control': 'private, no-store',
         'X-Content-Type-Options': 'nosniff'
     });
-    res.send(content);
+    const buf = Buffer.from(content, 'utf8');      // gửi theo khúc để vượt giới hạn 4.5MB/response của Vercel
+    for (let o = 0; o < buf.length; o += 256 * 1024) {
+        if (res.write(buf.subarray(o, o + 256 * 1024)) === false) await new Promise((ok) => res.once('drain', ok));
+    }
+    res.end();
 });
 
 exports.remove = wrap(async (req, res) => {

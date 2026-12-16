@@ -1,4 +1,4 @@
-// test/html-bigfile.js — html lưu/đọc file lớn hơn 200KB (tối đa 3MB); các dạng code khác vẫn 200KB.
+// test/html-bigfile.js — html lưu/đọc file lớn hơn 200KB (tối đa 3MB); các dạng code khác tối đa 23MB.
 process.env.SESSION_ENC_KEY = 'k'.repeat(40);
 const R = require('path').join(__dirname, '..') + '/';
 const assert = require('assert');
@@ -30,7 +30,7 @@ const store = require(R + 'services/code/codeStore');
   const out = await store.finishText('u1', 'html', { dir: '', file: 'lon.html', uploadId: id, parts: done });
   assert(out.ok && out.size > 4.5 * 1024 * 1024);
   assert.strictEqual(await store.readFile('u1', 'html', '', 'lon.html'), text);
-  await assert.rejects(store.writeFile('u1', 'cpp', '', 'a.cpp', 'z'.repeat(200 * 1024 + 1)), /tối đa 200KB/);
+  await assert.rejects(store.writeFile('u1', 'cpp', '', 'a.cpp', 'z'.repeat(23 * 1024 * 1024 + 1)), /tối đa 23MB/);
   console.log('OK html-bigfile');
 })().catch((e) => { console.error('✘', e); process.exit(1); });
 

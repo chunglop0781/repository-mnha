@@ -4,7 +4,7 @@
     var root = document.getElementById('codeFiles') || document.getElementById('htmlFiles'); if (!root) return;
     var lang = root.dataset.lang || 'html', dir = root.dataset.dir || '';
     var exts = (root.dataset.exts || '').split(',').filter(Boolean);
-    var maxBytes = Number(root.dataset.max) || 200 * 1024;
+    var maxBytes = Number(root.dataset.max) || 23 * 1024 * 1024;
     var btnUp = document.getElementById('btnUploadText'), btnAll = document.getElementById('btnDownloadAll'), input = document.getElementById('textUploadInput');
     if (!btnUp && !btnAll) return;
 
@@ -37,16 +37,16 @@
                 return readText(f).then(function (t) {
                     if (t.indexOf('\u0000') >= 0) skipped.push({ name: f.name, reason: 'không phải file văn bản' });
                     else if (t.indexOf('\uFFFD') >= 0) skipped.push({ name: f.name, reason: 'không phải UTF-8 (lưu lại file ở dạng UTF-8 rồi tải lên)' });
-                    else ready.push({ name: f.name, content: t, size: f.size });
+                    else ready.push({ name: f.name, content: t, size: f.size, file: f });
                 }).catch(function (e) { skipped.push({ name: f.name, reason: e.message }); });
             });
         }, Promise.resolve()).then(function () {
             if (!ready.length) return { saved: [], overwritten: [], skipped: skipped };
             var have = names(), dup = ready.filter(function (x) { return have.indexOf(normName(x.name)) >= 0; }).map(function (x) { return x.name; });
             if (dup.length && !confirm('Các file sau đã có trong thư mục, tải lên sẽ GHI ĐÈ bản cũ:\n\n' + dup.slice(0, 15).join('\n') + (dup.length > 15 ? '\n... (+' + (dup.length - 15) + ')' : '') + '\n\nTiếp tục?')) return null;
-            var batches = [], cur = [], bytes = 0;
-            ready.forEach(function (x) {
-                if (cur.length && (cur.length >= 15 || bytes + x.size > 2.5 * 1024 * 1024)) { batches.push(cur); cur = []; bytes = 0; }
+            var batches = [], cur = [], bytes = 0, big = ready.filter(function (x) { return x.size > 1024 * 1024; });
+            ready.filter(function (x) { return x.size <= 1024 * 1024; }).forEach(function (x) {
+                if (cur.length && (cur.length >= 15 || bytes + x.size > 1.5 * 1024 * 1024)) { batches.push(cur); cur = []; bytes = 0; }
                 cur.push({ name: x.name, content: x.content }); bytes += x.size;
             });
             if (cur.length) batches.push(cur);
@@ -58,7 +58,17 @@
                         total.saved = total.saved.concat(j.saved); total.overwritten = total.overwritten.concat(j.overwritten); total.skipped = total.skipped.concat(j.skipped);
                     });
                 });
-            }, Promise.resolve()).then(function () { return total; });
+            }, Promise.resolve()).then(function () {
+                return big.reduce(function (p, x) {
+                    return p.then(function () {
+                        say('Đang tải lên file lớn: ' + x.name + '...');
+                        var name = normName(x.name);
+                        return window.MnhaBigSave(lang, dir, name, x.file).then(function () {
+                            total.saved.push(name); if (have.indexOf(name) >= 0) total.overwritten.push(name);
+                        }, function (e) { total.skipped.push({ name: x.name, reason: e.message }); });
+                    });
+                }, Promise.resolve());
+            }).then(function () { return total; });
         });
     }
     if (btnUp && input) {

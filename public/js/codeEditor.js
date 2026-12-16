@@ -37,7 +37,8 @@
 
     function save() {
         if (P.online) return Promise.resolve();      // code trên mạng không lưu vào thư mục của tôi
-        return api('POST', '/code/' + P.lang + '/save', { dir: P.dir, file: P.file, content: text() }).then(function () { saved = text(); dirty.classList.add('hidden'); info.innerHTML = '<span class="ok">Đã lưu lên GitHub.</span>'; }).catch(function (e) { info.innerHTML = '<span class="bad">Lưu lỗi: ' + esc(e.message) + '</span>'; throw e; });
+        var code = text();
+        return (code.length > 1024 * 1024 ? window.MnhaBigSave(P.lang, P.dir, P.file, code) : api('POST', '/code/' + P.lang + '/save', { dir: P.dir, file: P.file, content: code })).then(function () { saved = text(); dirty.classList.add('hidden'); info.innerHTML = '<span class="ok">Đã lưu lên GitHub.</span>'; }).catch(function (e) { info.innerHTML = '<span class="bad">Lưu lỗi: ' + esc(e.message) + '</span>'; throw e; });
     }
     if ($('btnSave')) $('btnSave').onclick = function () { save().catch(function () { }); };
 
