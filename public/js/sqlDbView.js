@@ -30,6 +30,23 @@
             draw(d, j);
         }).catch(function (e) { detail.textContent = e.message; });
     }
+    // Khung cấu trúc bảng: "Table: tên" + danh sách cột (khoá chính đậm & gạch chân, kèm kiểu và PK/FK)
+    function schemaBox(t) {
+        var low = function (x) { return String(x).toLowerCase(); };
+        var pks = (t.pk || []).map(low), fks = [];
+        (t.fks || []).forEach(function (f) { (f.cols || []).forEach(function (c) { fks.push(low(c)); }); });
+        var box = el('div', 'mb-3 inline-block min-w-[220px] rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 font-mono text-sm leading-relaxed');
+        var h = el('div', 'font-bold'); h.appendChild(document.createTextNode('Table: ')); var nm = el('span', '', t.name || ''); nm.style.color = '#15803d'; h.appendChild(nm); box.appendChild(h);
+        box.appendChild(el('div', 'font-bold mt-1', 'Columns:'));
+        (t.columns || []).forEach(function (c) {
+            var row = el('div', 'pl-2 whitespace-nowrap'), isPk = pks.indexOf(low(c.name)) >= 0 || !!c.primary, isFk = fks.indexOf(low(c.name)) >= 0;
+            var n = el('span', isPk ? 'font-bold' : '', c.name); if (isPk) n.style.textDecoration = 'underline'; if (isFk) n.style.fontStyle = 'italic';
+            row.appendChild(n);
+            var ty = el('span', 'text-gray-500', ' ' + (String(c.type || '').toLowerCase() || 'any') + (isPk ? ' PK' : '') + (isFk ? ' FK' : '')); row.appendChild(ty);
+            box.appendChild(row);
+        });
+        return box;
+    }
     function draw(d, j) {
         detail.className = 'bg-white rounded-2xl border border-gray-200 p-4'; detail.textContent = '';
         var head = el('div', 'flex flex-wrap items-center gap-2');
@@ -57,6 +74,7 @@
             bar.appendChild(el('span', 'text-xs text-gray-500 font-mono', t.file));
             var dl = el('a', 'text-xs text-indigo-600 hover:underline', 'Tải CSV'); dl.href = URL.createObjectURL(new Blob([j.csv[t.file] || ''], { type: 'text/csv;charset=utf-8' })); dl.download = t.file; bar.appendChild(dl);
             body.appendChild(bar);
+            body.appendChild(schemaBox(t));
             var w = window.SqlGrid.grid(g); w.className += ' sqldb-grid'; body.appendChild(w);
         }
         keys.forEach(function (k) {
