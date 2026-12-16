@@ -96,3 +96,22 @@
 .dbp-row:hover{background:#16233f}.dbp-row input{margin-top:3px;flex:none}
 .dbp-txt{min-width:0}.dbp-name{font-weight:600;word-break:break-all}.dbp-sub{color:#94a3b8;font-size:12px;word-break:break-word}
 .dbp-tag{margin-left:8px;font-size:11px;font-weight:500;background:#0369a1;color:#fff;border-radius:999px;padding:1px 8px}
+/* Cây thư mục database (sqlDbTree.js) */
+.dbt{--bg:#fff;--fg:#111827;--mut:#6b7280;--bd:#e5e7eb;--hov:#f3f4f6;--act:#e0f2fe;--inp:#fff;font-size:13px;color:var(--fg)}
+.dbt-dark{--bg:#0f172a;--fg:#e2e8f0;--mut:#94a3b8;--bd:#334155;--hov:#16233f;--act:#0c4a6e;--inp:#111c33}
+.dbt-search{width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--inp);color:var(--fg);outline:0;font-size:13px}
+.dbt-search:focus{border-color:#38bdf8}
+.dbt-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+.dbt-mini{background:transparent;color:var(--mut);border:1px solid var(--bd);border-radius:6px;padding:2px 8px;font-size:12px;cursor:pointer}
+.dbt-mini:hover{background:var(--hov);color:var(--fg)}.dbt-info{margin-left:auto;color:var(--mut);font-size:12px}
+.dbt-list{border:1px solid var(--bd);border-radius:8px;overflow:auto;max-height:60vh}
+.dbt-row{display:flex;align-items:flex-start;gap:7px;padding:6px 8px;cursor:pointer;border-bottom:1px solid var(--bd)}
+.dbt-row:last-child{border-bottom:0}.dbt-row:hover{background:var(--hov)}.dbt-active{background:var(--act)}
+.dbt-folder{align-items:center;font-weight:600}.dbt-caret{width:12px;color:var(--mut);flex:none}.dbt-ico{flex:none}
+.dbt-fname{word-break:break-all}.dbt-count{margin-left:auto;color:var(--mut);font-weight:400;font-size:12px;background:var(--hov);border-radius:999px;padding:0 8px}
+.dbt-file input,.dbt-folder input{flex:none;margin-top:0}.dbt-file input{margin-top:3px}
+.dbt-txt{min-width:0}.dbt-name{word-break:break-all;font-weight:500}.dbt-sub{color:var(--mut);font-size:12px;word-break:break-word}
+.dbt-tag{margin-left:8px;font-size:11px;font-weight:500;background:#0369a1;color:#fff;border-radius:999px;padding:1px 8px}
+.dbt-empty{padding:14px;color:var(--mut)}
+.dbp-tree{margin:6px 0}
+.dbp .dbt-list{max-height:none}

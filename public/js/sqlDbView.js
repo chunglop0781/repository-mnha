@@ -11,19 +11,14 @@
     function say(t, bad) { msg.textContent = t; msg.className = 'mt-3 text-sm ' + (bad ? 'text-red-600' : 'text-emerald-700'); }
     try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('mnha-sql-db-v2') === 0) localStorage.removeItem(k); }); } catch (_) { }   // dọn bản tạm cũ của trình duyệt
 
+    var tree = null, items = [];
     function renderList(dbs) {
-        listEl.textContent = '';
-        if (!dbs.length) { listEl.appendChild(el('div', 'px-4 py-6 text-sm text-gray-500', 'Chưa có database nào. Chạy một file .sql có CREATE TABLE để tạo.')); return; }
-        dbs.forEach(function (d) {
-            var row = el('div', 'px-4 py-3 hover:bg-gray-50 cursor-pointer');
-            row.appendChild(el('div', 'font-medium text-gray-900 break-all', d.path));
-            row.appendChild(el('div', 'text-xs text-gray-500', d.tables.length + ' bảng · codes/sql-db/' + (d.dir ? d.dir + '/' : '') + d.file.replace(/\.sql$/i, '') + '/'));
-            row.onclick = function () { open(d); };
-            listEl.appendChild(row);
-        });
+        items = dbs.map(function (d) { return { dir: d.dir, file: d.file, path: d.path, key: d.dir + '|' + d.file, tables: d.tables || [], raw: d }; });
+        if (!tree) { listEl.textContent = ''; tree = window.SqlDbTree.mount(listEl, { dark: false, check: false, onOpen: function (it) { open(it.raw); } }); }
+        tree.set(items, null, current ? current.dir + '|' + current.file : null);
     }
     function open(d) {
-        current = d; detail.className = 'bg-white rounded-2xl border border-gray-200 p-4 text-sm text-gray-500'; detail.textContent = 'Đang tải...';
+        current = d; if (tree) tree.set(items, null, d.dir + '|' + d.file); detail.className = 'bg-white rounded-2xl border border-gray-200 p-4 text-sm text-gray-500'; detail.textContent = 'Đang tải...';
         api('GET', '/code/sql/db/load?dir=' + encodeURIComponent(d.dir) + '&file=' + encodeURIComponent(d.file)).then(function (j) {
             if (current !== d) return;
             if (!j.exists) { detail.textContent = 'Database này không còn nữa.'; return load(); }

@@ -25,39 +25,35 @@
         return fetch('/code/sql/db/list', { cache: 'no-store', headers: { Accept: 'application/json' } })
             .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Lỗi'); return j.dbs || []; }); });
     }
-    function render(note) {
+    var tree = null, msgEl = null;
+    function ensureUi() {
+        if (tree) return;
         panel.textContent = '';
-        panel.appendChild(el('div', 'dbp-help', 'Tick các database muốn nạp khi bấm Chạy. Tick nhiều database thì các bảng được gộp lại để dùng chung (JOIN giữa các database). Mặc định chỉ tick database của file này.'));
+        panel.appendChild(el('div', 'dbp-help', 'Tick các database muốn nạp khi bấm Chạy (tick cả thư mục được). Tick nhiều database thì các bảng được gộp lại để dùng chung (JOIN giữa các database). Mặc định chỉ tick database của file này.'));
         var bar = el('div', 'dbp-bar');
         function btn(t, fn) { var b = el('button', 'code-btn', t); b.type = 'button'; b.onclick = fn; bar.appendChild(b); }
-        btn('Chọn tất cả', function () { list.forEach(function (d) { sel[d.key] = 1; }); writeSel(); render(); });
-        btn('Bỏ chọn hết', function () { sel = {}; writeSel(); render(); });
-        btn('Mặc định (file này)', function () { sel = {}; sel[own.key] = 1; writeSel(); render(); });
+        btn('Chọn tất cả', function () { list.forEach(function (d) { sel[d.key] = 1; }); writeSel(); tree.set(list, sel); });
+        btn('Bỏ chọn hết', function () { sel = {}; writeSel(); tree.set(list, sel); });
+        btn('Mặc định (file này)', function () { sel = {}; sel[own.key] = 1; writeSel(); tree.set(list, sel); });
         btn('Tải lại danh sách', function () { refresh(); });
         panel.appendChild(bar);
-        if (note) panel.appendChild(el('div', 'dbp-note', note));
-        list.forEach(function (d) {
-            var row = el('label', 'dbp-row'), cb = el('input'); cb.type = 'checkbox'; cb.checked = !!sel[d.key];
-            cb.onchange = function () { if (cb.checked) sel[d.key] = 1; else delete sel[d.key]; writeSel(); };
-            row.appendChild(cb);
-            var box = el('div', 'dbp-txt');
-            var h = el('div', 'dbp-name', d.path); if (d.key === own.key) h.appendChild(el('span', 'dbp-tag', 'file này'));
-            box.appendChild(h);
-            box.appendChild(el('div', 'dbp-sub', d.virtual ? 'Chưa có database (sẽ tạo khi chạy CREATE TABLE)' : d.tables.length + ' bảng' + (d.tables.length ? ': ' + d.tables.map(function (x) { return x.replace(/\.csv$/i, ''); }).join(', ') : '')));
-            row.appendChild(box); panel.appendChild(row);
-        });
+        msgEl = el('div', 'dbp-note'); panel.appendChild(msgEl);
+        var box = el('div', 'dbp-tree'); panel.appendChild(box);
         panel.appendChild(el('div', 'dbp-note', 'Lưu: sau khi chạy, mỗi bảng được ghi lại vào database gốc của nó. Bảng mới tạo thuộc database của file này (không tick file này thì bảng mới không được lưu). Trùng tên bảng giữa các database: lấy bản của database đứng trước (file này luôn đứng đầu).'));
+        tree = root.SqlDbTree.mount(box, {
+            dark: true, check: true, ownKey: own.key,
+            onToggle: function (keys, on) { keys.forEach(function (k) { if (on) sel[k] = 1; else delete sel[k]; }); writeSel(); tree.set(list, sel); }
+        });
     }
     function refresh() {
-        panel.textContent = 'Đang tải danh sách database...';
+        ensureUi(); msgEl.textContent = 'Đang tải danh sách database...';
         return fetchList().then(function (dbs) {
             list = dbs.map(function (d) { return { dir: d.dir, file: d.file, path: d.path, key: keyOf(d.dir, d.file), tables: d.tables || [] }; });
             if (!list.some(function (d) { return d.key === own.key; })) list.unshift({ dir: own.dir, file: own.file, path: path(own), key: own.key, tables: [], virtual: true });
-            list.sort(function (a, b) { return a.key === own.key ? -1 : b.key === own.key ? 1 : a.path.localeCompare(b.path); });
             var alive = {}; list.forEach(function (d) { alive[d.key] = 1; });
             Object.keys(sel).forEach(function (k) { if (!alive[k]) delete sel[k]; });     // database đã bị xoá
-            updateLabel(); render();
-        }).catch(function (e) { panel.textContent = ''; panel.appendChild(el('div', 'dbp-note', 'Không tải được danh sách database: ' + e.message)); });
+            updateLabel(); msgEl.textContent = ''; tree.set(list, sel);
+        }).catch(function (e) { msgEl.textContent = 'Không tải được danh sách database: ' + e.message; });
     }
     function show(which) {
         var db = which === 'db';
