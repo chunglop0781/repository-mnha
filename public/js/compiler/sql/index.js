@@ -756,7 +756,7 @@
       }
       if (accKw('INSERT') || accKw('REPLACE')) {
         var act = toks[i - 1].v === 'REPLACE' ? 'REPLACE' : pOnConflict();
-        expKw('INTO'); var it = pName(); if (accOp('.')) it = pName();
+        accKw('INTO'); var it = pName(); if (accOp('.')) it = pName();   // MySQL cho phép bỏ INTO: INSERT Product (...) VALUES (...)
         var icols = null;
         if (accOp('(')) { icols = []; do { icols.push(pName()); } while (accOp(',')); expOp(')'); }
         var rows = null, sel = null, defVals = false;
@@ -764,6 +764,10 @@
         else if (accKw('VALUES')) {
           rows = [];
           do { expOp('('); var r = []; do { r.push(pExpr()); } while (accOp(',')); expOp(')'); rows.push(r); } while (accOp(','));
+        } else if (accKw('SET')) {      // MySQL: INSERT t SET a = 1, b = 2
+          icols = []; var one = [];
+          do { icols.push(pName()); expOp('='); one.push(pExpr()); } while (accOp(','));
+          rows = [one];
         } else { sel = pSelect(); }
         var upserts = [];
         while (accKw('ON')) {
