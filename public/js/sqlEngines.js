@@ -6,23 +6,46 @@
     var RE = /(\s+|--(?=\s|$)[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/)|('(?:\\[\s\S]|''|[^'\\])*'|"(?:\\[\s\S]|""|[^"\\])*")|(`(?:``|[^`])*`)|([A-Za-z_\u0080-\uffff@$][\w\u0080-\uffff@$]*|\d+(?:\.\d+)?)|(<=>|<>|<=|>=|!=|\|\||&&|[\s\S])/g;
     var ESC = { n: '\n', t: '\t', r: '\r', '0': '', Z: '' };
 
-    // Tách thành từng câu lệnh (mảng token), bỏ chú thích, đổi chuỗi kiểu MySQL sang kiểu chuẩn
+    // Chuỗi kiểu MySQL → kiểu chuẩn
+    function normalize(str) {
+        var q = str[0], body = str.slice(1, -1).replace(/\\([\s\S])|''|""/g, function (x, c) {
+            if (c === undefined) return x[0] === q ? q : x;
+            return c === '%' || c === '_' ? '\\' + c : (ESC.hasOwnProperty(c) ? ESC[c] : c);
+        });
+        return "'" + body.replace(/'/g, "''") + "'";
+    }
+    // Tách thành từng câu lệnh (mảng token), bỏ chú thích. Hiểu DELIMITER và khối BEGIN ... END của procedure/trigger/function.
     function statements(src) {
-        if (/^\s*DELIMITER\b/im.test(src)) throw new Error('Chưa hỗ trợ DELIMITER / thủ tục lưu sẵn (stored procedure, trigger).');
-        var out = [], cur = [], m;
-        RE.lastIndex = 0;
-        while ((m = RE.exec(src))) {
-            if (m[1]) continue;
-            if (m[2]) {
-                var q = m[2][0], body = m[2].slice(1, -1).replace(/\\([\s\S])|''|""/g, function (x, c) {
-                    if (c === undefined) return x[0] === q ? q : x;
-                    return c === '%' || c === '_' ? '\\' + c : (ESC.hasOwnProperty(c) ? ESC[c] : c);
-                });
-                cur.push("'" + body.replace(/'/g, "''") + "'");
-            } else if (m[5] === ';') { if (cur.length) out.push(cur); cur = []; }
-            else cur.push(m[0]);
+        var out = [], cur = [], m, delim = ';', depth = 0, routine = false;
+        function flush() { if (cur.length) out.push(cur); cur = []; depth = 0; routine = false; }
+        var re = new RegExp(RE.source, 'g');
+        while (re.lastIndex < src.length) {
+            var at = re.lastIndex;
+            var line = /^[ \t]*DELIMITER[ \t]+(\S+)[^\n]*/i;
+            if (at === 0 || src[at - 1] === '\n') {
+                var d = line.exec(src.slice(at));
+                if (d) { flush(); delim = d[1]; re.lastIndex = at + d[0].length; continue; }
+            }
+            if (delim !== ';' && src.startsWith(delim, at)) { flush(); re.lastIndex = at + delim.length; continue; }
+            if (!(m = re.exec(src))) break;
+            if (m[1]) {             // khoảng trắng: dừng ở mỗi dòng mới để nhận ra DELIMITER
+                var nl = m[0].indexOf('\n');
+                if (nl >= 0) re.lastIndex = m.index + nl + 1;
+                continue;
+            }
+            var tok = m[0];
+            if (m[4] && delim !== ';' && tok.indexOf(delim) > 0) { tok = tok.slice(0, tok.indexOf(delim)); re.lastIndex = m.index + tok.length; }
+            if (m[2]) { cur.push(normalize(m[2])); continue; }
+            var u = tok.toUpperCase();
+            if (tok === ';' && delim === ';') { if (depth > 0) cur.push(tok); else flush(); continue; }
+            if (/^(PROCEDURE|FUNCTION|TRIGGER|EVENT)$/.test(u) && !depth && String(cur[0]).toUpperCase() === 'CREATE') routine = true;
+            if (routine) {
+                if (u === 'BEGIN' || u === 'CASE') { if (String(cur[cur.length - 1]).toUpperCase() !== 'END') depth++; }
+                else if (u === 'END' && !/^\s*(IF|WHILE|LOOP|REPEAT)\b/i.test(src.slice(re.lastIndex, re.lastIndex + 40))) depth--;   // END IF/WHILE/... không đóng BEGIN
+            }
+            cur.push(tok);
         }
-        if (cur.length) out.push(cur);
+        flush();
         return out;
     }
     var up = function (t) { return String(t || '').toUpperCase(); };
@@ -40,6 +63,7 @@
         var out = [];
         for (var i = 0; i < t.length; i++) {
             var name = up(t[i]);
+            if (name === 'CURRENT_USER' && t[i + 1] !== '(') { out.push("'root@localhost'"); continue; }
             if (t[i + 1] !== '(') { out.push(t[i]); continue; }
             var end = close(t, i + 1), args = split(t.slice(i + 2, end)).map(function (a) { return join(functions(a)); }), r = null;
             if (name === 'CONCAT') r = '( ' + args.join(' || ') + ' )';
@@ -48,6 +72,29 @@
             else if (name === 'CURDATE') r = "date ( 'now' , 'localtime' )";
             else if (name === 'YEAR' || name === 'MONTH' || name === 'DAY') r = "CAST ( strftime ( '%" + { YEAR: 'Y', MONTH: 'm', DAY: 'd' }[name] + "' , " + args[0] + ' ) AS INTEGER )';
             else if (name === 'LEFT' && args.length === 2) r = 'substr ( ' + args[0] + ' , 1 , ' + args[1] + ' )';
+            else if (/^(DATE_ADD|DATE_SUB|ADDDATE|SUBDATE)$/.test(name) && args.length === 2) {
+                var iv = /^INTERVAL ([\s\S]+) (\w+)$/i.exec(args[1]);
+                if (iv) r = (/SUB/.test(name) ? 'date_sub' : 'date_add') + ' ( ' + args[0] + ' , ' + iv[1] + " , '" + iv[2].toUpperCase() + "' )";
+            }
+            else if (name === 'TIMESTAMPDIFF' && args.length === 3) r = "timestampdiff ( '" + args[0].toUpperCase() + "' , " + args[1] + ' , ' + args[2] + ' )';
+            else if (name === 'GROUP_CONCAT' && / SEPARATOR /i.test(args[args.length - 1])) {
+                var sp = args[args.length - 1].split(/ SEPARATOR /i);
+                r = 'group_concat ( ' + args.slice(0, -1).concat(sp[0]).join(' , ') + ' , ' + sp[1] + ' )';
+            }
+            else if (name === 'FORMAT' || name === 'HEX') r = 'mysql_' + name.toLowerCase() + ' ( ' + args.join(' , ') + ' )';
+            else if (name === 'ISNULL' && args.length === 1) r = '( ( ' + args[0] + ' ) IS NULL )';
+            else if (name === 'LAST_INSERT_ID') r = 'last_insert_rowid ( )';
+            else if (name === 'ROW_COUNT') r = 'changes ( )';
+            else if (name === 'DATABASE' || name === 'SCHEMA') r = "'mnha'";
+            else if (name === 'CURRENT_USER' || name === 'USER') r = "'root@localhost'";
+            else if (name === 'CURTIME') r = "time ( 'now' , 'localtime' )";
+            else if (name === 'SYSDATE') r = "datetime ( 'now' , 'localtime' )";
+            else if (name === 'CONVERT' && args.length === 2) r = 'CAST ( ' + args[0] + ' AS ' + args[1] + ' )';
+            else if (name === 'EXTRACT') {
+                var ex = /^(\w+) FROM ([\s\S]+)$/i.exec(args[0] || '');
+                if (ex) r = "extract_part ( '" + ex[1].toUpperCase() + "' , " + ex[2] + ' )';
+            }
+            else if (name === 'MOD' && args.length === 2) r = '( ' + args[0] + ' % ' + args[1] + ' )';
             if (r === null) { out.push(t[i]); continue; }
             out.push(r); i = end;
         }
@@ -59,7 +106,8 @@
         defs.forEach(function (d) {
             var k = up(d[0]) === 'CONSTRAINT' ? d.slice(up(d[1]) === 'PRIMARY' || up(d[1]) === 'FOREIGN' || up(d[1]) === 'UNIQUE' ? 1 : 2) : d;
             var w = up(k[0]);
-            if (w === 'KEY' || w === 'INDEX' || w === 'FULLTEXT' || w === 'SPATIAL' || w === 'FOREIGN') return;   // engine không kiểm tra khoá ngoại
+            if (w === 'KEY' || w === 'INDEX' || w === 'FULLTEXT' || w === 'SPATIAL') return;
+            if (w === 'FOREIGN') { keep.push({ t: d }); return; }
             if (w === 'PRIMARY' || w === 'UNIQUE') {
                 var p = k.indexOf('('), cols = k.slice(p, close(k, p) + 1).filter(function (x, i, a) { return up(x) !== 'ASC' && up(x) !== 'DESC' && !(x === '(' && i) && !(x === ')' && i < a.length - 1) && !/^\d+$/.test(x); });
                 if (w === 'PRIMARY') { pk = cols.slice(1, -1).filter(function (x) { return x !== ','; }).map(bare); keep.push({ pk: true, t: ['PRIMARY', 'KEY'].concat(cols) }); }
@@ -85,50 +133,60 @@
                 k.t = [k.t[0], 'INTEGER', 'PRIMARY', 'KEY', 'AUTOINCREMENT'];
                 keep = keep.filter(function (x) { return !x.pk; });
             }
+            else if (k.name === auto) k.t = k.t.concat(['NOT', 'NULL', 'AUTOINCREMENT']);   // AUTO_INCREMENT trên cột không phải khoá chính đơn (vd. khoá chính ghép)
         });
-        return join(t.slice(0, open)) + ' ( ' + keep.map(function (k) { return join(functions(k.t)); }).join(' , ') + ' )';
+        var tail = [];      // PARTITION BY … được giữ lại cho engine; các tuỳ chọn bảng khác (ENGINE=…, CHARSET=…) bỏ qua
+        for (var q = end + 1; q < t.length; q++) if (up(t[q]) === 'PARTITION') { tail = t.slice(q); break; }
+        return join(t.slice(0, open)) + ' ( ' + keep.map(function (k) { return join(functions(k.t)); }).join(' , ') + ' )' + (tail.length ? ' ' + join(functions(tail)) : '');
     }
 
-    // MySQL → danh sách câu lệnh cho engine ('' = bỏ qua; {show}/{describe} = xử lý riêng)
-    function translate(src) {
-        var list = statements(src), schemas = {};
+    // Một câu lệnh MySQL (token) → câu lệnh cho engine ('' = bỏ qua)
+    function translateOne(all, schemas) {
+        var t = [];
+        for (var i = 0; i < all.length; i++) {      // bỏ tiền tố tên database: nw.bang → bang
+            if (all[i + 1] === '.' && schemas[bare(all[i]).toLowerCase()]) { i++; continue; }
+            var w = up(all[i]);
+            if (all[i] === '/') t.push('*', '1.0', '/');            // MySQL: 7/2 = 3.5
+            else if (w === 'DIV') t.push('/');
+            else t.push(all[i]);
+        }
+        var a = up(t[0]), b = up(t[1]);
+        if (a === 'USE' || a === 'LOCK' || a === 'UNLOCK' || a === 'FLUSH') return '';
+        if ((a === 'CREATE' || a === 'DROP') && (b === 'DATABASE' || b === 'SCHEMA')) return '';
+        if (a === 'ALTER' && /^(DISABLE|ENABLE)$/.test(up(t[3])) && up(t[4]) === 'KEYS') return '';
+        if (a === 'START' && b === 'TRANSACTION') return 'BEGIN';
+        if (a === 'TRUNCATE') return 'DELETE FROM ' + join(t.slice(b === 'TABLE' ? 2 : 1));
+        if (a === 'SHOW' && b === 'TABLES') return { show: 'tables' };
+        if (a === 'SHOW' && b === 'TRIGGERS') return { show: 'triggers' };
+        if (a === 'SHOW' && (b === 'PROCEDURE' || b === 'FUNCTION') && up(t[2]) === 'STATUS') return { show: b === 'PROCEDURE' ? 'procs' : 'funcs' };
+        if (a === 'DESCRIBE' || a === 'DESC') return 'PRAGMA table_info ( ' + t[1] + ' )';
+        if (a === 'INSERT' && b === 'IGNORE') t.splice(1, 1, 'OR', 'IGNORE');
+        if (a === 'CREATE' && (b === 'TABLE' || b === 'TEMPORARY') && t.indexOf('(') > 0 && !/\b(SELECT|LIKE)\b/i.test(join(t.slice(0, t.indexOf('('))))) return createTable(t);
+        return join(functions(t));
+    }
+    function schemaNames(list) {
+        var schemas = {};
         list.forEach(function (t) {
             var a = up(t[0]), b = up(t[1]);
             if (a === 'USE') schemas[bare(t[1]).toLowerCase()] = 1;
             if ((a === 'CREATE' || a === 'DROP') && (b === 'DATABASE' || b === 'SCHEMA')) schemas[bare(t[/^IF$/i.test(t[2]) ? (up(t[3]) === 'NOT' ? 5 : 4) : 2]).toLowerCase()] = 1;
         });
-        return list.map(function (all) {
-            var t = [];
-            for (var i = 0; i < all.length; i++) {      // bỏ tiền tố tên database: nw.bang → bang
-                if (all[i + 1] === '.' && schemas[bare(all[i]).toLowerCase()]) { i++; continue; }
-                t.push(all[i]);
-            }
-            var a = up(t[0]), b = up(t[1]);
-            if (a === 'SET' || a === 'USE' || a === 'LOCK' || a === 'UNLOCK' || a === 'FLUSH') return '';
-            if ((a === 'CREATE' || a === 'DROP') && (b === 'DATABASE' || b === 'SCHEMA')) return '';
-            if (a === 'ALTER' && /^(DISABLE|ENABLE)$/.test(up(t[3])) && up(t[4]) === 'KEYS') return '';
-            if (a === 'START' && b === 'TRANSACTION') return 'BEGIN';
-            if (a === 'TRUNCATE') return 'DELETE FROM ' + join(t.slice(b === 'TABLE' ? 2 : 1));
-            if (a === 'SHOW' && b === 'TABLES') return { show: true };
-            if (a === 'DESCRIBE' || a === 'DESC') return 'PRAGMA table_info ( ' + t[1] + ' )';
-            if (a === 'INSERT' && b === 'IGNORE') t.splice(1, 1, 'OR', 'IGNORE');
-            if (a === 'CREATE' && (b === 'TABLE' || b === 'TEMPORARY') && t.indexOf('(') > 0 && !/\b(SELECT|LIKE)\b/i.test(join(t.slice(0, t.indexOf('('))))) return createTable(t);
-            return join(functions(t));
-        });
+        return schemas;
+    }
+    // MySQL → danh sách câu lệnh cho engine (dùng cho câu SQL thường)
+    function translate(src) {
+        var list = statements(src), schemas = schemaNames(list);
+        return list.map(function (t) { return up(t[0]) === 'SET' ? '' : translateOne(t, schemas); });
     }
 
     function runMysql(src, emit) {
-        var list = translate(src);
+        var list = statements(src);
+        var session = root.SqlRoutines.session({ translate: translateOne, statements: statements, schemas: schemaNames(list), emit: emit });
         for (var i = 0; i < list.length; i++) {
-            var s = list[i];
-            if (s === '') continue;
-            try {
-                if (s.show) {
-                    var state = JSON.parse(root.SqlJs.exportState());
-                    emit([{ columns: ['Tables'], values: Object.keys(state.tables).map(function (k) { return [state.tables[k].name || k]; }) }]);
-                } else emit(root.SqlJs.execute(s));
-            } catch (e) { throw new Error('Câu lệnh ' + (i + 1) + ': ' + (e.message || e)); }
+            try { session.tick(); session.run(list[i]); }
+            catch (e) { throw new Error('Câu lệnh ' + (i + 1) + ': ' + (e.message || e)); }
         }
+        session.tick();
     }
 
     var sqlite = null;
@@ -168,5 +226,5 @@
         loadSqlite().then(function (SQL) { go(function () { runSqlite(SQL, opts.source, emit); }); }, function (e) { start = performance.now(); done(e.message); });
     }
 
-    root.SqlEngines = { run: run, translate: translate, runSqlite: runSqlite };
+    root.SqlEngines = { run: run, translate: translate, statements: statements, runSqlite: runSqlite };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -113,7 +113,7 @@
 
   // ───── Tokenizer ─────
   var KW = {};
-  ('ABORT,ACTION,ADD,AFTER,ALL,ALTER,ALWAYS,AND,AS,ASC,AUTOINCREMENT,BEFORE,BEGIN,BETWEEN,BY,CASCADE,CASE,CAST,CHECK,COLLATE,COLUMN,COMMIT,CONFLICT,CONSTRAINT,CREATE,CROSS,CURRENT_DATE,CURRENT_TIME,CURRENT_TIMESTAMP,DEFAULT,DEFERRABLE,DEFERRED,DELETE,DESC,DISTINCT,DO,DROP,ELSE,END,ESCAPE,EXCEPT,EXCLUSIVE,EXISTS,FAIL,FALSE,FILTER,FIRST,FOLLOWING,FOR,FOREIGN,FROM,FULL,GENERATED,GLOB,GROUP,HAVING,IF,IGNORE,IMMEDIATE,IN,INDEX,INNER,INSERT,INSTEAD,INTERSECT,INTO,IS,ISNULL,JOIN,KEY,LAST,LEFT,LIKE,LIMIT,MATCH,NATURAL,NO,NOT,NOTHING,NOTNULL,NULL,NULLS,OF,OFFSET,ON,OR,ORDER,OTHERS,OUTER,OVER,PARTITION,PRAGMA,PRECEDING,PRIMARY,RAISE,RANGE,RECURSIVE,REFERENCES,REGEXP,REINDEX,RELEASE,RENAME,REPLACE,RESTRICT,RETURNING,RIGHT,ROLLBACK,ROW,ROWS,SAVEPOINT,SELECT,SET,TABLE,TEMP,TEMPORARY,THEN,TIES,TO,TRANSACTION,TRIGGER,TRUE,UNBOUNDED,UNION,UNIQUE,UPDATE,USING,VACUUM,VALUES,VIEW,WHEN,WHERE,WINDOW,WITH,WITHOUT').split(',').forEach(function (k) { KW[k] = 1; });
+  ('ABORT,ACTION,ADD,AFTER,ALL,ALTER,ALWAYS,AND,AS,ASC,AUTOINCREMENT,BEFORE,BEGIN,BETWEEN,BY,CASCADE,CASE,CAST,CHECK,COLLATE,COLUMN,COMMIT,CONFLICT,CONSTRAINT,CREATE,CROSS,CURRENT_DATE,CURRENT_TIME,CURRENT_TIMESTAMP,DEFAULT,DEFERRABLE,DEFERRED,DELETE,DESC,DISTINCT,DO,DROP,ELSE,END,ESCAPE,EXCEPT,EXCLUSIVE,EXISTS,FAIL,FALSE,FILTER,FIRST,FOLLOWING,FOR,FOREIGN,FROM,FULL,GENERATED,GLOB,GROUP,HAVING,IF,IGNORE,IMMEDIATE,IN,INDEX,INNER,INSERT,INSTEAD,INTERSECT,INTO,IS,ISNULL,JOIN,KEY,LAST,LEFT,LIKE,LIMIT,MATCH,NATURAL,NO,NOT,NOTHING,NOTNULL,NULL,NULLS,OF,OFFSET,ON,OR,ORDER,OTHERS,OUTER,OVER,PARTITION,PRAGMA,PRECEDING,PRIMARY,RAISE,RANGE,RECURSIVE,REFERENCES,REGEXP,REINDEX,RELEASE,RENAME,REPLACE,RESTRICT,RETURNING,RIGHT,RLIKE,ROLLBACK,ROW,ROWS,SAVEPOINT,SELECT,SET,TABLE,TEMP,TEMPORARY,THEN,TIES,TO,TRANSACTION,TRIGGER,TRUE,UNBOUNDED,UNION,UNIQUE,UPDATE,USING,VACUUM,VALUES,VIEW,WHEN,WHERE,WINDOW,WITH,WITHOUT').split(',').forEach(function (k) { KW[k] = 1; });
 
   function tokenize(src) {
     var toks = [];
@@ -213,6 +213,61 @@
     function accOp(o) { if (isOp(o)) { nextTok(); return true; } return false; }
     function expKw(w) { if (!accKw(w)) synErr(); }
     function expOp(o) { if (!accOp(o)) synErr(); }
+    function isWord(w, k) { var t = peek(k); return (t.t === 'id' || t.t === 'kw') && !t.q && String(t.raw || t.v).toUpperCase() === w; }
+    function accWord(w) { if (isWord(w)) { nextTok(); return true; } return false; }
+    function expWord(w) { if (!accWord(w)) synErr(); }
+    function pInt() { var t = peek(); if (t.t !== 'num') synErr(); nextTok(); return Math.trunc(Number(t.v)); }
+    function skipParens() { var d = 0; do { if (isOp('(')) d++; else if (isOp(')')) d--; nextTok(); } while (d > 0 && peek().t !== 'eof'); }
+    function pPartNames() { var r = []; do { r.push(pName()); } while (accOp(',')); return r; }
+    // một giá trị trong VALUES LESS THAN / VALUES IN: MAXVALUE hoặc biểu thức (lưu dạng văn bản)
+    function pPartItem() {
+      if (isWord('MAXVALUE')) { nextTok(); return 'MAXVALUE'; }
+      var s0 = peek().p; pExpr();
+      return src.slice(s0, peek().p).trim();
+    }
+    function pPartTuple() {
+      if (isOp('(')) { nextTok(); var r = []; do { r.push(pPartItem()); } while (accOp(',')); expOp(')'); return r; }
+      return [pPartItem()];
+    }
+    function pParenExprText() { expOp('('); var s0 = peek().p; pExpr(); var s1 = peek().p; expOp(')'); return src.slice(s0, s1).trim(); }
+    function pPartDef() {
+      expKw('PARTITION');
+      var d = { name: pName() };
+      if (accKw('VALUES')) {
+        if (accWord('LESS')) {
+          expWord('THAN');
+          if (isWord('MAXVALUE')) { nextTok(); d.lt = ['MAXVALUE']; }
+          else { expOp('('); d.lt = []; do { d.lt.push(pPartItem()); } while (accOp(',')); expOp(')'); }
+        } else if (accKw('IN')) {
+          expOp('('); d.inn = []; do { d.inn.push(pPartTuple()); } while (accOp(',')); expOp(')');
+        } else synErr();
+      }
+      // ENGINE / COMMENT / DATA DIRECTORY … và danh sách SUBPARTITION: bỏ qua
+      while (peek().t !== 'eof' && !isOp(',') && !isOp(')') && !isOp(';')) { if (isOp('(')) skipParens(); else nextTok(); }
+      return d;
+    }
+    function pPartitionSpec() {
+      expKw('PARTITION'); expKw('BY');
+      var sp = { type: '', linear: false, expr: null, cols: null, parts: [], n: 0 };
+      if (accWord('LINEAR')) sp.linear = true;
+      if (accKw('RANGE')) sp.type = 'RANGE';
+      else if (accWord('LIST')) sp.type = 'LIST';
+      else if (accWord('HASH')) sp.type = 'HASH';
+      else if (accKw('KEY')) sp.type = 'KEY';
+      else synErr();
+      if (sp.type === 'HASH') sp.expr = pParenExprText();
+      else if (sp.type === 'KEY') {
+        if (accWord('ALGORITHM')) { expOp('='); nextTok(); }
+        expOp('('); sp.cols = [];
+        if (!isOp(')')) { do { sp.cols.push(pName()); } while (accOp(',')); }
+        expOp(')');
+      } else if (accWord('COLUMNS')) { expOp('('); sp.cols = []; do { sp.cols.push(pName()); } while (accOp(',')); expOp(')'); }
+      else sp.expr = pParenExprText();
+      if (accWord('PARTITIONS')) sp.n = pInt();
+      if (accWord('SUBPARTITION')) { expKw('BY'); accWord('LINEAR'); nextTok(); if (isOp('(')) skipParens(); if (accWord('SUBPARTITIONS')) nextTok(); }
+      if (accOp('(')) { do { sp.parts.push(pPartDef()); } while (accOp(',')); expOp(')'); }
+      return sp;
+    }
     function pName() {
       var t = peek();
       if (t.t === 'id' || t.t === 'kw') { nextTok(); return t.raw || t.v; }
@@ -264,7 +319,7 @@
           e = { k: 'is', not: neg, l: e, r: pRel() }; continue;
         }
         var neg2 = false;
-        if (isKw('NOT') && (isKw('IN', 1) || isKw('BETWEEN', 1) || isKw('LIKE', 1) || isKw('GLOB', 1))) { nextTok(); neg2 = true; }
+        if (isKw('NOT') && (isKw('IN', 1) || isKw('BETWEEN', 1) || isKw('LIKE', 1) || isKw('GLOB', 1) || isKw('REGEXP', 1) || isKw('RLIKE', 1))) { nextTok(); neg2 = true; }
         if (accKw('IN')) {
           if (isOp('(')) {
             nextTok();
@@ -284,6 +339,7 @@
           var lo = pRel(); expKw('AND'); var hi = pRel();
           e = { k: 'between', not: neg2, e: e, lo: lo, hi: hi }; continue;
         }
+        if (accKw('REGEXP') || accKw('RLIKE')) { e = { k: 'like', regex: true, not: neg2, e: e, pat: pRel(), esc: null }; continue; }
         if (accKw('LIKE') || accKw('GLOB')) {
           var isGlob = toks[i - 1].v === 'GLOB';
           var pat = pRel(), esc = accKw('ESCAPE') ? pRel() : null;
@@ -509,9 +565,10 @@
         if (isKw('SELECT') || isKw('WITH') || isKw('VALUES')) { var sel = pSelect(); expOp(')'); node = { k: 'subtbl', sel: sel, alias: null }; }
         else { node = pFrom(); expOp(')'); return node; }
       } else {
-        var name = pName();
-        if (accOp('.')) name = pName();
-        node = { k: 'tbl', name: name, alias: null };
+        var name = pName(), schemaName = null;
+        if (accOp('.')) { schemaName = name; name = pName(); }
+        node = { k: 'tbl', name: name, alias: null, schema: schemaName };
+        if (isKw('PARTITION') && isOp('(', 1)) { nextTok(); nextTok(); node.parts = pPartNames(); expOp(')'); }
       }
       if (accKw('AS')) node.alias = pName();
       else if (peek().t === 'id') node.alias = pName();
@@ -550,9 +607,9 @@
           var tn = pName(); if (accOp('.')) tn = pName();
           if (accKw('AS')) return { k: 'createTableAs', name: tn, ifNot: ifn, sel: pSelect() };
           expOp('(');
-          var cols = [], pk = [], uniques = [], checks = [];
+          var cols = [], pk = [], uniques = [], checks = [], fks = [];
           do {
-            if (accKw('CONSTRAINT')) pName();
+            var cname = accKw('CONSTRAINT') && !isKw('FOREIGN') && !isKw('PRIMARY') && !isKw('UNIQUE') && !isKw('CHECK') ? pName() : null;
             if (accKw('PRIMARY')) {
               expKw('KEY'); expOp('(');
               do { pk.push(pName()); accKw('ASC') || accKw('DESC'); } while (accOp(','));
@@ -563,10 +620,9 @@
             } else if (accKw('CHECK')) {
               expOp('('); checks.push(pExpr()); expOp(')');
             } else if (accKw('FOREIGN')) {
-              expKw('KEY'); expOp('('); do { pName(); } while (accOp(',')); expOp(')');
-              expKw('REFERENCES'); pName();
-              if (accOp('(')) { do { pName(); } while (accOp(',')); expOp(')'); }
-              skipFkTail();
+              expKw('KEY'); if (!isOp('(')) pName();
+              var fcols = pNameList(); expKw('REFERENCES');
+              fks.push(pRef(cname, fcols));
             } else {
               var cn = pName(), ctype = '';
               while (peek().t !== 'eof' && !isOp(',') && !isOp(')') && !/^(CONSTRAINT|PRIMARY|NOT|NULL|UNIQUE|CHECK|DEFAULT|COLLATE|REFERENCES|GENERATED)$/i.test(peek().v)) {
@@ -577,6 +633,7 @@
               for (;;) {
                 if (accKw('CONSTRAINT')) { pName(); continue; }
                 if (accKw('PRIMARY')) { expKw('KEY'); accKw('ASC') || accKw('DESC'); skipConflict(); col.primary = true; if (accKw('AUTOINCREMENT')) col.ai = true; pk.push(cn); continue; }
+                if (accKw('AUTOINCREMENT')) { col.auto = true; continue; }
                 if (accKw('NOT')) { expKw('NULL'); skipConflict(); col.notNull = true; continue; }
                 if (accKw('NULL')) { continue; }
                 if (accKw('UNIQUE')) { skipConflict(); col.unique = true; continue; }
@@ -588,7 +645,7 @@
                   else { var de = pPrimOrSigned(); col.dflt = src.slice(dst.p, peek().p); }
                   continue;
                 }
-                if (accKw('REFERENCES')) { pName(); if (accOp('(')) { do { pName(); } while (accOp(',')); expOp(')'); } skipFkTail(); continue; }
+                if (accKw('REFERENCES')) { fks.push(pRef(null, [cn])); continue; }
                 break;
               }
               cols.push(col);
@@ -596,7 +653,8 @@
           } while (accOp(','));
           expOp(')');
           if (accKw('WITHOUT')) expKw('ROWID');
-          return { k: 'createTable', name: tn, ifNot: ifn, cols: cols, pk: pk, uniques: uniques, checks: checks };
+          var part = isKw('PARTITION') ? pPartitionSpec() : null;
+          return { k: 'createTable', name: tn, ifNot: ifn, cols: cols, pk: pk, uniques: uniques, checks: checks, fks: fks, part: part };
         }
         var uniq = accKw('UNIQUE');
         if (accKw('INDEX')) {
@@ -624,11 +682,52 @@
       }
       if (accKw('ALTER')) {
         expKw('TABLE'); var at = pName();
+        if (isKw('PARTITION') && isKw('BY', 1)) return { k: 'alterPart', table: at, op: 'repartition', spec: pPartitionSpec() };
+        if (isKw('ADD') && isKw('PARTITION', 1)) {
+          nextTok(); nextTok();
+          var pa = { k: 'alterPart', table: at, op: 'add', defs: [], n: 0 };
+          if (accWord('PARTITIONS')) pa.n = pInt(); else { expOp('('); do { pa.defs.push(pPartDef()); } while (accOp(',')); expOp(')'); }
+          return pa;
+        }
+        if (isKw('DROP') && isKw('PARTITION', 1)) { nextTok(); nextTok(); return { k: 'alterPart', table: at, op: 'drop', names: pPartNames() }; }
+        if (isWord('TRUNCATE') && isKw('PARTITION', 1)) {
+          nextTok(); nextTok();
+          var tr = { k: 'alterPart', table: at, op: 'truncate', names: [], all: false };
+          if (accKw('ALL')) tr.all = true; else tr.names = pPartNames();
+          return tr;
+        }
+        if (isWord('COALESCE') && isKw('PARTITION', 1)) { nextTok(); nextTok(); return { k: 'alterPart', table: at, op: 'coalesce', n: pInt() }; }
+        if (isWord('REORGANIZE') && isKw('PARTITION', 1)) {
+          nextTok(); nextTok();
+          var ro = { k: 'alterPart', table: at, op: 'reorganize', names: pPartNames(), defs: [] };
+          expKw('INTO'); expOp('('); do { ro.defs.push(pPartDef()); } while (accOp(',')); expOp(')');
+          return ro;
+        }
+        if (isWord('REMOVE') && isWord('PARTITIONING', 1)) { nextTok(); nextTok(); return { k: 'alterPart', table: at, op: 'remove' }; }
+        if (isWord('EXCHANGE') && isKw('PARTITION', 1)) {
+          nextTok(); nextTok();
+          var ex = { k: 'alterPart', table: at, op: 'exchange', name: pName(), validate: true };
+          expKw('WITH'); expKw('TABLE'); ex.table2 = pName(); if (accOp('.')) ex.table2 = pName();
+          if (accKw('WITHOUT')) { expWord('VALIDATION'); ex.validate = false; } else if (accKw('WITH')) expWord('VALIDATION');
+          return ex;
+        }
+        if ((isWord('ANALYZE') || isKw('CHECK') || isWord('OPTIMIZE') || isWord('REBUILD') || isWord('REPAIR')) && isKw('PARTITION', 1)) {
+          nextTok(); nextTok();
+          var no = { k: 'alterPart', table: at, op: 'noop', names: null };
+          if (!accKw('ALL')) no.names = pPartNames();
+          return no;
+        }
         if (accKw('RENAME')) {
           if (accKw('TO')) return { k: 'alterRename', table: at, to: pName() };
           accKw('COLUMN'); var oc = pName(); expKw('TO'); return { k: 'alterRenameCol', table: at, old: oc, to: pName() };
         }
         if (accKw('ADD')) {
+          var an = accKw('CONSTRAINT') && !isKw('FOREIGN') ? pName() : null;
+          if (accKw('FOREIGN')) {
+            expKw('KEY'); if (!isOp('(')) pName();
+            var acols = pNameList(); expKw('REFERENCES');
+            return { k: 'alterAddFk', table: at, fk: pRef(an, acols) };
+          }
           accKw('COLUMN');
           var cn2 = pName(), ctype2 = '';
           while (peek().t !== 'eof' && !isOp(';') && !/^(PRIMARY|NOT|NULL|UNIQUE|CHECK|DEFAULT|COLLATE|REFERENCES)$/i.test(peek().v)) {
@@ -637,6 +736,7 @@
           }
           var col2 = { name: cn2, type: ctype2 || '', notNull: false, primary: false, unique: false, ai: false, dflt: null, collate: 'BINARY', checks: [] };
           for (;;) {
+            if (accKw('AUTOINCREMENT')) { col2.auto = true; continue; }
             if (accKw('NOT')) { expKw('NULL'); skipConflict(); col2.notNull = true; continue; }
             if (accKw('NULL')) continue;
             if (accKw('DEFAULT')) { var dst2 = peek(); if (accOp('(')) { var d2 = 1; nextTok(); while (d2 > 0 && peek().t !== 'eof') { if (isOp('(')) d2++; else if (isOp(')')) d2--; nextTok(); } col2.dflt = src.slice(dst2.p + 1, peek().p - 1); } else { pPrimOrSigned(); col2.dflt = src.slice(dst2.p, peek().p); } continue; }
@@ -646,7 +746,10 @@
           }
           return { k: 'alterAddCol', table: at, col: col2 };
         }
-        if (accKw('DROP')) { accKw('COLUMN'); return { k: 'alterDropCol', table: at, col: pName() }; }
+        if (accKw('DROP')) {
+          if (accKw('FOREIGN')) { expKw('KEY'); return { k: 'alterDropFk', table: at, name: pName() }; }
+          accKw('COLUMN'); return { k: 'alterDropCol', table: at, col: pName() };
+        }
         synErr();
       }
       if (accKw('INSERT') || accKw('REPLACE')) {
@@ -709,7 +812,19 @@
       synErr();
     }
     function skipConflict() { if (accKw('ON')) { expKw('CONFLICT'); nextTok(); } }
-    function skipFkTail() { while (isKw('ON')) { nextTok(); nextTok(); if (isKw('SET') || isKw('NO')) nextTok(); else if (isKw('CASCADE') || isKw('RESTRICT')) { } } }
+    function pNameList() { var l = []; expOp('('); do { l.push(pName()); } while (accOp(',')); expOp(')'); return l; }
+    function pRef(name, cols) {
+      var fk = { name: name, cols: cols, ref: pName(), refCols: null, onDelete: 'RESTRICT', onUpdate: 'RESTRICT' };
+      if (accOp('.')) fk.ref = pName();
+      if (isOp('(')) fk.refCols = pNameList();
+      while (accKw('ON')) {
+        var ev2 = String(nextTok().v).toUpperCase() === 'DELETE' ? 'onDelete' : 'onUpdate';
+        var w = String(nextTok().v).toUpperCase();
+        if (w === 'SET' || w === 'NO') w += ' ' + String(nextTok().v).toUpperCase();
+        fk[ev2] = w;
+      }
+      return fk;
+    }
     function pPrimOrSigned() { if (isOp('-') || isOp('+')) return pSignedNum(); return pPrim(); }
     function next() {
       while (accOp(';')) { }
@@ -832,6 +947,282 @@
     return new RegExp(re, glob ? '' : 'i').test(s) ? 1 : 0;
   }
 
+  // ───── Phân vùng bảng: PARTITION BY RANGE / LIST / HASH / KEY ─────
+  // Metadata nằm ở t.part = { type, linear, expr, cols, parts: [{ name, lt: […], inn: [[…], …] }] } (được lưu cùng database).
+  // Dòng KHÔNG lưu số phân vùng: phân vùng của một dòng được tính lại từ giá trị cột mỗi khi cần.
+  var MAXV = { maxvalue: true }, exprCache = {};
+  function partAst(text) { return exprCache[text] || (exprCache[text] = parseExprText(text)); }
+  function partEnv(t, vals) {
+    return { env: { cols: t.columns.map(function (c) { return { t: t.name.toLowerCase(), n: c.name.toLowerCase(), orig: c.name, aff: affinity(c.type), collate: c.collate || 'BINARY' }; }), vals: vals, parent: null }, group: null, ali: null, scope: null };
+  }
+  function partValue(text) { return text === 'MAXVALUE' ? MAXV : ev(partAst(text), emptyEnv()); }
+  function partError(msg) { var e = new Error(msg); e.name = 'SQLError'; e.partition = true; throw e; }
+  function partNum(v) {
+    if (v === null || v === undefined) return null;
+    if (typeof v === 'string') v = parseNum(v);
+    var x = Math.trunc(nv(v));
+    return isFinite(x) ? x : null;
+  }
+  // So sánh hai bộ giá trị (MAXVALUE lớn hơn mọi giá trị, NULL nhỏ hơn mọi giá trị)
+  function cmpTuple(a, b) {
+    for (var j = 0; j < a.length; j++) {
+      var x = a[j], y = b[j];
+      if (x === MAXV || y === MAXV) { if (x === y) continue; return x === MAXV ? 1 : -1; }
+      var c = cmp(x === undefined ? null : x, y === undefined ? null : y, 'BINARY');
+      if (c) return c;
+    }
+    return 0;
+  }
+  function partColumns(t, sp) {
+    if (sp.cols) return sp.cols.map(function (c) { return c.toLowerCase(); });
+    var out = [];
+    (function walk(n) { if (!n) return; if (n.k === 'col') out.push(String(n.name).toLowerCase()); kids(n).forEach(walk); })(partAst(sp.expr));
+    return out;
+  }
+  // KEY: MySQL băm các cột bằng thuật toán nr1/nr2 của my_hash_sort_bin; số nguyên được băm theo byte little-endian.
+  // Với cột chuỗi, bản mô phỏng băm byte UTF-8 (gần đúng, không phải collation thật).
+  var INT_BYTES = [[/TINYINT/, 1], [/SMALLINT/, 2], [/MEDIUMINT/, 3], [/BIGINT/, 8], [/INT/, 4]];
+  function keyHash(t, sp, vals) {
+    var cols = sp.cols && sp.cols.length ? sp.cols : t.pk, M = (BigInt(1) << BigInt(64)) - BigInt(1), nr1 = BigInt(1), nr2 = BigInt(4);
+    cols.forEach(function (name) {
+      var ci = colIdx(t, name), v = ci < 0 ? null : vals[ci];
+      if (v === null || v === undefined) { nr1 = (nr1 ^ ((nr1 << BigInt(1)) | BigInt(1))) & M; return; }
+      var bytes = [], type = String(t.columns[ci].type).toUpperCase(), w = 0, k;
+      for (k = 0; k < INT_BYTES.length; k++) if (INT_BYTES[k][0].test(type)) { w = INT_BYTES[k][1]; break; }
+      if (w && isNum(v)) {
+        var u = BigInt.asUintN(w * 8, BigInt(Math.trunc(nv(v))));
+        for (k = 0; k < w; k++) bytes.push(Number((u >> BigInt(8 * k)) & BigInt(255)));
+      } else bytes = Array.from(new TextEncoder().encode(toText(v)));
+      bytes.forEach(function (b) { nr1 = (nr1 ^ ((((nr1 & BigInt(63)) + nr2) * BigInt(b) + (nr1 << BigInt(8))) & M)) & M; nr2 += BigInt(3); });
+    });
+    return Number(BigInt.asUintN(32, nr1));
+  }
+  // Số thứ tự (từ 0) của phân vùng chứa dòng; ném lỗi "Table has no partition for value …" nếu không có
+  function partitionIndex(t, vals) {
+    var sp = t.part, n = sp.parts.length, i, key;
+    if (sp.type === 'HASH' || sp.type === 'KEY') {
+      var h = sp.type === 'HASH' ? partNum(ev(partAst(sp.expr), partEnv(t, vals))) : keyHash(t, sp, vals);
+      if (h === null) return 0;
+      if (sp.linear) {
+        var mask = 1; while (mask < n) mask *= 2; mask -= 1;
+        var id = h & mask;
+        return id >= n ? h & (((mask + 1) >> 1) - 1) : id;
+      }
+      return Math.abs(h % n);
+    }
+    key = sp.cols ? sp.cols.map(function (c) { return vals[colIdx(t, c)]; }) : [ev(partAst(sp.expr), partEnv(t, vals))];
+    for (i = 0; i < n; i++) {
+      var d = sp.parts[i];
+      if (sp.type === 'RANGE') { if (cmpTuple(key, d.lt.map(partValue)) < 0) return i; }
+      else if (d.inn.some(function (tuple) { return cmpTuple(key, tuple.map(partValue)) === 0; })) return i;
+    }
+    return partError('Table has no partition for value ' + (sp.cols ? 'from column_list' : key[0] === null ? 'NULL' : toText(key[0])));
+  }
+  function partFit(t) { t.rows.forEach(function (r) { partitionIndex(t, r.v); }); }
+
+  // Kiểm tra và chuẩn hoá định nghĩa phân vùng (dùng cho CREATE TABLE và ALTER TABLE … PARTITION)
+  function partNormalize(t, sp) {
+    var type = sp.type, seen = {}, width = sp.cols ? sp.cols.length : 1, i;
+    partColumns(t, sp).forEach(function (c) {
+      if (colIdx(t, c) < 0) fail(sp.cols ? 'Field in list of fields for partition function not found in table' : "Unknown column '" + c + "' in 'partition function'");
+    });
+    if (type === 'HASH' || type === 'KEY') {
+      if (sp.parts.length && sp.n && sp.n !== sp.parts.length) fail('Wrong number of partitions defined, mismatch with previous setting');
+      if (!sp.parts.length) { var cnt = Math.max(1, sp.n || 1); for (i = 0; i < cnt; i++) sp.parts.push({ name: 'p' + i }); }
+    }
+    delete sp.n;
+    if (!sp.parts.length) fail('For ' + type + ' partitions each partition must be defined');
+    sp.parts.forEach(function (d) {
+      var low = d.name.toLowerCase();
+      if (seen[low]) fail('Duplicate partition name ' + d.name);
+      seen[low] = 1;
+      if (type === 'RANGE' && !d.lt) fail('Syntax error: RANGE PARTITIONING requires definition of VALUES LESS THAN for each partition');
+      if (type === 'LIST' && !d.inn) fail('Syntax error: LIST PARTITIONING requires definition of VALUES IN for each partition');
+      if (type !== 'RANGE' && d.lt) fail('Only RANGE PARTITIONING can use VALUES LESS THAN in partition definition');
+      if (type !== 'LIST' && d.inn) fail('Only LIST PARTITIONING can use VALUES IN in partition definition');
+    });
+    if (type === 'RANGE') {
+      var prev = null;
+      sp.parts.forEach(function (d, k) {
+        if (d.lt.length !== width) fail('Inconsistency in usage of column lists for partitioning');
+        var cur = d.lt.map(partValue);
+        if (k < sp.parts.length - 1 && cur.every(function (x) { return x === MAXV; })) fail('MAXVALUE can only be used in last partition definition');
+        if (prev && cmpTuple(prev, cur) >= 0) fail('VALUES LESS THAN value must be strictly increasing for each partition');
+        prev = cur;
+      });
+    }
+    if (type === 'LIST') {
+      var seenV = {};
+      sp.parts.forEach(function (d) {
+        d.inn.forEach(function (tuple) {
+          if (tuple.length !== width) fail('Inconsistency in usage of column lists for partitioning');
+          var vs = tuple.map(partValue), k = rowKey(vs);
+          if (vs.indexOf(MAXV) >= 0) fail('MAXVALUE cannot be used in LIST partitioning');
+          if (seenV[k]) fail('Multiple definition of same constant in list partitioning');
+          seenV[k] = 1;
+        });
+      });
+    }
+    // Mọi khoá chính / khoá duy nhất phải chứa tất cả cột dùng để phân vùng
+    var pc = type === 'KEY' && !sp.cols.length ? [] : partColumns(t, sp);
+    if (pc.length) {
+      var sets = [];
+      if (t.pk.length) sets.push({ pk: true, cols: t.pk });
+      t.columns.forEach(function (c) { if (c.unique) sets.push({ cols: [c.name] }); });
+      (t.uniques || []).forEach(function (u) { sets.push({ cols: u }); });
+      Object.keys(db.indexes).forEach(function (k) { var x = db.indexes[k]; if (x.unique && x.table.toLowerCase() === t.name.toLowerCase()) sets.push({ cols: x.columns }); });
+      sets.forEach(function (s) {
+        var have = s.cols.map(function (c) { return String(c).toLowerCase(); });
+        if (!pc.every(function (c) { return have.indexOf(c) >= 0; })) fail('A ' + (s.pk ? 'PRIMARY KEY' : 'UNIQUE INDEX') + " must include all columns in the table's partitioning function (prefixed columns are not considered)");
+      });
+    }
+  }
+  function partSet(t, sp) { partNormalize(t, sp); t.part = sp; partFit(t); }
+  function partNames(t, names, msg) {
+    var idx = [];
+    names.forEach(function (nm) {
+      var k = -1;
+      t.part.parts.forEach(function (d, i) { if (d.name.toLowerCase() === String(nm).toLowerCase()) k = i; });
+      if (k < 0) fail(msg(nm));
+      if (idx.indexOf(k) < 0) idx.push(k);
+    });
+    return idx.sort(function (a, b) { return a - b; });
+  }
+  function unknownPart(t) { return function (nm) { return "Unknown partition '" + nm + "' in table '" + t.name + "'"; }; }
+  // Các dòng của bảng theo thứ tự phân vùng (như MySQL quét lần lượt p0, p1, …); names = PARTITION (p0, p1) trong FROM
+  function partRows(t, names) {
+    if (!t.part) { if (names) fail('PARTITION () clause on non partitioned table'); return t.rows; }
+    var want = names ? partNames(t, names, unknownPart(t)) : null;
+    var tagged = t.rows.map(function (r, pos) { var i; try { i = partitionIndex(t, r.v); } catch (e) { i = t.part.parts.length; } return { r: r, i: i, pos: pos }; });
+    if (want) tagged = tagged.filter(function (x) { return want.indexOf(x.i) >= 0; });
+    tagged.sort(function (a, b) { return a.i - b.i || a.pos - b.pos; });
+    return tagged.map(function (x) { return x.r; });
+  }
+  function moveRows(t, rows) {
+    var ri = ridIdx(t);
+    rows.forEach(function (r) { insertSorted(t, { r: ri >= 0 ? Math.trunc(nv(r.v[ri])) : nextRid(t), v: r.v }); });
+  }
+  function execAlterPart(st) {
+    var t = table(st.table), sp = t.part, idx, i;
+    if (st.op === 'repartition') { partSet(t, st.spec); return null; }
+    if (!sp) fail('Partition management on a not partitioned table is not possible');
+    var rl = sp.type === 'RANGE' || sp.type === 'LIST';
+    var inSet = function (list) { return function (r) { return list.indexOf(partitionIndex(t, r.v)) >= 0; }; };
+    switch (st.op) {
+      case 'remove': delete t.part; return null;
+      case 'noop': if (st.names) partNames(t, st.names, unknownPart(t)); return null;
+      case 'add':
+        if (st.defs.length) sp.parts = sp.parts.concat(st.defs);
+        else if (!rl) { for (i = 0; i < st.n; i++) sp.parts.push({ name: 'p' + sp.parts.length }); }
+        else fail('For ' + sp.type + ' partitions each partition must be defined');
+        partNormalize(t, sp); return null;
+      case 'drop':
+        if (!rl) fail('DROP PARTITION can only be used on RANGE/LIST partitions');
+        idx = partNames(t, st.names, function () { return 'Error in list of partitions to DROP'; });
+        if (idx.length >= sp.parts.length) fail('Cannot remove all partitions, use DROP TABLE instead');
+        t.rows = t.rows.filter(function (r) { return idx.indexOf(partitionIndex(t, r.v)) < 0; });
+        sp.parts = sp.parts.filter(function (d, k) { return idx.indexOf(k) < 0; });
+        return null;
+      case 'truncate':
+        idx = st.all ? sp.parts.map(function (d, k) { return k; }) : partNames(t, st.names, unknownPart(t));
+        t.rows = t.rows.filter(function (r) { return !inSet(idx)(r); });
+        return null;
+      case 'coalesce':
+        if (rl) fail('COALESCE PARTITION can only be used on HASH/KEY partitions');
+        if (st.n < 1) fail('At least one partition must be coalesced');
+        if (st.n >= sp.parts.length) fail('Cannot remove all partitions, use DROP TABLE instead');
+        sp.parts.length -= st.n; return null;
+      case 'reorganize':
+        if (!rl) fail('REORGANIZE PARTITION can only be used on RANGE/LIST partitions');
+        idx = partNames(t, st.names, function () { return 'Error in list of partitions to REORGANIZE'; });
+        if (sp.type === 'RANGE') for (i = 1; i < idx.length; i++) if (idx[i] !== idx[i - 1] + 1) fail('Error in list of partitions to REORGANIZE');
+        var wasLast = idx[idx.length - 1] === sp.parts.length - 1;
+        var oldBound = sp.type === 'RANGE' ? sp.parts[idx[idx.length - 1]].lt.map(partValue) : null;
+        var keep = sp.parts.filter(function (d, k) { return idx.indexOf(k) < 0; });
+        Array.prototype.splice.apply(keep, [idx[0], 0].concat(st.defs));
+        sp.parts = keep;
+        partNormalize(t, sp);
+        if (oldBound) {
+          var c = cmpTuple(st.defs[st.defs.length - 1].lt.map(partValue), oldBound);
+          if (wasLast ? c < 0 : c !== 0) fail('Reorganize of range partitions cannot change total ranges except for last partition where it can extend the range');
+        }
+        partFit(t); return null;
+      case 'exchange':
+        var t2 = table(st.table2);
+        if (t2 === t) fail('Cannot exchange a table with itself');
+        if (t2.part) fail("Table to exchange with partition is partitioned: '" + t2.name + "'");
+        if (t.columns.length !== t2.columns.length || t.columns.some(function (c2, k) { return c2.name.toLowerCase() !== t2.columns[k].name.toLowerCase(); })) fail('Tables have different definitions');
+        idx = partNames(t, [st.name], unknownPart(t));
+        if (st.validate) t2.rows.forEach(function (r) { var k; try { k = partitionIndex(t, r.v); } catch (e) { k = -1; } if (k !== idx[0]) fail('Found a row that does not match the partition'); });
+        var mine = t.rows.filter(inSet(idx)), theirs = t2.rows;
+        t.rows = t.rows.filter(function (r) { return !inSet(idx)(r); });
+        t2.rows = [];
+        moveRows(t2, mine); moveRows(t, theirs);
+        return null;
+    }
+    fail('unsupported partition operation');
+  }
+  function renamePartColumn(sp, from, to) {
+    var low = String(from).toLowerCase();
+    if (sp.cols) sp.cols = sp.cols.map(function (c) { return c.toLowerCase() === low ? to : c; });
+    if (sp.expr) sp.expr = sp.expr.replace(new RegExp('`?\\b' + String(from).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b`?', 'gi'), to);
+  }
+
+  // information_schema.PARTITIONS (mô phỏng các cột chính)
+  var PART_COLS = ['TABLE_CATALOG', 'TABLE_SCHEMA', 'TABLE_NAME', 'PARTITION_NAME', 'SUBPARTITION_NAME', 'PARTITION_ORDINAL_POSITION', 'SUBPARTITION_ORDINAL_POSITION', 'PARTITION_METHOD', 'SUBPARTITION_METHOD', 'PARTITION_EXPRESSION', 'SUBPARTITION_EXPRESSION', 'PARTITION_DESCRIPTION', 'TABLE_ROWS', 'AVG_ROW_LENGTH', 'DATA_LENGTH', 'MAX_DATA_LENGTH', 'INDEX_LENGTH', 'DATA_FREE', 'CREATE_TIME', 'UPDATE_TIME', 'CHECK_TIME', 'CHECKSUM', 'PARTITION_COMMENT', 'NODEGROUP', 'TABLESPACE_NAME'];
+  function infoPartitions(alias) {
+    var rows = [], tick = function (c) { return '`' + c + '`'; };
+    function row(t, d, pos, n) {
+      var sp = t.part, method = null, expr = null, desc = null;
+      if (d) {
+        method = (sp.linear ? 'LINEAR ' : '') + sp.type + (sp.cols && (sp.type === 'RANGE' || sp.type === 'LIST') ? ' COLUMNS' : '');
+        expr = sp.cols ? sp.cols.map(tick).join(',') : sp.expr;
+        if (d.lt) desc = d.lt.join(',');
+        if (d.inn) desc = d.inn.map(function (tp) { return tp.length > 1 ? '(' + tp.join(',') + ')' : tp[0]; }).join(',');
+      }
+      var vals = ['def', 'mnha', t.name, d ? d.name : null, null, d ? pos : null, null, method, null, expr, null, desc, n, 0, 0, 0, 0, 0, null, null, null, null, '', null, null];
+      return vals;
+    }
+    Object.keys(db.tables).sort().forEach(function (k) {
+      var t = db.tables[k], sp = t.part;
+      if (!sp) { rows.push(row(t, null, 0, t.rows.length)); return; }
+      var counts = sp.parts.map(function () { return 0; });
+      t.rows.forEach(function (r) { var i; try { i = partitionIndex(t, r.v); } catch (e) { return; } counts[i]++; });
+      sp.parts.forEach(function (d, i) { rows.push(row(t, d, i + 1, counts[i])); });
+    });
+    return { cols: PART_COLS.map(function (c) { return { t: alias, n: c.toLowerCase(), orig: c, aff: 'B', collate: 'BINARY', star: true }; }), rows: rows };
+  }
+
+  // ───── REGEXP / RLIKE kiểu MySQL: không phân biệt hoa thường, hiểu lớp ký tự POSIX ([[:alpha:]], [[:<:]] …) ─────
+  var POSIX_CLASS = { alpha: 'a-zA-Z', digit: '0-9', alnum: 'a-zA-Z0-9', upper: 'A-Z', lower: 'a-z', space: '\\s', blank: ' \\t', punct: '!-\\/:-@\\[-`{-~', cntrl: '\\x00-\\x1f\\x7f', xdigit: '0-9A-Fa-f', print: '\\x20-\\x7e', graph: '\\x21-\\x7e', word: '\\w' };
+  var regexCache = {}, regexCount = 0;
+  // matchType: chuỗi cờ của MySQL — c (phân biệt hoa thường), i (không phân biệt), m (nhiều dòng), n ('.' khớp cả xuống dòng), u (bỏ qua)
+  function mysqlRegex(pattern, matchType, global) {
+    var flags = 'i', mt = String(matchType || ''), i;
+    for (i = 0; i < mt.length; i++) {
+      switch (mt.charAt(i)) {
+        case 'c': flags = flags.replace('i', ''); break;
+        case 'i': if (flags.indexOf('i') < 0) flags += 'i'; break;
+        case 'm': if (flags.indexOf('m') < 0) flags += 'm'; break;
+        case 'n': if (flags.indexOf('s') < 0) flags += 's'; break;
+        case 'u': break;
+        default: fail('Invalid match type: ' + mt);
+      }
+    }
+    if (global) flags += 'g';
+    var key = flags + '/' + pattern;
+    if (regexCache[key]) return regexCache[key];
+    var src = String(pattern).replace(/\[\[:[<>]:\]\]/g, '\\b').replace(/\[:([a-z]+):\]/g, function (x, name) { return Object.prototype.hasOwnProperty.call(POSIX_CLASS, name) ? POSIX_CLASS[name] : x; });
+    var re;
+    try { re = new RegExp(src, flags); } catch (e) { fail('Illegal argument to a regular expression: ' + pattern); }
+    if (regexCount++ > 500) { regexCache = {}; regexCount = 0; }
+    return (regexCache[key] = re);
+  }
+  function matchRegexp(s, p) {
+    if (s === null || p === null) return null;
+    return mysqlRegex(toText(p)).test(toText(s)) ? 1 : 0;
+  }
+
   function ev(n, c) {
     var l, r, la, ra, d, v;
     switch (n.k) {
@@ -903,7 +1294,7 @@
         }
         return hasNull ? null : (n.not ? 1 : 0);
       case 'like':
-        v = matchLike(ev(n.e, c), ev(n.pat, c), n.esc ? ev(n.esc, c) : undefined, n.glob);
+        v = n.regex ? matchRegexp(ev(n.e, c), ev(n.pat, c)) : matchLike(ev(n.e, c), ev(n.pat, c), n.esc ? ev(n.esc, c) : undefined, n.glob);
         return v === null ? null : (n.not ? (v ? 0 : 1) : v);
       case 'case':
         if (n.base) {
@@ -1131,6 +1522,8 @@
           return '%';
         });
     }
+    var ext = hooks.func && hooks.func(name, a.map(unwrap));
+    if (ext) return typeof ext.v === 'number' && !Number.isInteger(ext.v) ? mkReal(ext.v) : ext.v;
     fail('no such function: ' + name);
   }
 
@@ -1211,6 +1604,7 @@
   function loadSource(node, outerEnv, scope) {
     if (node.k === 'tbl') {
       var low = node.name.toLowerCase(), al = (node.alias || node.name).toLowerCase();
+      if (node.schema && /^information_schema$/i.test(node.schema) && low === 'partitions' && !db.tables[low]) return infoPartitions(al);
       if (scope && scope[low]) {
         var ct = scope[low];
         var cols = ct.cols.map(function (c) { return { t: al, n: c.name.toLowerCase(), orig: c.name, aff: c.aff || 'B', collate: c.collate || 'BINARY', star: true }; });
@@ -1227,7 +1621,7 @@
       if (ri < 0) tcols.push({ t: al, n: 'rowid', orig: 'rowid', aff: 'I', collate: 'BINARY', star: false });
       return {
         cols: tcols,
-        rows: t.rows.map(function (r) { return ri < 0 ? r.v.concat([r.r]) : r.v.slice(); })
+        rows: partRows(t, node.parts).map(function (r) { return ri < 0 ? r.v.concat([r.r]) : r.v.slice(); })
       };
     }
     if (node.k === 'subtbl') {
@@ -1511,7 +1905,96 @@
       if (r2 !== null && !toBool(r2)) fail('CHECK constraint failed: ' + t.name);
     }
   }
-  function putRow(t, vals, rid, act, exclude, upsertFn) {
+  // Khoá ngoại và trigger: chỉ hoạt động khi chế độ MySQL bật (fkOn / db.triggers)
+  var fkOn = false, hooks = {}, firing = [];
+  function fkList() {
+    var out = [];
+    Object.keys(db.tables).forEach(function (k) { (db.tables[k].fks || []).forEach(function (f) { out.push({ child: db.tables[k], fk: f }); }); });
+    return out;
+  }
+  function fkIdx(child, fk) {
+    var parent = db.tables[fk.ref.toLowerCase()];
+    if (!parent) fail('foreign key: no such table: ' + fk.ref);
+    var refs = fk.refCols || parent.pk;
+    var c = fk.cols.map(function (n) { return colIdx(child, n); }), p = refs.map(function (n) { return colIdx(parent, n); });
+    if (!c.length || c.length !== p.length || c.indexOf(-1) >= 0 || p.indexOf(-1) >= 0) fail('foreign key mismatch: ' + child.name + ' -> ' + parent.name);
+    return { parent: parent, c: c, p: p };
+  }
+  function keyAt(vals, idx) {
+    var k = [];
+    for (var i = 0; i < idx.length; i++) { var v = vals[idx[i]]; if (v === null) return null; k.push(typeof v === 'string' ? nocase(v) : v); }
+    return rowKey(k);
+  }
+  function fkCheckRows(t, rows) {
+    if (!fkOn) return;
+    (t.fks || []).forEach(function (f) {
+      var x = fkIdx(t, f), have = {};
+      x.parent.rows.forEach(function (r) { var k = keyAt(r.v, x.p); if (k !== null) have[k] = 1; });
+      rows.forEach(function (row) {
+        if (t.rows.indexOf(row) < 0) return;
+        var k = keyAt(row.v, x.c);
+        if (k !== null && !have[k]) fail('FOREIGN KEY constraint failed: ' + t.name + '(' + f.cols.join(',') + ') -> ' + x.parent.name);
+      });
+    });
+  }
+  // changes: [{ old: [giá trị cũ], now: [giá trị mới] | null nếu bị xoá }] của bảng cha
+  function fkPropagate(parent, changes, depth) {
+    if (!fkOn || !changes.length) return;
+    if (depth > 15) fail('foreign key: cascade quá sâu');
+    fkList().forEach(function (e) {
+      if (e.fk.ref.toLowerCase() !== parent.name.toLowerCase()) return;
+      var child = e.child, x = fkIdx(child, e.fk), map = {}, have = {}, any = false;
+      parent.rows.forEach(function (r) { var k = keyAt(r.v, x.p); if (k !== null) have[k] = 1; });
+      changes.forEach(function (ch) {
+        var k = keyAt(ch.old, x.p);
+        if (k === null || have[k] || (ch.now && keyAt(ch.now, x.p) === k)) return;
+        map[k] = ch; any = true;
+      });
+      if (!any) return;
+      var down = [], kept = [];
+      child.rows.forEach(function (row) {
+        var k = keyAt(row.v, x.c), ch = k === null ? null : map[k];
+        if (!ch) { kept.push(row); return; }
+        var rule = ch.now ? e.fk.onUpdate : e.fk.onDelete;
+        if (rule === 'CASCADE' && !ch.now) { down.push({ old: row.v, now: null }); return; }
+        if (rule !== 'CASCADE' && rule !== 'SET NULL') fail('FOREIGN KEY constraint failed: ' + child.name + ' đang tham chiếu ' + parent.name);
+        var old = row.v.slice();
+        x.c.forEach(function (ci, i) {
+          if (rule === 'SET NULL' && child.columns[ci].notNull) fail('NOT NULL constraint failed: ' + child.name + '.' + child.columns[ci].name);
+          row.v[ci] = rule === 'SET NULL' ? null : ch.now[x.p[i]];
+        });
+        down.push({ old: old, now: row.v }); kept.push(row);
+      });
+      child.rows = kept;
+      fkPropagate(child, down, depth + 1);
+    });
+  }
+  function triggersFor(t, timing, event) {
+    var all = db.triggers || {};
+    return Object.keys(all).map(function (k) { return all[k]; }).filter(function (g) {
+      return g.table.toLowerCase() === t.name.toLowerCase() && g.timing === timing && g.event === event;
+    });
+  }
+  // Chạy trigger; BEFORE INSERT/UPDATE được phép sửa NEW (ghi ngược vào vals)
+  function fire(list, t, oldVals, newVals, canSet) {
+    if (!list.length || !hooks.trigger) return;
+    function obj(v) { if (!v) return null; var o = {}; t.columns.forEach(function (c, i) { o[c.name.toLowerCase()] = unwrap(v[i]); }); return o; }
+    var k = t.name.toLowerCase();
+    if (firing.length > 15) fail('trigger lồng nhau quá sâu');
+    firing.push(k);
+    try {
+      list.forEach(function (g) {
+        var o = obj(oldVals), n = obj(newVals), before = obj(newVals);
+        hooks.trigger(g, o, n);
+        if (canSet) t.columns.forEach(function (c, i) { var l = c.name.toLowerCase(); if (n[l] !== before[l]) newVals[i] = applyAff(n[l], affinity(c.type)); });
+      });
+    } finally { firing.pop(); }
+  }
+  function guardMutation(name) {
+    if (firing.indexOf(String(name).toLowerCase()) >= 0) fail('trigger không được sửa chính bảng đang kích hoạt nó: ' + name);
+  }
+
+  function putRow(t, vals, rid, act, exclude, upsertFn, removed) {
     var i;
     for (i = 0; i < t.columns.length; i++) {
       if (t.columns[i].notNull && vals[i] === null) {
@@ -1523,6 +2006,7 @@
         }
       }
     }
+    if (t.part) { try { partitionIndex(t, vals); } catch (e) { if (act === 'IGNORE' && e.partition) return null; throw e; } }
     checkConstraints(t, vals);
     var confs = findConflicts(t, vals, rid, exclude);
     if (confs.length) {
@@ -1531,7 +2015,7 @@
       if (act === 'REPLACE') {
         for (i = 0; i < confs.length; i++) {
           var p = findRowPos(t, confs[i].row);
-          if (p >= 0) t.rows.splice(p, 1);
+          if (p >= 0) { var gone = t.rows.splice(p, 1)[0]; if (removed) removed.push({ old: gone.v, now: null }); }
         }
       } else {
         fail(confs[0].msg);
@@ -1556,6 +2040,8 @@
   }
 
   function execInsert(st) {
+    guardMutation(st.table);
+    var updatedRows = [];
     var t = table(st.table), ri = ridIdx(t), colNames = st.cols || t.columns.map(function (c) { return c.name; });
     var cIdx = colNames.map(function (n) { var idx = colIdx(t, n); if (idx < 0) fail('table ' + t.name + ' has no column named ' + n); return idx; });
     var rawRows;
@@ -1570,12 +2056,21 @@
       if (sr.cols.length !== cIdx.length) fail('table ' + t.name + ' has ' + cIdx.length + ' columns but ' + sr.cols.length + ' values were supplied');
       rawRows = sr.rows;
     }
-    var retRows = [], inserted = 0;
+    var retRows = [], inserted = 0, written_ = [], changes = [];
+    var bi = triggersFor(t, 'BEFORE', 'INSERT'), ai = triggersFor(t, 'AFTER', 'INSERT');
+    var autoCols = []; t.columns.forEach(function (c, ci) { if (c.auto) autoCols.push(ci); });
     rawRows.forEach(function (valsIn) {
+      var autoVal = null;
       var vals = t.columns.map(function (c) { return applyAff(defaultOf(c), affinity(c.type)); });
       if (!st.defVals) {
         for (var i = 0; i < cIdx.length; i++) vals[cIdx[i]] = applyAff(valsIn[i], affinity(t.columns[cIdx[i]].type));
       }
+      fire(bi, t, null, vals, true);
+      autoCols.forEach(function (ci) {
+        var seq = t.autoSeq || (t.autoSeq = {}), nm = t.columns[ci].name, cur = vals[ci] === null ? 0 : Math.trunc(nv(toNum(vals[ci])));
+        if (cur === 0) { vals[ci] = (seq[nm] || 0) + 1; seq[nm] = vals[ci]; autoVal = vals[ci]; }
+        else if (cur > (seq[nm] || 0)) seq[nm] = cur;
+      });
       var rid = ri >= 0 && vals[ri] !== null ? Math.trunc(nv(toNum(vals[ri]))) : nextRid(t);
       if (ri >= 0) vals[ri] = rid;
       var upsertFn = st.upserts && st.upserts.length ? function (conf, newVals) {
@@ -1594,21 +2089,31 @@
           upd[si] = nv2;
           if (si === ri) newRid = nv2 === null ? targetRow.r : Math.trunc(nv(toNum(nv2)));
         });
-        return putRow(t, upd, newRid, 'ABORT', targetRow, null);
+        var oldV = targetRow.v;
+        fire(triggersFor(t, 'BEFORE', 'UPDATE'), t, oldV, upd, true);
+        var done = putRow(t, upd, newRid, 'ABORT', targetRow, null);
+        if (done) { changes.push({ old: oldV, now: done.v }); fire(triggersFor(t, 'AFTER', 'UPDATE'), t, oldV, done.v, false); }
+        updatedRows.push(done); return done;
       } : null;
-      var written = putRow(t, vals, rid, st.act, null, upsertFn);
+      var upsertsBefore = updatedRows.length;
+      var written = putRow(t, vals, rid, st.act, null, upsertFn, changes);
       if (written) {
-        inserted++; lastRowid = written.r;
+        written_.push(written);
+        if (updatedRows.length === upsertsBefore) fire(ai, t, null, written.v, false);
+        inserted++; lastRowid = autoVal !== null ? autoVal : written.r;
         var k = t.name.toLowerCase();
         if (t.columns.some(function (c) { return c.ai; })) db.seq[k] = Math.max(db.seq[k] || 0, written.r);
         if (st.ret) retRows.push(evalReturning(t, written, st.ret));
       }
     });
+    fkPropagate(t, changes, 0);
+    fkCheckRows(t, written_);
     lastChanges = inserted; totalChanges += inserted;
     return st.ret ? { cols: retColNames(t, st.ret), rows: retRows } : null;
   }
 
   function execUpdate(st) {
+    guardMutation(st.table);
     var t = table(st.table), ri = ridIdx(t), al = (st.alias || t.name).toLowerCase();
     var tcols = t.columns.map(function (c) { return { t: al, n: c.name.toLowerCase(), orig: c.name, aff: affinity(c.type), collate: c.collate || 'BINARY', star: true }; });
     if (ri < 0) tcols.push({ t: al, n: 'rowid', orig: 'rowid', aff: 'I', collate: 'BINARY', star: false });
@@ -1618,7 +2123,8 @@
       var env = { cols: tcols, vals: vals, parent: null };
       if (!st.where || toBool(ev(st.where, { env: env, group: null, ali: null, scope: null })) === true) targets.push({ row: row, env: env });
     });
-    var updated = 0, retRows = [];
+    var updated = 0, retRows = [], changes = [], done_ = [];
+    var bu = triggersFor(t, 'BEFORE', 'UPDATE'), au = triggersFor(t, 'AFTER', 'UPDATE');
     targets.forEach(function (item) {
       var row = item.row, vals = row.v.slice(), newRid = row.r;
       st.sets.forEach(function (s) {
@@ -1628,26 +2134,37 @@
         if (si === ri) newRid = v === null ? nextRid(t) : Math.trunc(nv(toNum(v)));
       });
       if (ri >= 0) vals[ri] = newRid;
-      var w = putRow(t, vals, newRid, st.act, row, null);
+      fire(bu, t, row.v, vals, true);
+      if (ri >= 0) newRid = vals[ri] === null ? row.r : Math.trunc(nv(toNum(vals[ri])));
+      var w = putRow(t, vals, newRid, st.act, row, null, changes);
+      if (w) { changes.push({ old: row.v, now: w.v }); done_.push(w); fire(au, t, row.v, w.v, false); }
       if (w) { updated++; if (st.ret) retRows.push(evalReturning(t, w, st.ret)); }
     });
+    fkPropagate(t, changes, 0);
+    fkCheckRows(t, done_);
     lastChanges = updated; totalChanges += updated;
     return st.ret ? { cols: retColNames(t, st.ret), rows: retRows } : null;
   }
 
   function execDelete(st) {
+    guardMutation(st.table);
     var t = table(st.table), ri = ridIdx(t), al = (st.alias || t.name).toLowerCase();
     var tcols = t.columns.map(function (c) { return { t: al, n: c.name.toLowerCase(), orig: c.name, aff: affinity(c.type), collate: c.collate || 'BINARY', star: true }; });
     if (ri < 0) tcols.push({ t: al, n: 'rowid', orig: 'rowid', aff: 'I', collate: 'BINARY', star: false });
-    var kept = [], deleted = 0, retRows = [];
+    var kept = [], deleted = 0, retRows = [], gone = [];
+    var bd = triggersFor(t, 'BEFORE', 'DELETE'), ad = triggersFor(t, 'AFTER', 'DELETE');
     t.rows.forEach(function (row) {
       var vals = ri < 0 ? row.v.concat([row.r]) : row.v.slice();
       var env = { cols: tcols, vals: vals, parent: null };
       if (!st.where || toBool(ev(st.where, { env: env, group: null, ali: null, scope: null })) === true) {
         deleted++; if (st.ret) retRows.push(evalReturning(t, row, st.ret));
+        fire(bd, t, row.v, null, false); gone.push({ old: row.v, now: null });
       } else kept.push(row);
     });
-    t.rows = kept; lastChanges = deleted; totalChanges += deleted;
+    t.rows = kept;
+    gone.forEach(function (g) { fire(ad, t, g.old, null, false); });
+    fkPropagate(t, gone, 0);
+    lastChanges = deleted; totalChanges += deleted;
     return st.ret ? { cols: retColNames(t, st.ret), rows: retRows } : null;
   }
 
@@ -1681,7 +2198,20 @@
         var seenC = {};
         st.cols.forEach(function (c) { var l = c.name.toLowerCase(); if (seenC[l]) fail('duplicate column name: ' + c.name); seenC[l] = 1; });
         db.tables[tk] = { name: st.name, columns: st.cols, pk: st.pk, uniques: st.uniques, checks: st.checks, rows: [] };
+        if (st.fks.length) db.tables[tk].fks = st.fks;
+        if (fkOn) st.fks.forEach(function (f) { fkIdx(db.tables[tk], f); });
+        if (st.part) { try { partSet(db.tables[tk], st.part); } catch (e) { delete db.tables[tk]; throw e; } }
         return null;
+      case 'alterPart': return execAlterPart(st);
+      case 'alterAddFk':
+        var ft = table(st.table);
+        ft.fks = (ft.fks || []).concat([st.fk]);
+        if (fkOn) { fkIdx(ft, st.fk); fkCheckRows(ft, ft.rows.slice()); }
+        return null;
+      case 'alterDropFk':
+        var dt_ = table(st.table), left = (dt_.fks || []).filter(function (f) { return String(f.name).toLowerCase() !== st.name.toLowerCase(); });
+        if (left.length === (dt_.fks || []).length) fail('no such foreign key: ' + st.name);
+        dt_.fks = left; return null;
       case 'createTableAs':
         var tk2 = st.name.toLowerCase();
         if (db.tables[tk2]) { if (st.ifNot) return null; fail('table ' + st.name + ' already exists'); }
@@ -1715,7 +2245,9 @@
         var dk = st.name.toLowerCase();
         if (st.kind === 'table') {
           if (!db.tables[dk]) { if (st.ifExists) return null; fail('no such table: ' + st.name); }
+          if (fkOn && fkList().some(function (e) { return e.fk.ref.toLowerCase() === dk && e.child !== db.tables[dk]; })) fail('FOREIGN KEY constraint failed: bảng ' + st.name + ' đang được bảng khác tham chiếu');
           delete db.tables[dk];
+          Object.keys(db.triggers || {}).forEach(function (x) { if (db.triggers[x].table.toLowerCase() === dk) delete db.triggers[x]; });
           Object.keys(db.indexes).forEach(function (x) { if (db.indexes[x].table.toLowerCase() === dk) delete db.indexes[x]; });
         } else if (st.kind === 'index') {
           if (!db.indexes[dk]) { if (st.ifExists) return null; fail('no such index: ' + st.name); }
@@ -1728,12 +2260,19 @@
       case 'alterRename':
         var atk = st.table.toLowerCase(), at = table(st.table), nk = st.to.toLowerCase();
         if (db.tables[nk]) fail('there is already another table or index with this name: ' + st.to);
+        fkList().forEach(function (e) { if (e.fk.ref.toLowerCase() === atk) e.fk.ref = st.to; });
+        Object.keys(db.triggers || {}).forEach(function (x) { if (db.triggers[x].table.toLowerCase() === atk) db.triggers[x].table = st.to; });
         delete db.tables[atk]; at.name = st.to; db.tables[nk] = at;
         Object.keys(db.indexes).forEach(function (x) { if (db.indexes[x].table.toLowerCase() === atk) db.indexes[x].table = st.to; });
         return null;
       case 'alterRenameCol':
         var at2 = table(st.table), ci2 = colIdx(at2, st.old);
         if (ci2 < 0) fail('no such column: ' + st.old);
+        var was = st.old.toLowerCase(), ren = function (n) { return String(n).toLowerCase() === was ? st.to : n; };
+        at2.pk = at2.pk.map(ren); at2.uniques = at2.uniques.map(function (u) { return u.map(ren); });
+        (at2.fks || []).forEach(function (f) { f.cols = f.cols.map(ren); });
+        fkList().forEach(function (e) { if (e.fk.ref.toLowerCase() === at2.name.toLowerCase() && e.fk.refCols) e.fk.refCols = e.fk.refCols.map(ren); });
+        if (at2.part) renamePartColumn(at2.part, st.old, st.to);
         at2.columns[ci2].name = st.to;
         return null;
       case 'alterAddCol':
@@ -1747,6 +2286,7 @@
       case 'alterDropCol':
         var at4 = table(st.table), ci4 = colIdx(at4, st.col);
         if (ci4 < 0) fail('no such column: ' + st.col);
+        if (at4.part && partColumns(at4, at4.part).indexOf(st.col.toLowerCase()) >= 0) fail('Field in list of fields for partition function not found in table');
         if (at4.columns.length <= 1) fail('cannot drop column "' + st.col + '": table must have at least one column');
         at4.columns.splice(ci4, 1);
         at4.rows.forEach(function (r) { r.v.splice(ci4, 1); });
@@ -1800,7 +2340,9 @@
       t.name = t.name || k; t.pk = t.pk || []; t.uniques = t.uniques || []; t.checks = t.checks || [];
       t.columns = (t.columns || []).map(function (c) {
         if (c.primary && t.pk.indexOf(c.name) < 0) t.pk.push(c.name);
-        return { name: c.name, type: c.type || '', notNull: !!c.notNull, primary: !!c.primary, unique: !!c.unique, ai: !!c.ai, dflt: c.dflt !== undefined ? c.dflt : (c.defaultValue !== undefined ? c.defaultValue : null), collate: c.collate || 'BINARY', checks: c.checks || [] };
+        var col = { name: c.name, type: c.type || '', notNull: !!c.notNull, primary: !!c.primary, unique: !!c.unique, ai: !!c.ai, dflt: c.dflt !== undefined ? c.dflt : (c.defaultValue !== undefined ? c.defaultValue : null), collate: c.collate || 'BINARY', checks: c.checks || [] };
+        if (c.auto) col.auto = true;
+        return col;
       });
       if (t.rows && t.rows.length && !Array.isArray(t.rows[0].v)) {
         t.rows = t.rows.map(function (r, idx) { return { r: idx + 1, v: t.columns.map(function (c) { return r[c.name] !== undefined ? r[c.name] : null; }) }; });
@@ -1823,18 +2365,36 @@
   db = load();
   function persist() { /* không ghi ra localStorage — xem SqlDb (public/js/sqlDb.js) lưu CSV lên GitHub */ }
 
+  // Câu lệnh lồng (trigger/function) bị lỗi: khôi phục NGAY TRÊN đối tượng cũ, để câu lệnh bên ngoài (và HANDLER) không giữ tham chiếu chết
+  var level = 0;
+  function restore(snap) {
+    if (!level) { db = snap; return; }
+    Object.keys(db.tables).forEach(function (k) { if (!snap.tables[k]) delete db.tables[k]; });
+    Object.keys(snap.tables).forEach(function (k) {
+      var cur = db.tables[k];
+      if (!cur) db.tables[k] = snap.tables[k];
+      else if (JSON.stringify(cur) !== JSON.stringify(snap.tables[k])) Object.assign(cur, snap.tables[k]);
+    });
+    Object.keys(snap).forEach(function (k) { if (k !== 'tables') db[k] = snap[k]; });
+  }
+
   function execute(src) {
+    if (firing.length && /^\s*(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)\b/i.test(src)) fail('trigger không được dùng lệnh giao dịch');
     var p = makeParser(String(src)), results = [], st;
     while ((st = p.next())) {
-      var isMut = st.k === 'insert' || st.k === 'update' || st.k === 'delete' || st.k === 'createTable' || st.k === 'createTableAs' || st.k === 'createIndex' || st.k === 'createView' || st.k === 'drop' || st.k === 'alterRename' || st.k === 'alterRenameCol' || st.k === 'alterAddCol' || st.k === 'alterDropCol';
+      var isMut = st.k === 'insert' || st.k === 'update' || st.k === 'delete' || st.k === 'createTable' || st.k === 'createTableAs' || st.k === 'createIndex' || st.k === 'createView' || st.k === 'drop' || st.k === 'alterRename' || st.k === 'alterRenameCol' || st.k === 'alterAddCol' || st.k === 'alterDropCol' || st.k === 'alterAddFk' || st.k === 'alterDropFk' || st.k === 'alterPart';
       var snap = isMut ? clone(db) : null;
       var res;
+      var outer = level;
       try {
+        level = outer + 1;
         res = execStmt(st);
       } catch (e) {
-        if (snap) db = snap;
+        level = outer;
+        if (snap) restore(snap);
         throw e;
       }
+      level = outer;
       if (res) {
         results.push({
           columns: res.cols,
@@ -1859,7 +2419,14 @@
 
   root.SqlJs = {
     execute: execute,
+    hooks: hooks,
+    setForeignKeys: function (on) { fkOn = !!on; },
+    // trigger, procedure, function, event, user lưu cùng database (kind: 'triggers' | 'procs' | 'funcs' | 'events' | 'users')
+    routines: function (kind) { return db[kind] || (db[kind] = {}); },
+    hasTable: function (n) { return !!db.tables[String(n).toLowerCase()]; },
+    columns: function (n) { return table(n).columns.map(function (c) { return c.name; }); },
     format: format,
+    regex: mysqlRegex,
     useDatabase: function (k) { storageKey = STORAGE + ':' + String(k || 'default'); db = load(); tx = null; autoTx = false; savepoints = []; lastRowid = 0; lastChanges = 0; totalChanges = 0; },
     reset: function () { db = emptyDb(); tx = null; autoTx = false; savepoints = []; lastRowid = 0; lastChanges = 0; totalChanges = 0; persist(); },
     exportState: function () { return JSON.stringify(db); },
@@ -1870,7 +2437,8 @@
       'SELECT', 'INNER/LEFT/CROSS JOIN', 'RIGHT/FULL/NATURAL JOIN', 'WHERE',
       'IN/EXISTS/scalar subquery', 'GROUP BY', 'HAVING', 'aggregate functions',
       'ORDER BY', 'LIMIT/OFFSET', 'DISTINCT', 'UNION/INTERSECT/EXCEPT',
-      'CTE & WITH RECURSIVE', 'CASE/CAST/BETWEEN/LIKE/GLOB',
+      'CTE & WITH RECURSIVE', 'CASE/CAST/BETWEEN/LIKE/GLOB/REGEXP',
+      'PARTITION BY RANGE/LIST/HASH/KEY', 'ALTER TABLE … PARTITION', 'SELECT … PARTITION (p0)', 'information_schema.PARTITIONS',
       'CREATE/DROP INDEX', 'BEGIN/COMMIT/ROLLBACK', 'SAVEPOINT'
     ]
   };

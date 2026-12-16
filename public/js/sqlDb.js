@@ -61,7 +61,9 @@
             tables[k] = copy;
         });
         var schema = { v: 1, db: { v: st.v, tables: tables, indexes: st.indexes || {}, views: st.views || {}, seq: st.seq || {} } };
-        return { schema: schema, csv: csv, empty: !keys.length && !Object.keys(st.views || {}).length };
+        var routines = 0;
+        ['triggers', 'procs', 'funcs', 'events', 'users'].forEach(function (x) { var n = Object.keys(st[x] || {}).length; if (n) { schema.db[x] = st[x]; routines += n; } });
+        return { schema: schema, csv: csv, empty: !keys.length && !Object.keys(st.views || {}).length && !routines };
     }
     // { schema, csv } (từ GitHub) → chuỗi trạng thái cho SqlJs.importState
     function fromFiles(schema, csv) {
@@ -75,7 +77,9 @@
             });
             tables[k] = t;
         });
-        return JSON.stringify({ v: d.v, tables: tables, indexes: d.indexes || {}, views: d.views || {}, seq: d.seq || {} });
+        var out = { v: d.v, tables: tables, indexes: d.indexes || {}, views: d.views || {}, seq: d.seq || {} };
+        ['triggers', 'procs', 'funcs', 'events', 'users'].forEach(function (x) { if (d[x]) out[x] = d[x]; });
+        return JSON.stringify(out);
     }
     // CSV → { columns, values } để vẽ lưới (dùng cho trang xem database)
     function csvToGrid(text) {

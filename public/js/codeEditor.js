@@ -237,7 +237,7 @@
         } else if (P.lang === 'sql') {
             $('outFiles').innerHTML = '<details open><summary>SQL engine</summary><pre>' + (sqlEngine() === 'sqlite'
                 ? 'SQLite (WebAssembly). Mỗi lần chạy bắt đầu từ database trống và không lưu database. Cú pháp riêng của MySQL sẽ báo lỗi.'
-                : 'MySQL Workbench (chế độ cú pháp MySQL trên engine MNHA, không phải MySQL Server thật). Database được khôi phục từ GitHub trước khi chạy và lưu lại (CSV) ở codes/sql-db/.') + '</pre></details>';
+                : 'MySQL Workbench (chế độ cú pháp MySQL trên engine MNHA, không phải MySQL Server thật). Hỗ trợ DELIMITER, stored procedure, function, trigger và khoá ngoại ở mức cơ bản. Database được khôi phục từ GitHub trước khi chạy và lưu lại (CSV) ở codes/sql-db/.') + '</pre></details>';
         }
         var output = '', sqlTables = [];
         var engine = P.lang === 'sql' && window.SqlEngines ? sqlEngine() : null;
