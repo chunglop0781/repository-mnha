@@ -678,7 +678,9 @@
         var kind = accKw('TABLE') ? 'table' : accKw('INDEX') ? 'index' : accKw('VIEW') ? 'view' : synErr();
         var ife = false; if (accKw('IF')) { expKw('EXISTS'); ife = true; }
         var dn = pName(); if (accOp('.')) dn = pName();
-        return { k: 'drop', kind: kind, name: dn, ifExists: ife };
+        var also = [];
+        while (kind === 'table' && accOp(',')) { var dn2 = pName(); if (accOp('.')) dn2 = pName(); also.push(dn2); }   // DROP TABLE a, b, c
+        return { k: 'drop', kind: kind, name: dn, ifExists: ife, also: also };
       }
       if (accKw('ALTER')) {
         expKw('TABLE'); var at = pName();
@@ -2244,11 +2246,21 @@
       case 'drop':
         var dk = st.name.toLowerCase();
         if (st.kind === 'table') {
-          if (!db.tables[dk]) { if (st.ifExists) return null; fail('no such table: ' + st.name); }
-          if (fkOn && fkList().some(function (e) { return e.fk.ref.toLowerCase() === dk && e.child !== db.tables[dk]; })) fail('FOREIGN KEY constraint failed: bảng ' + st.name + ' đang được bảng khác tham chiếu');
-          delete db.tables[dk];
-          Object.keys(db.triggers || {}).forEach(function (x) { if (db.triggers[x].table.toLowerCase() === dk) delete db.triggers[x]; });
-          Object.keys(db.indexes).forEach(function (x) { if (db.indexes[x].table.toLowerCase() === dk) delete db.indexes[x]; });
+          var names = [st.name].concat(st.also || []), gone = {};
+          names.forEach(function (n) { gone[n.toLowerCase()] = 1; });
+          // kiểm tra tất cả trước (bảng bị bảng NGOÀI danh sách tham chiếu thì không xoá được), rồi mới xoá
+          var todo = [];
+          for (var di = 0; di < names.length; di++) {
+            var nk2 = names[di].toLowerCase();
+            if (!db.tables[nk2]) { if (st.ifExists) continue; fail('no such table: ' + names[di]); }
+            if (fkOn && fkList().some(function (e) { return e.fk.ref.toLowerCase() === nk2 && e.child !== db.tables[nk2] && !gone[e.child.name.toLowerCase()]; })) fail('FOREIGN KEY constraint failed: bảng ' + names[di] + ' đang được bảng khác tham chiếu');
+            todo.push(nk2);
+          }
+          todo.forEach(function (nk2) {
+            delete db.tables[nk2];
+            Object.keys(db.triggers || {}).forEach(function (x) { if (db.triggers[x].table.toLowerCase() === nk2) delete db.triggers[x]; });
+            Object.keys(db.indexes).forEach(function (x) { if (db.indexes[x].table.toLowerCase() === nk2) delete db.indexes[x]; });
+          });
         } else if (st.kind === 'index') {
           if (!db.indexes[dk]) { if (st.ifExists) return null; fail('no such index: ' + st.name); }
           delete db.indexes[dk];

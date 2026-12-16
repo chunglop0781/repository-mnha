@@ -1,6 +1,7 @@
 (function () {
     var P = JSON.parse(document.getElementById('payload').textContent);
     var $ = function (id) { return document.getElementById(id); };
+    if (window.SqlDbPick && P.lang === 'sql') SqlDbPick.init(P);
     var ed = $('editor'), gutter = $('gutter'), termOut = $('termOut'), inputRow = $('inputRow'), inputBox = $('inputBox');
     var info = $('termInfo'), dirty = $('dirty'), btnRun = $('btnRun'), btnStop = $('btnStop');
     var saved = P.content, sid = null, timer = null, since = 0, firstAuto = null;
@@ -212,14 +213,16 @@
     }
     var sqlGrid = window.SqlGrid && window.SqlGrid.grid, sqlTextToTables = window.SqlGrid && window.SqlGrid.fromText;   // dùng chung với trang lịch sử (public/js/sqlGrid.js)
     function sqlEngine() { var s = $('sqlEngine'); return s ? s.value : 'mysql'; }
+    var pickWarn = '';
     function runSourceJs() {
         if (!P.runnable || !window.SourceJs) return;
         if (P.lang !== 'sql' || !window.SqlDb || !window.SqlJs || sqlEngine() === 'sqlite') return runSourceJsNow();
         // SQL: khôi phục database từ GitHub (codes/sql-db, CSV) rồi mới chạy; không lấy được thì KHÔNG chạy (tránh ghi đè database bằng bản rỗng)
         termOut.textContent = ''; $('outFiles').innerHTML = ''; setRunning(true); info.textContent = 'Đang khôi phục database từ codes/sql-db...';
-        SqlDb.load(P.dir || '', P.file).then(function (state) {
+        (window.SqlDbPick ? SqlDbPick.load() : SqlDb.load(P.dir || '', P.file).then(function (state) { return { state: state, warnings: [] }; })).then(function (m) {
             SqlJs.useDatabase((P.dir || 'root') + '/' + (P.file || 'main.sql'));
-            if (state) SqlJs.importState(state);
+            if (m.state) SqlJs.importState(m.state);
+            pickWarn = (m.warnings || []).join(' ');
             runSourceJsNow();
         }).catch(function (e) { setRunning(false); info.innerHTML = '<span class="bad">Không khôi phục được database: ' + esc(e.message) + ' — chưa chạy để khỏi mất dữ liệu.</span>'; });
     }
@@ -246,7 +249,8 @@
             setRunning(false); info.innerHTML = (r.ok ? '<span class="ok">Chạy xong' + secTag(r.durationMs) + '.</span>' : '<span class="bad">' + esc(r.error || 'Có lỗi khi chạy') + '</span>') + ' <span id="sv">Đang lưu lịch sử...</span>' ;
             if (P.lang === 'sql' && engine !== 'sqlite' && r.ok && window.SqlDb && window.SqlJs) {
                 info.insertAdjacentHTML('beforeend', ' <span id="dbsv">Đang lưu database...</span>');
-                SqlDb.save(P.dir || '', P.file, SqlJs.exportState()).then(function (x) { var el = $('dbsv'); if (el) el.textContent = x.saved ? (x.removed ? 'Database trống → đã xoá khỏi codes/sql-db.' : 'Đã lưu database (CSV) ở codes/sql-db.') : 'Database không đổi.'; })
+                (window.SqlDbPick ? SqlDbPick.save(SqlJs.exportState()) : SqlDb.save(P.dir || '', P.file, SqlJs.exportState()).then(function (x) { return { text: x.saved ? (x.removed ? 'Database trống → đã xoá khỏi codes/sql-db.' : 'Đã lưu database (CSV) ở codes/sql-db.') : 'Database không đổi.' }; }))
+                  .then(function (x) { var el = $('dbsv'); if (el) { el.textContent = x.text + (pickWarn ? ' ' + pickWarn : ''); if (x.bad) el.className = 'bad'; } })
                   .catch(function (e) { var el = $('dbsv'); if (el) el.innerHTML = '<span class="bad">Lưu database lỗi: ' + esc(e.message) + '</span>'; });
             }
             api('POST', '/code/' + P.lang + '/client-result', { file: P.file, dir: P.dir, source: source, console: output, tables: sqlTables.length ? sqlTables : undefined, error: r.error || null, durationMs: r.durationMs, exitCode: r.ok ? 0 : 1 })

@@ -81,3 +81,18 @@
 .sql-count{margin-top:4px;font-size:12px;color:#94a3b8}
 /* trang Xem database (SQL): lưới cuộn được như bảng tính */
 #sqlDbApp .sql-wrap{overflow:auto;max-height:70vh;max-width:100%}
+
+/* SQL: 2 tab ở khung soạn (Gõ lệnh | Database chạy) */
+.code-lwrap{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.code-tabs{display:flex;gap:2px;background:#0b1220;border-bottom:1px solid #334155;flex:none}
+.code-tab{background:transparent;color:#94a3b8;border:0;border-bottom:2px solid transparent;padding:7px 14px;font-size:13px;cursor:pointer}
+.code-tab:hover{color:#e2e8f0}.code-tab.on{color:#e2e8f0;border-bottom-color:#38bdf8;background:#0f172a}
+.code-edit{flex:1;display:flex;min-width:0;min-height:0;overflow:hidden}
+.code-edit.hidden,.dbp.hidden{display:none}
+.dbp{flex:1;min-height:0;overflow:auto;background:#0f172a;color:#e2e8f0;padding:12px;font-size:13px}
+.dbp-help,.dbp-note{color:#94a3b8;font-size:12px;line-height:1.5;margin:6px 0}
+.dbp-bar{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.dbp-row{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid #334155;border-radius:8px;margin:6px 0;cursor:pointer;background:#111c33}
+.dbp-row:hover{background:#16233f}.dbp-row input{margin-top:3px;flex:none}
+.dbp-txt{min-width:0}.dbp-name{font-weight:600;word-break:break-all}.dbp-sub{color:#94a3b8;font-size:12px;word-break:break-word}
+.dbp-tag{margin-left:8px;font-size:11px;font-weight:500;background:#0369a1;color:#fff;border-radius:999px;padding:1px 8px}

@@ -34,8 +34,18 @@ block content
                     button(id="btnStop", class="code-btn code-btn-stop hidden") ■ Dừng
         div(class="code-body")
             div(class="code-left")
-                div(class="code-gutter", id="gutter")
-                textarea(id="editor", spellcheck="false", wrap="off")
+                if lang.key === "sql" && runnable
+                    div(class="code-lwrap")
+                        div(class="code-tabs")
+                            button(type="button", id="tabCode", class="code-tab on") Gõ lệnh
+                            button(type="button", id="tabDb", class="code-tab", title="Tick các database (lấy từ trang Xem database) để chạy cùng") Database chạy
+                        div(class="code-edit", id="codeEdit")
+                            div(class="code-gutter", id="gutter")
+                            textarea(id="editor", spellcheck="false", wrap="off")
+                        div(class="dbp hidden", id="dbPick")
+                else
+                    div(class="code-gutter", id="gutter")
+                    textarea(id="editor", spellcheck="false", wrap="off")
             div(class="code-right")
                 div(class="code-panel-title") Ứng dụng code &amp; kết quả chạy
                 if lang.key === "emu8086"
@@ -71,6 +81,7 @@ block content
         script(src="/js/compiler/core/diagnostics.js")
         script(src="/js/compiler/sql/index.js")
         script(src="/js/sqlDb.js")
+        script(src="/js/sqlDbPick.js")
         script(src="/js/sqlRoutines.js")
         script(src="/js/sqlEngines.js")
         script(src="/js/sourceJs.js")
