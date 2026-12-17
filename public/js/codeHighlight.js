@@ -47,6 +47,7 @@
             last = ta.value;
             var html = render(last);
             ta.classList.toggle('hl-on', html !== null);
+            pre.style.display = html === null ? 'none' : '';      // không tô màu thì ẩn hẳn lớp nền, kẻo nó che mất chữ
             // "\n" đầu bị <pre> nuốt; dòng đệm cuối để cuộn khớp với textarea
             pre.innerHTML = html === null ? '' : html + '\n\n';
             place();

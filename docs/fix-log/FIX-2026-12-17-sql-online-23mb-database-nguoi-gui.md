@@ -20,3 +20,8 @@
 - Đạt: test/sql-northwind.js, test/sql-routines.js, test/compiler/sql.js; `node --check` các file đã sửa.
 - Chưa thử trên Vercel và trình duyệt thật.
 - Database lưu vẫn tối đa 4MB.
+
+## Sửa thêm: lỗi màu
+- Ô code trống khi file > 200.000 ký tự: lớp tô màu rỗng che textarea → ẩn lớp này khi không tô màu (`public/js/codeHighlight.js`). File lớn hiện chữ một màu.
+- Trang Xem database, chế độ tối: không thấy tên thư mục, dòng đang chọn nền sáng → thêm bộ màu tối cho `.dbt-light` (`public/css/theme.css`).
+- Đã chụp kiểm tra bằng Chromium không giao diện (dựng riêng ô code và cây thư mục).
