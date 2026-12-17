@@ -585,10 +585,31 @@
         var r = UNIT_MONTH[unit] ? addMonths(d, sign * n * UNIT_MONTH[unit]) : UNIT_MS[unit] ? new Date(d.getTime() + sign * n * UNIT_MS[unit]) : fail('INTERVAL ' + unit + ' chưa hỗ trợ');
         return String(s).length > 10 || UNIT_MS[unit] < 864e5 ? ymd(r) + ' ' + hms(r) : ymd(r);
     }
+    // Tuần theo MySQL: Chủ nhật là ngày đầu tuần (%U, %V/%X) hoặc theo ISO 8601 (%v/%x)
+    function doy0(d) { return Math.floor((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(d.getUTCFullYear(), 0, 1)) / 864e5); }
+    function weekInfo(d) {
+        var wd = d.getUTCDay(), wdm = (wd + 6) % 7, day = new Date(d.getTime() - wd * 864e5), thu = new Date(d.getTime() + (3 - wdm) * 864e5), jan1 = new Date(Date.UTC(d.getUTCFullYear(), 0, 1)), jm = (jan1.getUTCDay() + 6) % 7;
+        return {
+            U: Math.floor((doy0(d) + 7 - wd) / 7),                       // mode 0: 00-53, tuần 1 bắt đầu từ Chủ nhật đầu tiên
+            u: Math.floor((doy0(d) + jm) / 7) + (jm < 4 ? 1 : 0),        // mode 1: 00-53, thứ Hai đầu tuần, tuần 1 có từ 4 ngày trở lên
+            V: Math.floor(doy0(day) / 7) + 1, X: day.getUTCFullYear(),   // mode 2: 01-53 (đi với %X)
+            v: Math.floor(doy0(thu) / 7) + 1, x: thu.getUTCFullYear()    // mode 3 = ISO (đi với %x)
+        };
+    }
+    function ordinal(n) { return n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'); }
     function format(s, f) {
         var d = date(s); if (!d) return null;
-        var h = d.getUTCHours();
-        var map = { Y: d.getUTCFullYear(), y: pad(d.getUTCFullYear() % 100), m: pad(d.getUTCMonth() + 1), c: d.getUTCMonth() + 1, d: pad(d.getUTCDate()), e: d.getUTCDate(), H: pad(h), h: pad(h % 12 || 12), i: pad(d.getUTCMinutes()), s: pad(d.getUTCSeconds()), p: h < 12 ? 'AM' : 'PM', M: MONTHS[d.getUTCMonth()], b: MONTHS[d.getUTCMonth()].slice(0, 3), W: DAYS[d.getUTCDay()], a: DAYS[d.getUTCDay()].slice(0, 3), '%': '%' };
+        var h = d.getUTCHours(), mi = pad(d.getUTCMinutes()), sec = pad(d.getUTCSeconds()), ap = h < 12 ? 'AM' : 'PM', wk = weekInfo(d);
+        var map = {
+            Y: d.getUTCFullYear(), y: pad(d.getUTCFullYear() % 100), m: pad(d.getUTCMonth() + 1), c: d.getUTCMonth() + 1,
+            d: pad(d.getUTCDate()), e: d.getUTCDate(), D: ordinal(d.getUTCDate()), j: pad(doy0(d) + 1, 3),
+            H: pad(h), k: h, h: pad(h % 12 || 12), I: pad(h % 12 || 12), l: h % 12 || 12,
+            i: mi, s: sec, S: sec, f: '000000', p: ap,
+            r: pad(h % 12 || 12) + ':' + mi + ':' + sec + ' ' + ap, T: pad(h) + ':' + mi + ':' + sec,
+            M: MONTHS[d.getUTCMonth()], b: MONTHS[d.getUTCMonth()].slice(0, 3),
+            W: DAYS[d.getUTCDay()], a: DAYS[d.getUTCDay()].slice(0, 3), w: d.getUTCDay(),
+            U: pad(wk.U), u: pad(wk.u), V: pad(wk.V), v: pad(wk.v), X: pad(wk.X, 4), x: pad(wk.x, 4), '%': '%'
+        };
         return String(f).replace(/%(.)/g, function (x, k) { return k in map ? String(map[k]) : k; });
     }
     var str = String, num = Number;
