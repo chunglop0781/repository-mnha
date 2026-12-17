@@ -25,3 +25,7 @@
 - Ô code trống khi file > 200.000 ký tự: lớp tô màu rỗng che textarea → ẩn lớp này khi không tô màu (`public/js/codeHighlight.js`). File lớn hiện chữ một màu.
 - Trang Xem database, chế độ tối: không thấy tên thư mục, dòng đang chọn nền sáng → thêm bộ màu tối cho `.dbt-light` (`public/css/theme.css`).
 - Đã chụp kiểm tra bằng Chromium không giao diện (dựng riêng ô code và cây thư mục).
+
+## Sửa thêm: so sánh kết quả hàm với số
+- `WHERE CHAR_LENGTH(content) > 15` (và LENGTH, BETWEEN, IN...) không ra dòng nào: kết quả hàm bị thừa hưởng kiểu chữ của cột bên trong.
+- Sửa ở `public/js/compiler/sql/index.js`: chỉ cột mới mang affinity, vẫn giữ collation.

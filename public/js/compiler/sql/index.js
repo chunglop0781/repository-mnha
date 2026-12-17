@@ -1229,7 +1229,15 @@
     return mysqlRegex(toText(p)).test(toText(s)) ? 1 : 0;
   }
 
+  // Chỉ CỘT mới mang kiểu (affinity) khi so sánh. Kết quả hàm / phép tính không được "thừa hưởng" kiểu của cột nằm bên trong,
+  // nếu không CHAR_LENGTH(cột_chữ) > 15 sẽ bị so kiểu số với chữ. Vẫn giữ collation của cột (LOWER(ten) = 'an').
   function ev(n, c) {
+    var v = evNode(n, c);
+    if (n.k !== 'col' && n.k !== 'collate' && lastCol) lastCol = { collate: lastCol.collate };
+    return v;
+  }
+
+  function evNode(n, c) {
     var l, r, la, ra, d, v;
     switch (n.k) {
       case 'lit': return n.v;
