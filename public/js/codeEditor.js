@@ -1,14 +1,23 @@
 (function () {
     var P = JSON.parse(document.getElementById('payload').textContent);
     var $ = function (id) { return document.getElementById(id); };
-    if (window.SqlDbPick && P.lang === 'sql') SqlDbPick.init(P);
+    if (window.SqlDbPick && P.lang === 'sql') SqlDbPick.init(Object.assign({}, P, { dir: P.dbDir != null ? P.dbDir : P.dir }));
     var ed = $('editor'), gutter = $('gutter'), termOut = $('termOut'), inputRow = $('inputRow'), inputBox = $('inputBox');
     var info = $('termInfo'), dirty = $('dirty'), btnRun = $('btnRun'), btnStop = $('btnStop');
     var saved = P.content, sid = null, timer = null, since = 0, firstAuto = null;
     ed.value = P.content; ed.disabled = false;
     // Gấp/mở khối code (C++): PHẢI gắn trước EditorKit. Khi đang gấp, ed.value chứa dòng thay thế → luôn lấy code thật bằng text().
     var fold = window.FoldKit ? FoldKit.attach(ed, gutter, { lang: P.lang, file: P.file }) : null;
-    function text() { return fold ? fold.getText() : ed.value; }
+    var bigText = null;      // file SQL lớn từ link: giữ đủ trong bộ nhớ, ô soạn chỉ hiện phần đầu
+    var dbDir = P.dbDir != null ? P.dbDir : (P.dir || '');
+    function text() { return bigText !== null ? bigText : fold ? fold.getText() : ed.value; }
+    if (P.contentUrl) {
+        ed.value = 'Đang tải file lớn...';
+        fetch(P.contentUrl).then(function (r) { if (!r.ok) throw new Error('lỗi ' + r.status); return r.text(); }).then(function (t) {
+            bigText = saved = t.replace(/^\uFEFF/, '');
+            ed.value = bigText.slice(0, 100000) + '\n\n-- ... (file lớn: chỉ hiện phần đầu, bấm Chạy sẽ chạy toàn bộ file)'; lines();
+        }).catch(function (e) { ed.value = 'Không tải được file: ' + e.message + '. Hãy tải lại trang.'; });
+    }
     if (P.online) ed.readOnly = true;      // code lấy từ link trên mạng: chỉ xem, không sửa (vẫn chạy được)
     function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
     function api(method, url, body) {
@@ -215,12 +224,12 @@
     function sqlEngine() { var s = $('sqlEngine'); return s ? s.value : 'mysql'; }
     var pickWarn = '';
     function runSourceJs() {
-        if (!P.runnable || !window.SourceJs) return;
+        if (!P.runnable || !window.SourceJs || (P.contentUrl && bigText === null)) return;
         if (P.lang !== 'sql' || !window.SqlDb || !window.SqlJs || sqlEngine() === 'sqlite') return runSourceJsNow();
         // SQL: khôi phục database từ GitHub (codes/sql-db, CSV) rồi mới chạy; không lấy được thì KHÔNG chạy (tránh ghi đè database bằng bản rỗng)
         termOut.textContent = ''; $('outFiles').innerHTML = ''; setRunning(true); info.textContent = 'Đang khôi phục database từ codes/sql-db...';
-        (window.SqlDbPick ? SqlDbPick.load() : SqlDb.load(P.dir || '', P.file).then(function (state) { return { state: state, warnings: [] }; })).then(function (m) {
-            SqlJs.useDatabase((P.dir || 'root') + '/' + (P.file || 'main.sql'));
+        (window.SqlDbPick ? SqlDbPick.load() : SqlDb.load(dbDir, P.file).then(function (state) { return { state: state, warnings: [] }; })).then(function (m) {
+            SqlJs.useDatabase((dbDir || 'root') + '/' + (P.file || 'main.sql'));
             if (m.state) SqlJs.importState(m.state);
             pickWarn = (m.warnings || []).join(' ');
             runSourceJsNow();
@@ -249,11 +258,11 @@
             setRunning(false); info.innerHTML = (r.ok ? '<span class="ok">Chạy xong' + secTag(r.durationMs) + '.</span>' : '<span class="bad">' + esc(r.error || 'Có lỗi khi chạy') + '</span>') + ' <span id="sv">Đang lưu lịch sử...</span>' ;
             if (P.lang === 'sql' && engine !== 'sqlite' && r.ok && window.SqlDb && window.SqlJs) {
                 info.insertAdjacentHTML('beforeend', ' <span id="dbsv">Đang lưu database...</span>');
-                (window.SqlDbPick ? SqlDbPick.save(SqlJs.exportState()) : SqlDb.save(P.dir || '', P.file, SqlJs.exportState()).then(function (x) { return { text: x.saved ? (x.removed ? 'Database trống → đã xoá khỏi codes/sql-db.' : 'Đã lưu database (CSV) ở codes/sql-db.') : 'Database không đổi.' }; }))
+                (window.SqlDbPick ? SqlDbPick.save(SqlJs.exportState()) : SqlDb.save(dbDir, P.file, SqlJs.exportState()).then(function (x) { return { text: x.saved ? (x.removed ? 'Database trống → đã xoá khỏi codes/sql-db.' : 'Đã lưu database (CSV) ở codes/sql-db.') : 'Database không đổi.' }; }))
                   .then(function (x) { var el = $('dbsv'); if (el) { el.textContent = x.text + (pickWarn ? ' ' + pickWarn : ''); if (x.bad) el.className = 'bad'; } })
                   .catch(function (e) { var el = $('dbsv'); if (el) el.innerHTML = '<span class="bad">Lưu database lỗi: ' + esc(e.message) + '</span>'; });
             }
-            api('POST', '/code/' + P.lang + '/client-result', { file: P.file, dir: P.dir, source: source, console: output, tables: sqlTables.length ? sqlTables : undefined, error: r.error || null, durationMs: r.durationMs, exitCode: r.ok ? 0 : 1 })
+            api('POST', '/code/' + P.lang + '/client-result', { file: P.file, dir: P.dir, source: source.slice(0, 200 * 1024), console: output.slice(0, 1024 * 1024), tables: sqlTables.length ? sqlTables : undefined, error: r.error || null, durationMs: r.durationMs, exitCode: r.ok ? 0 : 1 })
               .then(function (x) { var el=$('sv'); if(el) el.textContent='Đã lưu: '+x.saved; loadHistory(); }).catch(function(e){var el=$('sv');if(el)el.textContent='Lưu lịch sử lỗi: '+e.message;});
         }});
     }

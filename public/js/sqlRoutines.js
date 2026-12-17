@@ -447,7 +447,7 @@
 
         // ── chạy cây lệnh. Trả về tín hiệu {leave|iterate|ret} hoặc null
         function node(n, f) {
-            if (++steps > MAX_STEPS) fail('Vượt quá ' + MAX_STEPS + ' bước — có thể vòng lặp vô hạn', 'LOOP');
+            if (++steps > MAX_STEPS + (opts.extraSteps || 0)) fail('Vượt quá ' + MAX_STEPS + ' bước — có thể vòng lặp vô hạn', 'LOOP');
             switch (n.k) {
                 case 'block': return block(n, f);
                 case 'sql': sql(n.tokens, f); return null;
@@ -457,7 +457,7 @@
                     return seq(n.other, f);
                 case 'while': case 'loop': case 'repeat':
                     for (;;) {
-                        if (++steps > MAX_STEPS) fail('Vượt quá ' + MAX_STEPS + ' bước — có thể vòng lặp vô hạn', 'LOOP');
+                        if (++steps > MAX_STEPS + (opts.extraSteps || 0)) fail('Vượt quá ' + MAX_STEPS + ' bước — có thể vòng lặp vô hạn', 'LOOP');
                         if (n.k === 'while' && !truth(n.cond, f)) return null;
                         var s = seq(n.body, f);
                         if (s) {

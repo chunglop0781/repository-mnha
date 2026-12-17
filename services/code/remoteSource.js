@@ -11,6 +11,7 @@
 'use strict';
 
 const MAX_BYTES = 200 * 1024;
+const MAX_SQL_BYTES = 23 * 1024 * 1024;       // file .sql xem trên mạng
 const MAX_ASSET_BYTES = 32 * 1024 * 1024;     // ảnh/âm thanh/video/css/js trong trang HTML xem trước (media mã hoá ≤ 23MB + đệm)
 const FETCH_HOSTS = new Set(['raw.githubusercontent.com', 'github.com', 'gitlab.com']);
 const NAME_SEG = /^[A-Za-z0-9_.\-]{1,100}$/;           // owner / repo / nhóm / nhánh
@@ -115,7 +116,7 @@ async function readLimited(res, max = MAX_BYTES) {
 async function fetchText(parsed, opts) {
     const maxBytes = (opts && opts.maxBytes) || MAX_BYTES;
     const hit = cache.get(parsed.raw);
-    if (hit && Date.now() - hit.at < CACHE_MS) return hit.text;
+    if (hit && Date.now() - hit.at < CACHE_MS && Buffer.byteLength(hit.text) <= maxBytes) return hit.text;
 
     let url = parsed.raw;
     for (let hop = 0; hop <= 3; hop++) {
@@ -123,7 +124,7 @@ async function fetchText(parsed, opts) {
         if (u.protocol !== 'https:' || !FETCH_HOSTS.has(u.hostname)) throw bad('Link bị chuyển hướng tới nơi không được phép.');
         let res;
         try {
-            res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10000), headers: { 'user-agent': 'repository-mnha', accept: 'text/plain,*/*;q=0.8' } });
+            res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(maxBytes > MAX_BYTES ? 30000 : 10000), headers: { 'user-agent': 'repository-mnha', accept: 'text/plain,*/*;q=0.8' } });
         } catch (e) {
             throw bad('Không tải được file từ ' + u.hostname + ' (' + ((e.cause && e.cause.code) || e.message) + ').', 502);
         }
@@ -326,4 +327,4 @@ async function listFolder(f) {
     return items;
 }
 
-module.exports = { parseSourceUrl, parseFolderUrl, resolveRef, listFolder, treeWeb, siblingOf, fromParts, locateLink, withRepo, otherRepo, setPoolProvider, fetchText, fetchBuffer, MAX_BYTES, MAX_ASSET_BYTES };
+module.exports = { parseSourceUrl, parseFolderUrl, resolveRef, listFolder, treeWeb, siblingOf, fromParts, locateLink, withRepo, otherRepo, setPoolProvider, fetchText, fetchBuffer, MAX_BYTES, MAX_SQL_BYTES, MAX_ASSET_BYTES };

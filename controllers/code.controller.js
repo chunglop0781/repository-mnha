@@ -73,12 +73,12 @@ exports.createFile = wrap(async (req, res) => {
 });
 
 // Dựng trang trình soạn (dùng chung cho file của tôi và code xem trên mạng)
-function renderEditor(req, res, { lang, dir, file, content, results, online, githubUrl, shareLabel, folderUrl }) {
+function renderEditor(req, res, { lang, dir, file, content, results, online, githubUrl, shareLabel, folderUrl, dbDir, contentUrl }) {
     const runnable = (lang.runExts || [lang.runExt]).some((e) => file.toLowerCase().endsWith('.' + e));
     const cppMode = lang.key === 'cpp' ? CPP_RUN_MODE : null;
     let coep = null, sdkUrl = null;
     // Chế độ JS thuần (public/js/cppJs.js) không cần SharedArrayBuffer hay COOP/COEP → chạy ổn định trên Chrome, Safari, Firefox
-    const payload = { lang: lang.key, dir, file, runnable, content, mode: lang.editorMode, results, cppMode, online: online || null, coep, sdkUrl };
+    const payload = { lang: lang.key, dir, file, runnable, content, mode: lang.editorMode, results, cppMode, online: online || null, coep, sdkUrl, dbDir, contentUrl };
     res.render('code/editor', { cppMode, coep, sdkUrl, title: file, user: req.user, lang, dir, file, runnable, online: online || null, githubUrl, shareLabel, folderUrl: folderUrl || null, payloadJson: JSON.stringify(payload).replace(/</g, '\\u003c') });
 }
 
@@ -93,6 +93,16 @@ exports.edit = wrap(async (req, res) => {
     renderEditor(req, res, { lang, dir, file, content, results, githubUrl: store.githubUrl(uidOf(req), lang.key, dir, file) });
 });
 
+// Database SQL của code người khác: codes/sql-db/<id người gửi>/<thư mục chạy>/<tên file>/
+// Link dạng .../<user_id>/codes/sql/temp/temp1.sql → 'user_id/temp'. Link ngoài app: lấy tên chủ repo làm người gửi.
+function onlineDbDir(uid, parsed) {
+    const segs = parsed.pathSegs.slice(0, -1);
+    const i = segs.findIndex((s, k) => /^[0-9a-f]{24}$/.test(s) && segs[k + 1] === 'codes' && segs[k + 2] === 'sql');
+    const sender = i >= 0 ? segs[i] : parsed.base[0];
+    const clean = (s) => { try { return store.cleanDir(s).join('/'); } catch (_) { return 'thu-muc'; } };
+    const dirs = (i >= 0 ? segs.slice(i + 3) : segs).map(clean);
+    return (sender === uid ? dirs : [clean(sender), ...dirs]).join('/');      // link file của chính mình → dùng database cũ
+}
 // ---- xem code trên mạng (GitHub / GitLab)
 function onlineFileName(lang, parsed) {       // tên file hiển thị/lưu lịch sử: lấy từ link, đã làm sạch cho hợp lệ
     const last = String(parsed.last || '');
@@ -105,7 +115,7 @@ function onlineFileName(lang, parsed) {       // tên file hiển thị/lưu l�
 async function loadOnline(lang, url) {
     const parsed = remoteSource.parseSourceUrl(url);
     const file = onlineFileName(lang, parsed);
-    const content = await remoteSource.fetchText(parsed);
+    const content = await remoteSource.fetchText(parsed, lang.key === 'sql' ? { maxBytes: remoteSource.MAX_SQL_BYTES } : undefined);
     return { parsed, file, content };
 }
 // Gom các file C++ cần khi chạy, đọc từ CÙNG THƯ MỤC với file đang chạy:
@@ -141,14 +151,27 @@ exports.online = wrap(async (req, res) => {
     let o;
     try { o = await loadOnline(lang, url); }
     catch (e) { if (e.status && e.status < 500) return form(e.message, e.status === 404 ? 404 : 400); throw e; }
+    // file lớn không nhúng vào trang (Vercel giới hạn 4.5MB): trình duyệt tự tải
+    const big = lang.key === 'sql' && Buffer.byteLength(o.content) > 1024 * 1024;
     renderEditor(req, res, {
-        lang, dir: '', file: o.file, content: o.content, results: [], online: o.parsed.web, githubUrl: o.parsed.web, shareLabel: o.parsed.host === 'gitlab' ? 'Nguồn (GitLab):' : 'Nguồn (GitHub):',
+        dbDir: lang.key === 'sql' ? onlineDbDir(uidOf(req), o.parsed) : undefined,
+        contentUrl: big ? (o.parsed.host === 'github' ? o.parsed.raw : '/code/sql/online/raw?url=' + encodeURIComponent(url)) : undefined,
+        lang, dir: '', file: o.file, content: big ? '' : o.content, results: [], online: o.parsed.web, githubUrl: o.parsed.web, shareLabel: o.parsed.host === 'gitlab' ? 'Nguồn (GitLab):' : 'Nguồn (GitHub):',
         folderUrl: `/code/${lang.key}/online/folder?url=` + encodeURIComponent(remoteSource.treeWeb(o.parsed, o.parsed.pathSegs.slice(0, -1)))      // nút "Đọc thư mục" cạnh file đang xem
     });
 });
 
 // ---- đọc thư mục trên mạng (GitHub / GitLab): chỉ liệt kê file LIÊN QUAN tới dạng code này (vd cpp: .cpp .txt .h .hpp...; emu8086: .asm)
 // Thư mục con vẫn hiện để đi sâu vào; file không liên quan (ảnh, .md, .exe...) bị ẩn và chỉ đếm số lượng.
+// GitLab không cho trình duyệt tải thẳng (CORS) → máy chủ trả theo từng khúc
+exports.onlineSqlRaw = wrap(async (req, res) => {
+    const o = await loadOnline(LANGS.sql, String(req.query.url || '').trim());
+    res.set('Cache-Control', 'no-store').type('text/plain; charset=utf-8');
+    const buf = Buffer.from(o.content, 'utf8');
+    for (let i = 0; i < buf.length; i += 256 * 1024) res.write(buf.subarray(i, i + 256 * 1024));
+    res.end();
+});
+
 exports.onlineFolder = wrap(async (req, res) => {
     const lang = langOf(req);
     const base = '/code/' + lang.key;

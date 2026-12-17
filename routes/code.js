@@ -78,6 +78,7 @@ router.get('/:lang/siblings', ctrl.siblings);
 router.post('/:lang/siblings', ctrl.siblingsPost);
 router.post('/:lang/client-result', ctrl.saveClientResult);
 router.get('/:lang/history', ctrl.history);
+router.get('/sql/online/raw', ctrl.onlineSqlRaw);
 router.get('/:lang/online', ctrl.online);
 router.get('/:lang/online/folder', ctrl.onlineFolder);
 router.get('/:lang/online/tree', ctrl.onlineTree);           // cả cây thư mục trên mạng (gồm thư mục con) để tải thành .zip

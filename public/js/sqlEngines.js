@@ -181,7 +181,7 @@
 
     function runMysql(src, emit) {
         var list = statements(src);
-        var session = root.SqlRoutines.session({ translate: translateOne, statements: statements, schemas: schemaNames(list), emit: emit });
+        var session = root.SqlRoutines.session({ translate: translateOne, statements: statements, schemas: schemaNames(list), emit: emit, extraSteps: list.length });
         for (var i = 0; i < list.length; i++) {
             try { session.tick(); session.run(list[i]); }
             catch (e) { throw new Error('Câu lệnh ' + (i + 1) + ': ' + (e.message || e)); }

@@ -2394,12 +2394,25 @@
     Object.keys(snap).forEach(function (k) { if (k !== 'tables') db[k] = snap[k]; });
   }
 
+  function insertUndo(st) {
+    var k = String(st.table).toLowerCase(), t = db.tables[k];
+    if (!t || st.act === 'REPLACE' || (st.upserts && st.upserts.length) || Object.keys(db.triggers || {}).length) return null;
+    var rows = t.rows.slice(), auto = t.autoSeq && clone(t.autoSeq), had = k in db.seq, seq = db.seq[k];
+    return function () {
+      t.rows = rows;
+      if (auto) t.autoSeq = auto; else delete t.autoSeq;
+      if (had) db.seq[k] = seq; else delete db.seq[k];
+    };
+  }
+
   function execute(src) {
     if (firing.length && /^\s*(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)\b/i.test(src)) fail('trigger không được dùng lệnh giao dịch');
     var p = makeParser(String(src)), results = [], st;
     while ((st = p.next())) {
       var isMut = st.k === 'insert' || st.k === 'update' || st.k === 'delete' || st.k === 'createTable' || st.k === 'createTableAs' || st.k === 'createIndex' || st.k === 'createView' || st.k === 'drop' || st.k === 'alterRename' || st.k === 'alterRenameCol' || st.k === 'alterAddCol' || st.k === 'alterDropCol' || st.k === 'alterAddFk' || st.k === 'alterDropFk' || st.k === 'alterPart';
-      var snap = isMut ? clone(db) : null;
+      // INSERT thường chỉ thêm dòng vào 1 bảng → chỉ cần giữ lại bảng đó (chép cả database mỗi câu lệnh làm file lớn chạy rất chậm)
+      var undo = st.k === 'insert' ? insertUndo(st) : null;
+      var snap = isMut && !undo ? clone(db) : null;
       var res;
       var outer = level;
       try {
@@ -2408,6 +2421,7 @@
       } catch (e) {
         level = outer;
         if (snap) restore(snap);
+        if (undo) undo();
         throw e;
       }
       level = outer;
