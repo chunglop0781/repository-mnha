@@ -2,7 +2,7 @@
 global.window = global;
 const R = require('path').join(__dirname, '..') + '/public/js/';
 const assert = require('assert');
-for (const f of ['compiler/core/diagnostics.js', 'compiler/sql/index.js', 'sqlDb.js', 'sqlRoutines.js', 'sqlEngines.js']) require(R + f);
+for (const f of ['compiler/core/diagnostics.js', 'compiler/sql/index.js', 'sqlDb.js', 'sqlRoutines.js', 'sqlErrors.js', 'sqlEngines.js']) require(R + f);
 
 function run(src) {
   const rows = []; let error = null;
@@ -23,8 +23,8 @@ INSERT INTO kh (ten) VALUES ('An'), ('Binh');
 INSERT INTO don (kh_id, tien) VALUES (1, 100), (1, 50), (2, 70);`);
 
 // khoá ngoại
-bad(`INSERT INTO don (kh_id, tien) VALUES (99, 1);`, /FOREIGN KEY/);
-bad(`DROP TABLE kh;`, /FOREIGN KEY/);
+bad(`INSERT INTO don (kh_id, tien) VALUES (99, 1);`, /ERROR 1452 \(23000\).*foreign key constraint fails/);
+bad(`DROP TABLE kh;`, /ERROR 3730 \(HY000\).*foreign key constraint/);
 assert.strictEqual(one('SELECT COUNT(*) FROM don'), 3);
 ok(`UPDATE kh SET id = 10 WHERE id = 1;`);
 assert.strictEqual(one('SELECT COUNT(*) FROM don WHERE kh_id = 10'), 2);
@@ -104,7 +104,7 @@ assert.deepStrictEqual(ok(`SELECT 7/2, 7 DIV 2, DATE_ADD('2026-01-31', INTERVAL 
 const f = SqlDb.toFiles(SqlJs.exportState());
 const state = SqlDb.fromFiles(JSON.parse(JSON.stringify(f.schema)), f.csv);
 SqlJs.useDatabase('r2'); SqlJs.importState(state);
-bad(`INSERT INTO don (kh_id, tien) VALUES (999, 1);`, /FOREIGN KEY/);
+bad(`INSERT INTO don (kh_id, tien) VALUES (999, 1);`, /ERROR 1452/);
 bad(`INSERT INTO don (kh_id, tien) VALUES (2, -1);`, /Tien am/);
 assert.strictEqual(one("SELECT xeploai(1)"), 'Nho');
 assert.strictEqual(ok('SHOW TRIGGERS')[0].length, 2);

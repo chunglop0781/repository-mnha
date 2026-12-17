@@ -5,7 +5,7 @@
 (function (root) {
     'use strict';
     var P, own, list = [], sel = {}, panel, tabCode, tabDb, codeEdit, ctx = null;
-    var SECTIONS = ['tables', 'indexes', 'views', 'seq', 'triggers', 'procs', 'funcs', 'events', 'users'];
+    var SECTIONS = ['tables', 'indexes', 'views', 'seq', 'triggers', 'procs', 'funcs', 'events', 'users', 'dbs'];
     function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
     function keyOf(dir, file) { return (dir || '') + '|' + (file || ''); }
     function parseKey(k) { var i = k.lastIndexOf('|'); return { key: k, dir: k.slice(0, i), file: k.slice(i + 1) }; }

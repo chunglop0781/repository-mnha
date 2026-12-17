@@ -20,7 +20,10 @@
   function nv(v) { return v instanceof Real ? v.v : v; }
   function unwrap(v) { return v instanceof Real ? v.v : v; }
   function tclass(v) { return v === null || v === undefined ? 0 : isNum(v) ? 1 : 2; }
-  function fail(s) { var e = new Error(s); e.name = 'SQLError'; throw e; }
+  function fail(s, my) { var e = new Error(s); e.name = 'SQLError'; if (my) e.my = my; throw e; }
+  // lỗi cú pháp kèm vị trí (chỉ số ký tự trong câu lệnh đã dịch) để lớp báo lỗi MySQL (sqlErrors.js) dựng đoạn "near '...' at line N"
+  function synFail(s, pos) { var e = new Error(s); e.name = 'SQLError'; e.syntax = true; e.pos = pos; throw e; }
+  function myErr(errno, state, msg) { return { errno: errno, state: state, msg: msg }; }
 
   function fmtReal(x) {
     if (x === Infinity) return 'Inf';
@@ -77,7 +80,7 @@
   function affinity(t) {
     t = String(t || '').toUpperCase();
     if (/INT/.test(t)) return 'I';
-    if (/CHAR|CLOB|TEXT/.test(t)) return 'T';
+    if (/CHAR|CLOB|TEXT|^ENUM__|^SET__/.test(t)) return 'T';
     if (!t || /BLOB/.test(t)) return 'B';
     if (/REAL|FLOA|DOUB/.test(t)) return 'R';
     return 'N';
@@ -120,7 +123,7 @@
     try { tokenizeInto(src, toks); }
     catch (e) {
       if (e.name !== 'SQLError') throw e;
-      toks.push({ t: 'err', msg: e.message, v: '', p: src.length, e: src.length });
+      toks.push({ t: 'err', msg: e.message, v: '', p: src.length, e: src.length, ep: e.pos });
       toks.push({ t: 'eof', v: '', p: src.length, e: src.length });
     }
     return toks;
@@ -132,9 +135,9 @@
       if (c === ' ' || c === '\t' || c === '\r' || c === '\n' || c === '\f' || c === '\v') { i++; continue; }
       if (c === '-' && src[i + 1] === '-') { i += 2; while (i < n && src[i] !== '\n') i++; continue; }
       if (c === '/' && src[i + 1] === '*') {
-        i += 2;
+        st = i; i += 2;
         while (i < n && !(src[i] === '*' && src[i + 1] === '/')) i++;
-        if (i >= n) fail('unterminated comment');
+        if (i >= n) synFail('unterminated comment', st);
         i += 2; continue;
       }
       st = i;
@@ -144,13 +147,13 @@
           if (src[i] === "'") { if (src[i + 1] === "'") { s += "'"; i += 2; } else break; }
           else { s += src[i++]; }
         }
-        if (i >= n) fail('unrecognized token: "\'"');
+        if (i >= n) synFail('unrecognized token: "\'"', st);
         i++; toks.push({ t: 'str', v: s, p: st, e: i }); continue;
       }
       if ((c === 'x' || c === 'X') && src[i + 1] === "'") {
         i += 2; s = '';
         while (i < n && src[i] !== "'") s += src[i++];
-        if (i >= n) fail('unterminated blob literal');
+        if (i >= n) synFail('unterminated blob literal', st);
         i++; toks.push({ t: 'str', v: s, p: st, e: i }); continue;
       }
       if (c === '"' || c === '`') {
@@ -159,13 +162,13 @@
           if (src[i] === q) { if (src[i + 1] === q) { s += q; i += 2; } else break; }
           else { s += src[i++]; }
         }
-        if (i >= n) fail('unrecognized token: "' + q + '"');
+        if (i >= n) synFail('unrecognized token: "' + q + '"', st);
         i++; toks.push({ t: 'id', v: s, q: true, dbl: q === '"', p: st, e: i }); continue;
       }
       if (c === '[') {
         i++; s = '';
         while (i < n && src[i] !== ']') s += src[i++];
-        if (i >= n) fail('unrecognized token: "["');
+        if (i >= n) synFail('unrecognized token: "["', st);
         i++; toks.push({ t: 'id', v: s, q: true, dbl: q === '"', p: st, e: i }); continue;
       }
       if (c === '0' && (src[i + 1] === 'x' || src[i + 1] === 'X') && /[0-9a-fA-F]/.test(src[i + 2] || '')) {
@@ -196,7 +199,7 @@
       if ('().,;+-*/%<>=&|~'.indexOf(c) >= 0) {
         i++; toks.push({ t: 'op', v: c, p: st, e: i }); continue;
       }
-      fail('unrecognized token: "' + c + '"');
+      synFail('unrecognized token: "' + c + '"', i);
     }
     toks.push({ t: 'eof', v: '', p: n, e: n });
   }
@@ -205,8 +208,8 @@
   function makeParser(src) {
     var toks = tokenize(src), i = 0;
     function peek(k) { return toks[Math.min(i + (k || 0), toks.length - 1)]; }
-    function nextTok() { var t = toks[i]; if (t.t === 'err') fail(t.msg); if (i < toks.length - 1) i++; return t; }
-    function synErr(t) { t = t || peek(); if (t.t === 'err') fail(t.msg); if (t.t === 'eof') fail('incomplete input'); fail('near "' + (t.raw || t.v) + '": syntax error'); }
+    function nextTok() { var t = toks[i]; if (t.t === 'err') synFail(t.msg, t.ep); if (i < toks.length - 1) i++; return t; }
+    function synErr(t) { t = t || peek(); if (t.t === 'err') synFail(t.msg, t.ep); if (t.t === 'eof') synFail('incomplete input', t.p); synFail('near "' + (t.raw || t.v) + '": syntax error', t.p); }
     function isKw(w, k) { var t = peek(k); return t.t === 'kw' && t.v === w; }
     function isOp(o, k) { var t = peek(k); return t.t === 'op' && t.v === o; }
     function accKw(w) { if (isKw(w)) { nextTok(); return true; } return false; }
@@ -326,6 +329,7 @@
             if (isKw('SELECT') || isKw('WITH') || isKw('VALUES')) { var sel = pSelect(); expOp(')'); e = { k: 'in', not: neg2, e: e, sel: sel }; }
             else {
               var list = [];
+              if (isOp(')') && fullGroupBy) synErr();       // MySQL: IN () là lỗi cú pháp
               if (!isOp(')')) { do { list.push(pExpr()); } while (accOp(',')); }
               expOp(')'); e = { k: 'in', not: neg2, e: e, list: list };
             }
@@ -399,7 +403,7 @@
     }
     function pPrim() {
       var t = peek();
-      if (t.t === 'err') fail(t.msg);
+      if (t.t === 'err') synFail(t.msg, t.ep);
       if (t.t === 'num') { nextTok(); return { k: 'lit', v: t.v }; }
       if (t.t === 'str') { nextTok(); return { k: 'lit', v: t.v }; }
       if (accKw('NULL')) return { k: 'lit', v: null };
@@ -418,6 +422,7 @@
       }
       if (accKw('CAST')) {
         expOp('('); var ce = pExpr(); expKw('AS');
+        if (fullGroupBy && !/^(BINARY|CHAR|NCHAR|DATE|DATETIME|DECIMAL|DEC|DOUBLE|FLOAT|JSON|REAL|SIGNED|TIME|UNSIGNED|YEAR)$/i.test(String(peek().raw || peek().v))) synErr();       // MySQL chỉ cho các kiểu này trong CAST
         var tn = ''; while (!isOp(')') && peek().t !== 'eof') tn += (tn ? ' ' : '') + nextTok().v;
         expOp(')'); return { k: 'cast', e: ce, type: tn };
       }
@@ -486,6 +491,7 @@
         } while (accOp(','));
       }
       if (accKw('LIMIT')) {
+        if (fullGroupBy && peek().t !== 'num' && !isOp('?')) synErr();       // MySQL: LIMIT chỉ nhận số nguyên không âm
         lim = pExpr();
         if (accKw('OFFSET')) off = pExpr();
         else if (accOp(',')) { off = lim; lim = pExpr(); }
@@ -572,6 +578,7 @@
       }
       if (accKw('AS')) node.alias = pName();
       else if (peek().t === 'id') node.alias = pName();
+      if (node.k === 'subtbl' && !node.alias) fail('every derived table must have its own alias', myErr(1248, '42000', 'Every derived table must have its own alias'));
       return node;
     }
 
@@ -748,6 +755,29 @@
           }
           return { k: 'alterAddCol', table: at, col: col2 };
         }
+        if (isWord('MODIFY') || isWord('CHANGE')) {
+          var isChange = isWord('CHANGE'); nextTok(); accKw('COLUMN');
+          var oldName = pName(), newName = isChange ? pName() : oldName, mt = '';
+          while (peek().t !== 'eof' && !isOp(';') && !/^(PRIMARY|NOT|NULL|UNIQUE|CHECK|DEFAULT|COLLATE|REFERENCES|AFTER|FIRST|COMMENT)$/i.test(String(peek().raw || peek().v)) && !isWord('AUTO_INCREMENT') && !isWord('AUTOINCREMENT') && !isWord('UNSIGNED') && !isWord('ZEROFILL')) {
+            if (accOp('(')) { mt += '('; while (!isOp(')') && peek().t !== 'eof') mt += nextTok().v; expOp(')'); mt += ')'; }
+            else mt += (mt ? ' ' : '') + nextTok().v;
+          }
+          var mc = { name: newName, type: mt, notNull: false, primary: false, unique: false, ai: false, dflt: null, collate: 'BINARY', checks: [] };
+          for (;;) {
+            if (accWord('AUTO_INCREMENT') || accKw('AUTOINCREMENT')) { mc.auto = true; continue; }
+            if (accWord('UNSIGNED') || accWord('ZEROFILL')) continue;
+            if (accKw('NOT')) { expKw('NULL'); mc.notNull = true; continue; }
+            if (accKw('NULL')) continue;
+            if (accKw('DEFAULT')) { var mds = peek(); if (accOp('(')) { var md = 1; nextTok(); while (md > 0 && peek().t !== 'eof') { if (isOp('(')) md++; else if (isOp(')')) md--; nextTok(); } mc.dflt = src.slice(mds.p + 1, peek().p - 1); } else { pPrimOrSigned(); mc.dflt = src.slice(mds.p, peek().p); } continue; }
+            if (accKw('COLLATE')) { mc.collate = pName().toUpperCase(); continue; }
+            if (accKw('CHECK')) { expOp('('); mc.checks.push(pExpr()); expOp(')'); continue; }
+            if (accWord('COMMENT')) { nextTok(); continue; }
+            if (accWord('FIRST')) continue;
+            if (accWord('AFTER')) { pName(); continue; }
+            break;
+          }
+          return { k: 'alterModify', table: at, old: oldName, col: mc };
+        }
         if (accKw('DROP')) {
           if (accKw('FOREIGN')) { expKw('KEY'); return { k: 'alterDropFk', table: at, name: pName() }; }
           accKw('COLUMN'); return { k: 'alterDropCol', table: at, col: pName() };
@@ -903,10 +933,10 @@
       case '+': r = x + y; break;
       case '-': r = x - y; break;
       case '*': r = x * y; break;
-      case '/': if (y === 0) return null; r = real ? x / y : Math.trunc(x / y); break;
+      case '/': if (y === 0) { divZero = true; return null; } r = real ? x / y : Math.trunc(x / y); break;
       case '%':
-        if (!real) { if (y === 0) return null; r = x % y; if (r === 0) r = 0; break; }
-        var xi = Math.trunc(x), yi = Math.trunc(y); if (yi === 0) return null; return mkReal(xi % yi);
+        if (!real) { if (y === 0) { divZero = true; return null; } r = x % y; if (r === 0) r = 0; break; }
+        var xi = Math.trunc(x), yi = Math.trunc(y); if (yi === 0) { divZero = true; return null; } return mkReal(xi % yi);
       default:
         var bx = BigInt(Math.trunc(x)), by = BigInt(Math.trunc(y)), br;
         if (op === '&') br = bx & by;
@@ -1334,6 +1364,7 @@
       case 'sub':
         var sr = runSub(n, c);
         if (sr.cols.length !== 1) fail('sub-select returns ' + sr.cols.length + ' columns - expected 1');
+        if (sr.rows.length > 1) fail('subquery returns more than 1 row', myErr(1242, '21000', 'Subquery returns more than 1 row'));
         return sr.rows.length ? sr.rows[0][0] : null;
       case 'fn':
         if (isAggCall(n)) {
@@ -1631,7 +1662,7 @@
         return { cols: vcols, rows: vr.rows };
       }
       var t = table(node.name), ri = ridIdx(t);
-      var tcols = t.columns.map(function (c) { return { t: al, n: c.name.toLowerCase(), orig: c.name, aff: affinity(c.type), collate: c.collate || 'BINARY', star: true }; });
+      var tcols = t.columns.map(function (c) { return { t: al, n: c.name.toLowerCase(), orig: c.name, aff: affinity(c.type), collate: c.collate || 'BINARY', star: true, tn: t.name, ta: node.alias || node.name }; });
       if (ri < 0) tcols.push({ t: al, n: 'rowid', orig: 'rowid', aff: 'I', collate: 'BINARY', star: false });
       return {
         cols: tcols,
@@ -1647,6 +1678,12 @@
     }
     if (node.k === 'join') {
       var L = loadSource(node.l, outerEnv, scope), R = loadSource(node.r, outerEnv, scope);
+      (function () {
+        var seen = {}; L.cols.forEach(function (c) { if (c.t) seen[c.t] = 1; });
+        for (var ci = 0; ci < R.cols.length; ci++) if (R.cols[ci].t && seen[R.cols[ci].t] && R.cols[ci].star) {
+          var shown = R.cols[ci].t; fail('Not unique table/alias: ' + shown, myErr(1066, '42000', "Not unique table/alias: '" + shown + "'"));
+        }
+      })();
       var cols = L.cols.concat(R.cols);
       var isLeft = node.kind === 'LEFT' || node.kind === 'FULL', isRight = node.kind === 'RIGHT' || node.kind === 'FULL';
       var using = node.using ? node.using.slice() : null;
@@ -1697,6 +1734,95 @@
     fail('invalid FROM');
   }
 
+  // ───── sql_mode=ONLY_FULL_GROUP_BY (mặc định MySQL 8): 1055 / 1140 ─────
+  var fullGroupBy = false, divZero = false;      // fullGroupBy = chế độ MySQL strict (sql_mode mặc định của MySQL 8)
+  function skey(n) { return JSON.stringify(n, function (k, v) { return k.charAt(0) === '_' || k === 'text' ? undefined : v; }); }
+  function resolveSrc(n, cols) {
+    var found = -1, i, c;
+    for (i = 0; i < cols.length; i++) {
+      c = cols[i];
+      if (c.n !== n.name || (n.tbl && c.t !== n.tbl)) continue;
+      if (found >= 0) return -1;
+      found = i;
+    }
+    return found;
+  }
+  function plainCols(n, out) {
+    if (!n || isAggCall(n) || n.k === 'sub' || n.k === 'exists' || (n.k === 'fn' && n.name === 'any_value')) return;
+    if (n.k === 'col') { out.push(n); return; }
+    kids(n).forEach(function (x) { plainCols(x, out); });
+  }
+  function eqPairs(n, out) {       // điều kiện a = b nối bằng AND
+    if (!n) return;
+    if (n.k === 'and') { eqPairs(n.l, out); eqPairs(n.r, out); }
+    else if (n.k === 'cmp' && n.op === '=') out.push([inner(n.l), inner(n.r)]);
+  }
+  function joinEq(f, out) {         // ON của INNER / CROSS JOIN
+    if (!f || f.k !== 'join') return;
+    if (f.kind === 'INNER' || f.kind === 'CROSS') eqPairs(f.on, out);
+    if (f.kind === 'INNER' || f.kind === 'CROSS' || f.kind === 'LEFT') joinEq(f.l, out);
+    if (f.kind === 'INNER' || f.kind === 'CROSS') joinEq(f.r, out);
+  }
+  function checkFullGroupBy(node, cols, gali) {
+    var covered = {}, exprs = {}, pairs = [], unresolved = false;
+    (node.group || []).forEach(function (g) {
+      g = inner(g);
+      if (g.k === 'lit' && typeof g.v === 'number' && node.cols[g.v - 1] && !node.cols[g.v - 1].star) g = inner(node.cols[g.v - 1].e);
+      else if (g.k === 'col' && !g.tbl && gali[g.name] && resolveSrc(g, cols) < 0) g = inner(gali[g.name]);
+      if (g.k === 'col') { var i = resolveSrc(g, cols); if (i >= 0) covered[i] = 1; else unresolved = true; } else exprs[skey(g)] = 1;
+    });
+    if (node.having) { var hc = []; plainCols(node.having, hc); hc.forEach(function (x) { if (resolveSrc(x, cols) < 0 && !(!x.tbl && gali[x.name])) unresolved = true; }); }
+    if (unresolved) return;        // cột GROUP BY / HAVING không có → để lỗi 1054 báo trước
+    eqPairs(node.where, pairs); joinEq(node.from, pairs);
+    var changed = true;
+    while (changed) {
+      changed = false;
+      pairs.forEach(function (p) {
+        var a = p[0], b = p[1];
+        function st(x) { if (x.k === 'lit') return 'c'; if (x.k === 'col') { var i = resolveSrc(x, cols); return i >= 0 ? (covered[i] ? 'y' : i) : null; } return null; }
+        var sa = st(a), sb = st(b);
+        if (sa === null || sb === null) return;
+        if ((sa === 'y' || sa === 'c') && typeof sb === 'number') { covered[sb] = 1; changed = true; }
+        else if ((sb === 'y' || sb === 'c') && typeof sa === 'number') { covered[sa] = 1; changed = true; }
+      });
+      // khoá chính của một bảng đã được phủ hết → mọi cột của bảng đó phụ thuộc hàm
+      var byAlias = {};
+      cols.forEach(function (c, i) { if (c.tn) (byAlias[c.t] = byAlias[c.t] || []).push(i); });
+      Object.keys(byAlias).forEach(function (al) {
+        var idxs = byAlias[al], tb = db.tables[String(cols[idxs[0]].tn).toLowerCase()];
+        if (!tb || !tb.pk || !tb.pk.length) return;
+        var all = tb.pk.every(function (pn) { return idxs.some(function (i) { return covered[i] && cols[i].n === String(pn).toLowerCase(); }); });
+        if (all) idxs.forEach(function (i) { if (!covered[i]) { covered[i] = 1; changed = true; } });
+      });
+    }
+    function bad(n) {       // trả về cột không được phủ
+      var arr = [], k, i;
+      if (exprs[skey(n)]) return null;
+      plainCols(n, arr);
+      for (k = 0; k < arr.length; k++) {
+        i = resolveSrc(arr[k], cols);
+        if (i < 0 || !cols[i].tn) continue;            // cột của bảng cha (subquery) / bảng dẫn xuất: bỏ qua
+        if (!covered[i]) return cols[i];
+      }
+      return null;
+    }
+    var pos = 0, c, b, k;
+    for (k = 0; k < node.cols.length; k++) {
+      c = node.cols[k];
+      if (c.star) {
+        for (var si = 0; si < cols.length; si++) if (cols[si].star && cols[si].tn && (!c.tbl || cols[si].t === c.tbl)) { pos++; if (!covered[si]) { b = cols[si]; break; } }
+        if (b) break;
+        continue;
+      }
+      pos++; b = bad(c.e);
+      if (b) break;
+    }
+    if (!b) return;
+    var nm = "'{db}." + (b.ta || b.tn) + '.' + b.orig + "'";
+    if (!node.group) fail('In aggregated query without GROUP BY', myErr(1140, '42000', 'In aggregated query without GROUP BY, expression #' + pos + ' of SELECT list contains nonaggregated column ' + nm + '; this is incompatible with sql_mode=only_full_group_by'));
+    fail('Expression #' + pos + ' of SELECT list is not in GROUP BY clause', myErr(1055, '42000', 'Expression #' + pos + ' of SELECT list is not in GROUP BY clause and contains nonaggregated column ' + nm + ' which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by'));
+  }
+
   function runCore(node, outerEnv, scope) {
     var src = node.from ? loadSource(node.from, outerEnv, scope) : { cols: [], rows: [[]] };
     var filtered = [];
@@ -1711,24 +1837,27 @@
     }
 
     var needAgg = node.group || node.having || node.cols.some(function (c) { return !c.star && hasAgg(c.e); });
+    var gali = Object.create(null);      // bí danh cột SELECT dùng được trong GROUP BY / HAVING như MySQL
+    node.cols.forEach(function (c) { if (!c.star && c.alias) gali[c.alias.toLowerCase()] = c.e; });
+    if (fullGroupBy && needAgg) checkFullGroupBy(node, src.cols, gali);
     var groups;
     if (node.group) {
       var map = Object.create(null); groups = [];
       for (var g = 0; g < filtered.length; g++) {
-        var gk = node.group.map(function (ge) { lastCol = null; var kv = ev(ge, { env: filtered[g], group: null, ali: null, scope: scope }); return keyOf(kv, collOf(ge) || (lastCol && lastCol.collate)); }).join('\u0001');
+        var gk = node.group.map(function (ge) { lastCol = null; var kv = ev(ge, { env: filtered[g], group: null, ali: gali, scope: scope }); return keyOf(kv, collOf(ge) || (lastCol && lastCol.collate)); }).join('\u0001');
         if (!map[gk]) { map[gk] = []; groups.push(map[gk]); }
         map[gk].push(filtered[g]);
       }
       if (node.having) {
         groups = groups.filter(function (gr) {
-          return toBool(ev(node.having, { env: gr[0], group: gr, ali: null, scope: scope })) === true;
+          return toBool(ev(node.having, { env: gr[0], group: gr, ali: gali, scope: scope })) === true;
         });
       }
     } else if (needAgg) {
       groups = [filtered];
       if (node.having) {
         groups = groups.filter(function (gr) {
-          return toBool(ev(node.having, { env: gr[0] || { cols: src.cols, vals: src.cols.map(function () { return null; }), parent: outerEnv || null }, group: gr, ali: null, scope: scope })) === true;
+          return toBool(ev(node.having, { env: gr[0] || { cols: src.cols, vals: src.cols.map(function () { return null; }), parent: outerEnv || null }, group: gr, ali: gali, scope: scope })) === true;
         });
       }
     } else {
@@ -1746,7 +1875,7 @@
           outCols.push(sc.orig);
           outExprs.push({ k: 'sidx', idx: idx });
         });
-        if (c.tbl && !matched) fail('no such table: ' + c.tbl);
+        if (c.tbl && !matched) fail('no such table: ' + c.tbl, myErr(1109, '42S02', "Unknown table '" + c.tbl + "' in field list"));
       } else {
         var name = c.alias || resultColName(c.e, c.text, src.cols);
         outCols.push(name);
@@ -1884,11 +2013,17 @@
     var ai = t.columns.some(function (c) { return c.ai; });
     return Math.max(last, ai ? (db.seq[k] || 0) : 0) + 1;
   }
+  // MySQL: Duplicate entry '1' for key 'Customer.PRIMARY' (khoá ghép nối bằng '-')
+  function dupErr(t, set, key) {
+    var low = t.columns.map(function (c) { return c.name.toLowerCase(); }), pk = (t.pk || []).map(function (x) { return String(x).toLowerCase(); });
+    var isPk = pk.length === set.length && set.every(function (x) { return pk.indexOf(low[x]) >= 0; });
+    return myErr(1062, '23000', "Duplicate entry '" + key.map(function (v) { return toText(nv(v)); }).join('-') + "' for key '" + t.name + '.' + (isPk ? 'PRIMARY' : t.columns[set[0]].name) + "'");
+  }
   function findConflicts(t, vals, rid, exclude) {
     var out = [], ri = ridIdx(t), i, j;
     if (ri >= 0) {
       var pos = findRowByRid(t, rid);
-      if (pos >= 0 && t.rows[pos] !== exclude) out.push({ row: t.rows[pos], msg: 'UNIQUE constraint failed: ' + t.name + '.' + t.columns[ri].name, cols: [t.columns[ri].name.toLowerCase()] });
+      if (pos >= 0 && t.rows[pos] !== exclude) out.push({ row: t.rows[pos], msg: 'UNIQUE constraint failed: ' + t.name + '.' + t.columns[ri].name, cols: [t.columns[ri].name.toLowerCase()], my: dupErr(t, [ri], [vals[ri]]) });
     }
     uniqueSets(t).forEach(function (set) {
       var key = [];
@@ -1898,25 +2033,31 @@
         var r = t.rows[j]; if (r === exclude) continue;
         var rk = []; for (i = 0; i < set.length; i++) rk.push(r.v[set[i]]);
         if (rowKey(rk) === kk) {
-          out.push({ row: r, msg: 'UNIQUE constraint failed: ' + set.map(function (x) { return t.name + '.' + t.columns[x].name; }).join(', '), cols: set.map(function (x) { return t.columns[x].name.toLowerCase(); }) });
+          out.push({ row: r, msg: 'UNIQUE constraint failed: ' + set.map(function (x) { return t.name + '.' + t.columns[x].name; }).join(', '), cols: set.map(function (x) { return t.columns[x].name.toLowerCase(); }), my: dupErr(t, set, key) });
           break;
         }
       }
     });
     return out;
   }
+  function chkNo(t, ck) {      // số thứ tự ràng buộc CHECK (MySQL tự đặt tên bảng_chk_N)
+    var n = 0, i, j;
+    for (i = 0; i < t.columns.length; i++) for (j = 0; j < (t.columns[i].checks || []).length; j++) { n++; if (t.columns[i].checks[j] === ck) return n; }
+    for (j = 0; j < (t.checks || []).length; j++) { n++; if (t.checks[j] === ck) return n; }
+    return n || 1;
+  }
   function checkConstraints(t, vals) {
     var env = { cols: t.columns.map(function (c) { return { t: t.name.toLowerCase(), n: c.name.toLowerCase(), orig: c.name, aff: affinity(c.type), collate: c.collate || 'BINARY' }; }), vals: vals, parent: null };
     for (var i = 0; i < t.columns.length; i++) {
       var c = t.columns[i];
       if (c.checks) for (var j = 0; j < c.checks.length; j++) {
-        var r = ev(parseExprText(c.checks[j]), { env: env, group: null, ali: null, scope: null });
-        if (r !== null && !toBool(r)) fail('CHECK constraint failed: ' + t.name);
+        var r = ev(typeof c.checks[j] === 'string' ? parseExprText(c.checks[j]) : c.checks[j], { env: env, group: null, ali: null, scope: null });
+        if (r !== null && !toBool(r)) fail('CHECK constraint failed: ' + t.name, myErr(3819, 'HY000', "Check constraint '" + t.name + '_chk_' + (chkNo(t, c.checks[j])) + "' is violated."));
       }
     }
     if (t.checks) for (var k = 0; k < t.checks.length; k++) {
-      var r2 = ev(parseExprText(t.checks[k]), { env: env, group: null, ali: null, scope: null });
-      if (r2 !== null && !toBool(r2)) fail('CHECK constraint failed: ' + t.name);
+      var r2 = ev(typeof t.checks[k] === 'string' ? parseExprText(t.checks[k]) : t.checks[k], { env: env, group: null, ali: null, scope: null });
+      if (r2 !== null && !toBool(r2)) fail('CHECK constraint failed: ' + t.name, myErr(3819, 'HY000', "Check constraint '" + t.name + '_chk_' + chkNo(t, t.checks[k]) + "' is violated."));
     }
   }
   // Khoá ngoại và trigger: chỉ hoạt động khi chế độ MySQL bật (fkOn / db.triggers)
@@ -1939,6 +2080,11 @@
     for (var i = 0; i < idx.length; i++) { var v = vals[idx[i]]; if (v === null) return null; k.push(typeof v === 'string' ? nocase(v) : v); }
     return rowKey(k);
   }
+  function fkName(t, f) { var i = (t.fks || []).indexOf(f); return f.name || t.name + '_ibfk_' + (i + 1); }
+  function fkText(child, f, parent) {
+    var refs = f.refCols || parent.pk || [];
+    return '`{db}`.`' + child.name + '`, CONSTRAINT `' + fkName(child, f) + '` FOREIGN KEY (' + f.cols.map(function (c) { return '`' + c + '`'; }).join(', ') + ') REFERENCES `' + parent.name + '` (' + refs.map(function (c) { return '`' + c + '`'; }).join(', ') + ')';
+  }
   function fkCheckRows(t, rows) {
     if (!fkOn) return;
     (t.fks || []).forEach(function (f) {
@@ -1947,7 +2093,7 @@
       rows.forEach(function (row) {
         if (t.rows.indexOf(row) < 0) return;
         var k = keyAt(row.v, x.c);
-        if (k !== null && !have[k]) fail('FOREIGN KEY constraint failed: ' + t.name + '(' + f.cols.join(',') + ') -> ' + x.parent.name);
+        if (k !== null && !have[k]) fail('FOREIGN KEY constraint failed: ' + t.name + '(' + f.cols.join(',') + ') -> ' + x.parent.name, myErr(1452, '23000', 'Cannot add or update a child row: a foreign key constraint fails (' + fkText(t, f, x.parent) + ')'));
       });
     });
   }
@@ -1971,7 +2117,7 @@
         if (!ch) { kept.push(row); return; }
         var rule = ch.now ? e.fk.onUpdate : e.fk.onDelete;
         if (rule === 'CASCADE' && !ch.now) { down.push({ old: row.v, now: null }); return; }
-        if (rule !== 'CASCADE' && rule !== 'SET NULL') fail('FOREIGN KEY constraint failed: ' + child.name + ' đang tham chiếu ' + parent.name);
+        if (rule !== 'CASCADE' && rule !== 'SET NULL') fail('FOREIGN KEY constraint failed: ' + child.name + ' đang tham chiếu ' + parent.name, myErr(1451, '23000', 'Cannot delete or update a parent row: a foreign key constraint fails (' + fkText(child, e.fk, parent) + ')'));
         var old = row.v.slice();
         x.c.forEach(function (ci, i) {
           if (rule === 'SET NULL' && child.columns[ci].notNull) fail('NOT NULL constraint failed: ' + child.name + '.' + child.columns[ci].name);
@@ -2008,6 +2154,7 @@
     if (firing.indexOf(String(name).toLowerCase()) >= 0) fail('trigger không được sửa chính bảng đang kích hoạt nó: ' + name);
   }
 
+  var omitCols = null;   // cột bị bỏ khỏi INSERT (để phân biệt lỗi 1364 và 1048)
   function putRow(t, vals, rid, act, exclude, upsertFn, removed) {
     var i;
     for (i = 0; i < t.columns.length; i++) {
@@ -2016,7 +2163,7 @@
           vals[i] = applyAff(defaultOf(t.columns[i]), affinity(t.columns[i].type));
         } else {
           if (act === 'IGNORE') return null;
-          fail('NOT NULL constraint failed: ' + t.name + '.' + t.columns[i].name);
+          fail('NOT NULL constraint failed: ' + t.name + '.' + t.columns[i].name, omitCols && omitCols[i] ? myErr(1364, 'HY000', "Field '" + t.columns[i].name + "' doesn't have a default value") : myErr(1048, '23000', "Column '" + t.columns[i].name + "' cannot be null"));
         }
       }
     }
@@ -2032,7 +2179,7 @@
           if (p >= 0) { var gone = t.rows.splice(p, 1)[0]; if (removed) removed.push({ old: gone.v, now: null }); }
         }
       } else {
-        fail(confs[0].msg);
+        fail(confs[0].msg, confs[0].my);
       }
     }
     var row = { r: rid, v: vals };
@@ -2053,32 +2200,73 @@
     return null;
   }
 
-  function execInsert(st) {
+  // Kiểm tra giá trị theo kiểu cột như MySQL strict mode: 1366 / 1264 / 1406 / 1292
+  var INT_RANGE = { TINYINT: [-128, 255], SMALLINT: [-32768, 65535], MEDIUMINT: [-8388608, 16777215], INT: [-2147483648, 4294967295], INTEGER: [-2147483648, 4294967295], BIGINT: [-9223372036854775808, 18446744073709551615] };
+  var NUM_RE = /^\s*[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?\s*$/;
+  function strictVal(c, v, row) {
+    if (v === null || v === undefined) return;
+    var em = /^(ENUM|SET)__([0-9a-f]*)$/i.exec(String(c.type || ''));
+    if (em) {
+      var vals = JSON.parse(decodeURIComponent(em[2].replace(/(..)/g, '%$1'))), sv = String(toText(nv(v))), ok;
+      if (em[1].toUpperCase() === 'ENUM') ok = vals.some(function (x) { return x.toLowerCase() === sv.toLowerCase(); }) || (/^\d+$/.test(sv) && +sv >= 1 && +sv <= vals.length);
+      else ok = sv === '' || sv.split(',').every(function (x) { return vals.some(function (y) { return y.toLowerCase() === x.toLowerCase(); }); });
+      if (!ok) { var me = "Data truncated for column '" + c.name + "' at row " + row; fail(me, myErr(1265, '01000', me)); }
+      return;
+    }
+    var m = /^(\w+)\s*(?:\(\s*(\d+)\s*(?:,\s*(\d+))?\s*\))?/.exec(String(c.type || '').toUpperCase());
+    if (!m) return;
+    var base = m[1], a = m[2] ? +m[2] : null, b = m[3] ? +m[3] : 0, at = " at row " + row, raw = nv(v), n, txt;
+    function bad(errno, state, msg) { fail(msg, myErr(errno, state, msg)); }
+    if (INT_RANGE[base] || base === 'DECIMAL' || base === 'NUMERIC' || base === 'DEC' || base === 'FLOAT' || base === 'DOUBLE') {
+      if (typeof raw === 'string' && !NUM_RE.test(raw)) {
+        var kind = INT_RANGE[base] ? 'integer' : base === 'FLOAT' || base === 'DOUBLE' ? 'double' : 'decimal';
+        bad(1366, 'HY000', 'Incorrect ' + kind + " value: '" + raw + "' for column '" + c.name + "'" + at);
+      }
+      n = Number(raw);
+      if (INT_RANGE[base]) { var r = INT_RANGE[base]; if (n < r[0] || n > r[1]) bad(1264, '22003', "Out of range value for column '" + c.name + "'" + at); }
+      else if (base !== 'FLOAT' && base !== 'DOUBLE') {
+        var p = a === null ? 10 : a, lim = Math.pow(10, p - b);
+        if (Math.abs(Math.round(n * Math.pow(10, b)) / Math.pow(10, b)) >= lim) bad(1264, '22003', "Out of range value for column '" + c.name + "'" + at);
+      }
+    } else if ((base === 'VARCHAR' || base === 'CHAR') && a !== null) {
+      txt = typeof raw === 'string' ? raw : toText(raw);
+      if (Array.from(txt).length > a) bad(1406, '22001', "Data too long for column '" + c.name + "'" + at);
+    } else if (base === 'DATE' || base === 'DATETIME' || base === 'TIMESTAMP') {
+      if (typeof raw !== 'string') return;
+      var dm = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?\s*$/.exec(raw);
+      var okd = dm && +dm[2] >= 1 && +dm[2] <= 12 && +dm[3] >= 1 && +dm[3] <= new Date(Date.UTC(+dm[1], +dm[2], 0)).getUTCDate() && (!dm[4] || (+dm[4] < 24 && +dm[5] < 60 && (!dm[6] || +dm[6] < 60)));
+      if (!okd) bad(1292, '22007', 'Incorrect ' + (base === 'DATE' ? 'date' : 'datetime') + " value: '" + raw + "' for column '" + c.name + "'" + at);
+    }
+  }
+  function execInsert(st) { divZero = false; var r = execInsert0(st); if (fullGroupBy && divZero) { divZero = false; fail('Division by 0', myErr(1365, '22012', 'Division by 0')); } return r; }
+  function execInsert0(st) {
     guardMutation(st.table);
     var updatedRows = [];
     var t = table(st.table), ri = ridIdx(t), colNames = st.cols || t.columns.map(function (c) { return c.name; });
-    var cIdx = colNames.map(function (n) { var idx = colIdx(t, n); if (idx < 0) fail('table ' + t.name + ' has no column named ' + n); return idx; });
+    var cIdx = colNames.map(function (n) { var idx = colIdx(t, n); if (idx < 0) fail('table ' + t.name + ' has no column named ' + n, myErr(1054, '42S22', "Unknown column '" + n + "' in 'field list'")); return idx; });
     var rawRows;
     if (st.defVals) rawRows = [{}];
     else if (st.rows) {
-      rawRows = st.rows.map(function (exprs) {
-        if (exprs.length !== cIdx.length) fail(exprs.length + ' values for ' + cIdx.length + ' columns');
+      rawRows = st.rows.map(function (exprs, rowNo) {
+        if (exprs.length !== cIdx.length) fail(exprs.length + ' values for ' + cIdx.length + ' columns', myErr(1136, '21S01', "Column count doesn't match value count at row " + (rowNo + 1)));
         return exprs.map(function (e) { return ev(e, emptyEnv()); });
       });
     } else {
       var sr = runSelect(st.sel, null, null);
-      if (sr.cols.length !== cIdx.length) fail('table ' + t.name + ' has ' + cIdx.length + ' columns but ' + sr.cols.length + ' values were supplied');
+      if (sr.cols.length !== cIdx.length) fail('table ' + t.name + ' has ' + cIdx.length + ' columns but ' + sr.cols.length + ' values were supplied', myErr(1136, '21S01', "Column count doesn't match value count at row 1"));
       rawRows = sr.rows;
     }
     var retRows = [], inserted = 0, written_ = [], changes = [];
     var bi = triggersFor(t, 'BEFORE', 'INSERT'), ai = triggersFor(t, 'AFTER', 'INSERT');
     var autoCols = []; t.columns.forEach(function (c, ci) { if (c.auto) autoCols.push(ci); });
-    rawRows.forEach(function (valsIn) {
+    var omit = {}; t.columns.forEach(function (c, ci) { if (cIdx.indexOf(ci) < 0) omit[ci] = true; });
+    rawRows.forEach(function (valsIn, rowNo2) {
       var autoVal = null;
       var vals = t.columns.map(function (c) { return applyAff(defaultOf(c), affinity(c.type)); });
       if (!st.defVals) {
-        for (var i = 0; i < cIdx.length; i++) vals[cIdx[i]] = applyAff(valsIn[i], affinity(t.columns[cIdx[i]].type));
+        for (var i = 0; i < cIdx.length; i++) { strictVal(t.columns[cIdx[i]], valsIn[i], rowNo2 + 1); vals[cIdx[i]] = applyAff(valsIn[i], affinity(t.columns[cIdx[i]].type)); }
       }
+      omitCols = omit;
       fire(bi, t, null, vals, true);
       autoCols.forEach(function (ci) {
         var seq = t.autoSeq || (t.autoSeq = {}), nm = t.columns[ci].name, cur = vals[ci] === null ? 0 : Math.trunc(nv(toNum(vals[ci])));
@@ -2089,7 +2277,7 @@
       if (ri >= 0) vals[ri] = rid;
       var upsertFn = st.upserts && st.upserts.length ? function (conf, newVals) {
         var u = matchUpsert(st.upserts, conf);
-        if (!u) fail(conf.msg);
+        if (!u) fail(conf.msg, conf.my);
         if (u.act === 'NOTHING') return null;
         var targetRow = conf.row, tblLow = t.name.toLowerCase();
         var oldCols = t.columns.map(function (c) { return { t: tblLow, n: c.name.toLowerCase(), orig: c.name, aff: affinity(c.type), collate: c.collate || 'BINARY' }; });
@@ -2126,11 +2314,14 @@
     return st.ret ? { cols: retColNames(t, st.ret), rows: retRows } : null;
   }
 
-  function execUpdate(st) {
+  function execUpdate(st) { divZero = false; var r = execUpdate0(st); if (fullGroupBy && divZero) { divZero = false; fail('Division by 0', myErr(1365, '22012', 'Division by 0')); } return r; }
+  function execUpdate0(st) {
     guardMutation(st.table);
     var t = table(st.table), ri = ridIdx(t), al = (st.alias || t.name).toLowerCase();
     var tcols = t.columns.map(function (c) { return { t: al, n: c.name.toLowerCase(), orig: c.name, aff: affinity(c.type), collate: c.collate || 'BINARY', star: true }; });
     if (ri < 0) tcols.push({ t: al, n: 'rowid', orig: 'rowid', aff: 'I', collate: 'BINARY', star: false });
+    omitCols = null;
+    st.sets.forEach(function (s) { if (colIdx(t, s.col) < 0) fail('no such column: ' + s.col, myErr(1054, '42S22', "Unknown column '" + s.col + "' in 'field list'")); });
     var targets = [];
     t.rows.forEach(function (row) {
       var vals = ri < 0 ? row.v.concat([row.r]) : row.v.slice();
@@ -2143,7 +2334,9 @@
       var row = item.row, vals = row.v.slice(), newRid = row.r;
       st.sets.forEach(function (s) {
         var si = colIdx(t, s.col); if (si < 0) fail('no such column: ' + s.col);
-        var v = applyAff(ev(s.e, { env: item.env, group: null, ali: null, scope: null }), affinity(t.columns[si].type));
+        var v = ev(s.e, { env: item.env, group: null, ali: null, scope: null });
+        strictVal(t.columns[si], v, updated + 1);
+        v = applyAff(v, affinity(t.columns[si].type));
         vals[si] = v;
         if (si === ri) newRid = v === null ? nextRid(t) : Math.trunc(nv(toNum(v)));
       });
@@ -2253,6 +2446,8 @@
       case 'createView':
         var vk = st.name.toLowerCase();
         if (db.views[vk] || db.tables[vk]) { if (st.ifNot) return null; fail('view ' + st.name + ' already exists'); }
+        try { runSelect(st.sel, null, null); }       // MySQL kiểm tra bảng/cột của view ngay lúc tạo (1146, 1054...)
+        catch (ve) { if (/^(no such (table|column|view|function)|ambiguous column|Unknown column|Not unique table|every derived table|Sai số tham số|wrong number of arguments)/i.test(String(ve && ve.message))) throw ve; }
         db.views[vk] = { name: st.name, cols: st.cols, sql: st.selText };
         return null;
       case 'drop':
@@ -2264,8 +2459,13 @@
           var todo = [];
           for (var di = 0; di < names.length; di++) {
             var nk2 = names[di].toLowerCase();
-            if (!db.tables[nk2]) { if (st.ifExists) continue; fail('no such table: ' + names[di]); }
-            if (fkOn && fkList().some(function (e) { return e.fk.ref.toLowerCase() === nk2 && e.child !== db.tables[nk2] && !gone[e.child.name.toLowerCase()]; })) fail('FOREIGN KEY constraint failed: bảng ' + names[di] + ' đang được bảng khác tham chiếu');
+            if (!db.tables[nk2]) {
+              if (st.ifExists) continue;
+              var miss = names.filter(function (n) { return !db.tables[n.toLowerCase()]; });
+              if (miss.length > 1) fail('no such table: ' + names[di], myErr(1051, '42S02', "Unknown table '" + miss.map(function (n) { return '{db}.' + n; }).join(',') + "'"));
+              fail('no such table: ' + names[di]);
+            }
+            if (fkOn && fkList().some(function (e) { return e.fk.ref.toLowerCase() === nk2 && e.child !== db.tables[nk2] && !gone[e.child.name.toLowerCase()]; })) { var ref = fkList().filter(function (e) { return e.fk.ref.toLowerCase() === nk2 && e.child !== db.tables[nk2] && !gone[e.child.name.toLowerCase()]; })[0]; fail('FOREIGN KEY constraint failed: bảng ' + names[di] + ' đang được bảng khác tham chiếu', myErr(3730, 'HY000', "Cannot drop table '" + names[di] + "' referenced by a foreign key constraint '" + fkName(ref.child, ref.fk) + "' on table '" + ref.child.name + "'.")); }
             todo.push(nk2);
           }
           todo.forEach(function (nk2) {
@@ -2306,6 +2506,20 @@
         if (st.col.notNull && dv === null) fail('Cannot add a NOT NULL column with default value NULL');
         at3.columns.push(st.col);
         at3.rows.forEach(function (r) { r.v.push(dv); });
+        return null;
+      case 'alterModify':
+        var am = table(st.table), ami = colIdx(am, st.old);
+        if (ami < 0) fail('no such column: ' + st.old);
+        var oldc = am.columns[ami], newc = st.col, aff2 = affinity(newc.type);
+        if (newc.notNull && am.rows.some(function (r) { return r.v[ami] === null; })) fail('Cannot add a NOT NULL column with default value NULL');
+        am.rows.forEach(function (r, rn) {
+          try { strictVal({ name: oldc.name, type: newc.type }, r.v[ami], rn + 1); }
+          catch (se) { if (se.my && se.my.errno === 1406) { var m1 = "Data truncated for column '" + oldc.name + "' at row " + (rn + 1); fail(m1, myErr(1265, '01000', m1)); } throw se; }
+        });
+        am.rows.forEach(function (r) { r.v[ami] = applyAff(r.v[ami], aff2); });
+        oldc.type = newc.type; oldc.notNull = newc.notNull || oldc.primary; oldc.dflt = newc.dflt; oldc.collate = newc.collate; oldc.checks = newc.checks;
+        if (newc.auto) oldc.ai = true; else if (!oldc.primary) oldc.ai = false;
+        if (newc.name !== oldc.name) execStmt({ k: 'alterRenameCol', table: st.table, old: oldc.name, to: newc.name });
         return null;
       case 'alterDropCol':
         var at4 = table(st.table), ci4 = colIdx(at4, st.col);
@@ -2417,7 +2631,7 @@
     if (firing.length && /^\s*(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)\b/i.test(src)) fail('trigger không được dùng lệnh giao dịch');
     var p = makeParser(String(src)), results = [], st;
     while ((st = p.next())) {
-      var isMut = st.k === 'insert' || st.k === 'update' || st.k === 'delete' || st.k === 'createTable' || st.k === 'createTableAs' || st.k === 'createIndex' || st.k === 'createView' || st.k === 'drop' || st.k === 'alterRename' || st.k === 'alterRenameCol' || st.k === 'alterAddCol' || st.k === 'alterDropCol' || st.k === 'alterAddFk' || st.k === 'alterDropFk' || st.k === 'alterPart';
+      var isMut = st.k === 'insert' || st.k === 'update' || st.k === 'delete' || st.k === 'createTable' || st.k === 'createTableAs' || st.k === 'createIndex' || st.k === 'createView' || st.k === 'drop' || st.k === 'alterRename' || st.k === 'alterRenameCol' || st.k === 'alterAddCol' || st.k === 'alterDropCol' || st.k === 'alterAddFk' || st.k === 'alterDropFk' || st.k === 'alterPart' || st.k === 'alterModify';
       // INSERT thường chỉ thêm dòng vào 1 bảng → chỉ cần giữ lại bảng đó (chép cả database mỗi câu lệnh làm file lớn chạy rất chậm)
       var undo = st.k === 'insert' ? insertUndo(st) : null;
       var snap = isMut && !undo ? clone(db) : null;
@@ -2459,8 +2673,12 @@
     execute: execute,
     hooks: hooks,
     setForeignKeys: function (on) { fkOn = !!on; },
+    setFullGroupBy: function (on) { fullGroupBy = !!on; },
     // trigger, procedure, function, event, user lưu cùng database (kind: 'triggers' | 'procs' | 'funcs' | 'events' | 'users')
     routines: function (kind) { return db[kind] || (db[kind] = {}); },
+    // state cũ: đã có bảng nhưng chưa ghi danh sách database ('dbs') — USE tên lạ không báo 1049 để khỏi hỏng database đã lưu từ trước
+    legacyDbs: function () { return !db.dbs && Object.keys(db.tables).length > 0; },
+    tableDefs: function () { return db.tables; },
     hasTable: function (n) { return !!db.tables[String(n).toLowerCase()]; },
     columns: function (n) { return table(n).columns.map(function (c) { return c.name; }); },
     format: format,

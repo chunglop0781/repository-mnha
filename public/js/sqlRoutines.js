@@ -46,9 +46,14 @@
             while (i < t.length && stops.indexOf(peek()) < 0) { if (accept(';')) continue; out.push(statement()); accept(';'); }
             return out;
         }
+        var labels = [];
         function statement() {
             var label = null;
-            if (t[i + 1] === ':') { label = up(t[i]); i += 2; }
+            if (t[i + 1] === ':') { label = up(t[i]); i += 2; if (labels.indexOf(label) >= 0) fail('Redefining label ' + bare(t[i - 2])); }
+            if (label) labels.push(label);
+            try { return statement2(label); } finally { if (label) labels.pop(); }
+        }
+        function statement2(label) {
             var w = peek(), n;
             if (w === 'BEGIN' && t[i + 1] !== undefined) {
                 i++; n = { k: 'block', label: label, body: list(['END']) }; eat('END');
@@ -93,7 +98,7 @@
                 var rest = until([';']), d = rest.map(up).indexOf('DEFAULT');
                 return { k: 'declare', names: names, type: up(join(d < 0 ? rest : rest.slice(0, d))), dflt: d < 0 ? null : rest.slice(d + 1) };
             }
-            if (w === 'LEAVE' || w === 'ITERATE') { i++; return { k: w.toLowerCase(), label: up(t[i++]) }; }
+            if (w === 'LEAVE' || w === 'ITERATE') { i++; var lb = up(t[i++]); if (labels.indexOf(lb) < 0) fail(w + ' with no matching label: ' + bare(t[i - 1])); return { k: w.toLowerCase(), label: lb }; }
             if (w === 'OPEN' || w === 'CLOSE') { i++; return { k: w.toLowerCase(), name: up(t[i++]) }; }
             if (w === 'FETCH') {
                 i++; accept('NEXT'); accept('FROM'); var fc = up(t[i++]); eat('INTO');
@@ -204,6 +209,7 @@
             var s = opts.translate(bind(t, f), opts.schemas);
             if (s === '') return;
             if (s.show) return show(s.show);
+            if (s.rows) return opts.emit(s.rows);
             var res = root.SqlJs.execute(s);
             if (res.length && f.rows) fail('Trigger/function không được trả về bảng kết quả');
             opts.emit(res);
@@ -211,7 +217,8 @@
         function notFound(msg) { fail(msg, '02000'); }
         function show(kind) {
             var values;
-            if (kind === 'tables') { var st = JSON.parse(root.SqlJs.exportState()); values = Object.keys(st.tables).map(function (k) { return [st.tables[k].name || k]; }); }
+            if (kind === 'databases') values = (opts.databases ? opts.databases() : ['mnha']).map(function (n) { return [n]; });
+            else if (kind === 'tables') { var st = JSON.parse(root.SqlJs.exportState()); values = Object.keys(st.tables).map(function (k) { return [st.tables[k].name || k]; }); }
             else {
                 var all = root.SqlJs.routines(kind);
                 values = Object.keys(all).map(function (k) {
@@ -219,7 +226,7 @@
                     return [x.name].concat(kind === 'triggers' ? [x.event, x.table, x.timing] : kind === 'events' ? [x.every ? x.every.n + ' ' + x.every.unit : 'một lần', x.next, x.enabled ? 'ENABLED' : 'DISABLED'] : []);
                 });
             }
-            opts.emit([{ columns: { tables: ['Tables'], triggers: ['Trigger', 'Event', 'Table', 'Timing'], procs: ['Procedure'], funcs: ['Function'], events: ['Event', 'Chu kỳ', 'Lần chạy kế', 'Trạng thái'] }[kind], values: values }]);
+            opts.emit([{ columns: { databases: ['Database'], tables: ['Tables'], triggers: ['Trigger', 'Event', 'Table', 'Timing'], procs: ['Procedure'], funcs: ['Function'], events: ['Event', 'Chu kỳ', 'Lần chạy kế', 'Trạng thái'] }[kind], values: values }]);
         }
         function set(t, f) {
             if (/^(SESSION|GLOBAL|LOCAL|NAMES|CHARACTER|TRANSACTION|SQL_MODE|AUTOCOMMIT|SQL_SAFE_UPDATES|UNIQUE_CHECKS|TIME_ZONE)$/i.test(t[0])) return;
@@ -279,6 +286,11 @@
                 if (what === 'FUNCTION') def.returns = up(join(t.slice(end + 2, i)));
             }
             def.body = t.slice(i);
+            var seenP = {};
+            (def.params || []).forEach(function (p) { if (seenP[p.name]) fail('Duplicate parameter: ' + p.name); seenP[p.name] = 1; });
+            var hasRet = def.body.some(function (x) { return up(x) === 'RETURN'; });
+            if (what !== 'FUNCTION' && hasRet) fail('RETURN is only allowed in a FUNCTION');
+            if (what === 'FUNCTION' && !hasRet) fail('No RETURN found in FUNCTION ' + name);
             parseBody(def.body);        // báo lỗi cú pháp ngay khi tạo
             var store = root.SqlJs.routines(kind), key = name.toLowerCase();
             if (store[key] && !replace) { if (ifNot) return true; fail(what + ' ' + name + ' đã tồn tại'); }
@@ -468,10 +480,10 @@
                     }
                 case 'declare':
                     var v = n.dflt ? value(n.dflt, f) : null;
-                    n.names.forEach(function (x) { f.vars[bare(x).toLowerCase()] = makeVar(n.type, v); });
+                    n.names.forEach(function (x) { if (bare(x).toLowerCase() in f.vars) fail('Duplicate variable: ' + bare(x)); f.vars[bare(x).toLowerCase()] = makeVar(n.type, v); });
                     return null;
-                case 'cursor': f.cursors[n.name] = { query: n.query, rows: null }; return null;
-                case 'open': var c = cursor(n.name, f); c.rows = query(c.query, f).values; c.at = 0; return null;
+                case 'cursor': if (f.cursors[n.name]) fail('Duplicate cursor: ' + n.name); f.cursors[n.name] = { query: n.query, rows: null }; return null;
+                case 'open': var c = cursor(n.name, f); if (c.rows) fail('Cursor is already open'); c.rows = query(c.query, f).values; c.at = 0; return null;
                 case 'close': cursor(n.name, f).rows = null; return null;
                 case 'fetch':
                     var cur = cursor(n.name, f);
@@ -542,7 +554,7 @@
         root.SqlJs.hooks.func = function (name, args) {
             var u = root.SqlJs.routines('funcs')[name];
             if (!u) return builtin(name, args);
-            if (args.length !== u.params.length) fail('FUNCTION ' + name + ' cần ' + u.params.length + ' tham số');
+            if (args.length !== u.params.length) fail('FUNCTION ' + name + ' cần ' + u.params.length + ' tham số, nhận ' + args.length);
             return enter(function () {
                 var f = frame(); f.rows = {};
                 u.params.forEach(function (p, k) { f.vars[p.name] = makeVar(p.type, args[k]); });
