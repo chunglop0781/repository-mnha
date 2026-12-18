@@ -279,7 +279,7 @@ exports.publicPageAt = (rawPath) => async (req, res) => {
         try { if (process.env.MEDIA_RAW_BASE) rawOrigin = ' ' + new URL(process.env.MEDIA_RAW_BASE).origin; } catch (_) { /* bỏ qua */ }
         res.status(200).set({
             'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
-            'Content-Security-Policy': `default-src 'none'; script-src 'self'; connect-src 'self' https://raw.githubusercontent.com${rawOrigin}; img-src 'self' blob: data:; font-src 'self' data: blob:; media-src blob:; frame-src blob:; child-src blob:; object-src blob:; worker-src 'self' blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`
+            'Content-Security-Policy': `default-src 'none'; script-src 'self'; connect-src 'self' https://raw.githubusercontent.com${rawOrigin}; img-src 'self' blob: data:; font-src 'self' data: blob:; media-src blob: https://drive.usercontent.google.com https://drive.google.com https://*.googleusercontent.com; frame-src blob: https://drive.google.com; child-src blob:; object-src blob:; worker-src 'self' blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`
         }).send(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex">
 <title>${esc(o.name)}</title><style>
 body{margin:0;font-family:system-ui,sans-serif;background:#f8fafc;color:#0f172a}header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:12px 16px;background:#fff;border-bottom:1px solid #e2e8f0}

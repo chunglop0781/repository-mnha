@@ -79,6 +79,7 @@ Trang Lưu trữ file (nút **Xem slide**) và trang chia sẻ công khai `/f` m
 - Chưa hỗ trợ: video/âm thanh nhúng, WordArt; `.ppt/.pps/.odp` đời cũ chỉ **Tải**.
 - `pptxView.js` tự chèn CSS và tự nạp `jszip.min.js` + `pptxPlayer.js` cùng nguồn (`/js/…`) nên chạy dưới CSP chặt của `/f`. CSP của `/f` được thêm `img-src data:`, `font-src`, `media-src blob:` cho slide có ảnh/font nhúng. Google Fonts, YouTube, Google Dịch TTS bị CSP chặn trên `/f` (chỉ mất phần phụ: font thay bằng font gần nhất, không phát video/giọng Google).
 - Test: `node test/pptx-view.browser.js` (Chromium thật, cần `playwright`; không có thì bỏ qua) với `test/fixtures/deck.pptx`.
+- **Âm thanh Google Drive trong slide** (`attachDriveAudio` trong `pptxPlayer.js`): ảnh/biểu tượng loa có hyperlink `drive.google.com/file/d/<ID>/view` và title có đuôi âm thanh (`.mp3`…) hoặc chữ `audio|nghe|listen|sound` → hiện **cửa sổ nổi** chứa trình phát của Drive (iframe `/preview`), kéo thanh tiêu đề để di chuyển, nút thu gọn / ẩn / mở Drive; bấm biểu tượng loa để hiện-ẩn. Tệp Drive phải chia sẻ "Bất kỳ ai có đường liên kết". CSP `/f` (`files.controller.js`) cần `frame-src https://drive.google.com` — đổi host thì sửa ở đó. Chi tiết + lý do bỏ direct link: `docs/fix-log/FIX-2026-12-18-pptx-audio-drive.md`.
 
 ### Xem file Excel (.xlsx) như Google Sheets — `public/js/xlsxView.js`
 Trang Lưu trữ file (nút **Xem bảng**) và trang chia sẻ công khai `/f` mở được `.xlsx .xlsm .xltx .xltm` ngay trên web, **đọc hoàn toàn trong trình duyệt** (file đã được giải mã ở máy người xem, không gửi gì thêm lên máy chủ).

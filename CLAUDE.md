@@ -1,5 +1,6 @@
 # Ghi chú cho AI
 ## ⛔ BẮT BUỘC KHI GIAO KẾT QUẢ: LUÔN ĐƯA FILE ZIP FULL
+- (Nhắc lại, lần 2026-12-18 từng lỡ chỉ đưa bản vá nên bị chủ dự án nhắc): đóng đúng lệnh `cd <thư mục cha của repo/> && zip -qr repository-mnha-fix-<nội-dung>.zip repo -x '*/node_modules/*' -x '*/.env'`, rồi `present_files`. Chủ dự án có thêm repo thứ hai `luyen-thi-cntt-utc-mnha.zip` (thư mục gốc `temp/`, đọc `temp/AI-NOTES.md`) dùng CHUNG `public/js/pptxPlayer.js` — sửa file này thì chép bản y hệt sang đó và đưa luôn zip đó.
 - Sau MỖI lần sửa (dù chỉ 1 dòng), PHẢI đưa lại **file zip ĐẦY ĐỦ toàn bộ repo** (cùng cấu trúc như file người dùng tải lên: thư mục gốc `repo/`, đủ mọi thư mục/file). **KHÔNG** chỉ đưa các file đã sửa, không đưa patch/diff, không bắt người dùng tự chép đè.
 - Zip full phải gồm cả bản `CLAUDE.md` này (giữ nguyên mục này) để lần sau AI khác cũng biết. Đặt tên có ngày/nội dung, vd `repository-mnha-fix-<nội-dung>.zip`.
 - Ghi tóm tắt thay đổi vào file `docs/fix-log/FIX-<ngày>-<nội-dung>.md` (hoặc mục mới trong file cùng ngày) bên trong zip — KHÔNG để file FIX ở thư mục gốc; liệt kê file đã đụng tới. Bắt đầu việc mới: đọc `docs/fix-log/` (file ngày mới nhất) để biết lần sửa trước.
