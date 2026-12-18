@@ -101,7 +101,7 @@ Dialect mục tiêu được chọn là SQLite. Tương thích cần bao gồm:
 - Types/affinity: `NULL`, `INTEGER`, `REAL`, `TEXT`, `BLOB`, boolean/date-time conventions, cast và collation.
 - DDL: `CREATE/ALTER/DROP TABLE`, index, view, trigger, constraints, primary/foreign key, unique, not null, check, default, autoincrement.
 - DML: `INSERT`, `INSERT ... SELECT`, `UPDATE`, `DELETE`, `REPLACE`, UPSERT và `RETURNING` theo phiên bản.
-- Query: `SELECT`, `DISTINCT`, `WHERE`, `ORDER BY`, `GROUP BY`, `HAVING`, `LIMIT/OFFSET`, aggregate/scalar functions, subquery/correlated subquery, CTE/recursive CTE, UNION/UNION ALL/INTERSECT/EXCEPT, window functions, CASE, EXISTS, IN, BETWEEN, LIKE, NULL semantics.
+- Query: `SELECT`, `DISTINCT`, `WHERE`, `ORDER BY`, `GROUP BY`, `HAVING`, `LIMIT/OFFSET`, aggregate/scalar functions, subquery/correlated subquery, CTE/recursive CTE, UNION/INTERSECT/EXCEPT (kèm ALL/DISTINCT; chế độ MySQL: INTERSECT ưu tiên cao hơn, cho phép bọc ngoặc từng vế), window functions, CASE, EXISTS, IN, BETWEEN, LIKE, NULL semantics.
 - JOIN: INNER, LEFT, CROSS, self/multiple joins, ON/USING/NATURAL và subquery join.
 - Functions: COUNT/SUM/AVG/MIN/MAX, string/math/date functions, JSON functions theo build SQLite.
 - Transactions: BEGIN/COMMIT/ROLLBACK, savepoint, isolation behavior, atomicity và rollback khi lỗi.

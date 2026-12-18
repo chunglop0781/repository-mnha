@@ -72,7 +72,7 @@
             else if (name === 'IF') r = 'IIF ( ' + args.join(' , ') + ' )';
             else if (name === 'NOW') r = "datetime ( 'now' , 'localtime' )";
             else if (name === 'CURDATE') r = "date ( 'now' , 'localtime' )";
-            else if (name === 'YEAR' || name === 'MONTH' || name === 'DAY') r = "CAST ( strftime ( '%" + { YEAR: 'Y', MONTH: 'm', DAY: 'd' }[name] + "' , " + args[0] + ' ) AS INTEGER )';
+            else if (name === 'YEAR' || name === 'MONTH' || name === 'DAY') r = "CAST ( strftime ( '%" + { YEAR: 'Y', MONTH: 'm', DAY: 'd' }[name] + "' , " + args[0] + ' ) AS SIGNED )';   // SIGNED (không phải INTEGER): kiểm tra CAST kiểu MySQL của engine chỉ nhận kiểu của MySQL
             else if (name === 'LEFT' && args.length === 2) r = 'substr ( ' + args[0] + ' , 1 , ' + args[1] + ' )';
             else if (/^(DATE_ADD|DATE_SUB|ADDDATE|SUBDATE)$/.test(name) && args.length === 2) {
                 var iv = /^INTERVAL ([\s\S]+) (\w+)$/i.exec(args[1]);

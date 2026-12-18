@@ -102,6 +102,10 @@
   }
   function cmpPair(a, b, affA, affB, coll) {
     if (a === null || b === null) return null;
+    if (fullGroupBy) {      // MySQL: số so với chuỗi → so sánh theo số (YEAR(d) != '2006', id = '5'); SQLite thì coi 2 loại khác nhau
+      if (isNum(a) && typeof b === 'string') return cmp(a, parseNum(b), coll);
+      if (typeof a === 'string' && isNum(b)) return cmp(parseNum(a), b, coll);
+    }
     if (affA === 'I' || affA === 'R' || affA === 'N') {
       if ((!affB || affB === 'B') && typeof b === 'string' && looksNum(b)) b = applyAff(b, affA);
     } else if (affB === 'I' || affB === 'R' || affB === 'N') {
@@ -499,16 +503,30 @@
       if (!ctes && !ob && !lim) return core;
       return { k: 'select', ctes: ctes, rec: rec, body: core, order: ob, limit: lim, offset: off };
     }
+    // UNION / EXCEPT / INTERSECT, mỗi toán tử nhận thêm ALL (giữ trùng, đếm theo số lần) hoặc DISTINCT (mặc định).
+    // MySQL 8.0.31+: INTERSECT ưu tiên cao hơn UNION/EXCEPT (a UNION b INTERSECT c = a UNION (b INTERSECT c)); SQLite: tính tuần tự trái → phải.
+    function setOp() {
+      var op = nextTok().v;
+      if (accKw('ALL')) op += ' ALL'; else accKw('DISTINCT');
+      return op;
+    }
     function pCompound() {
-      var cur = pCore();
-      while (isKw('UNION') || isKw('INTERSECT') || isKw('EXCEPT')) {
-        var op = nextTok().v;
-        if (op === 'UNION' && accKw('ALL')) op = 'UNION ALL';
-        cur = { k: 'comp', op: op, l: cur, r: pCore() };
+      var term = fullGroupBy ? pIntersect : pCore, cur = term();
+      while (isKw('UNION') || isKw('EXCEPT') || (!fullGroupBy && isKw('INTERSECT'))) {
+        var op = setOp();
+        cur = { k: 'comp', op: op, l: cur, r: term() };
       }
       return cur;
     }
+    function pIntersect() {
+      var cur = pCore();
+      while (isKw('INTERSECT')) { var op = setOp(); cur = { k: 'comp', op: op, l: cur, r: pCore() }; }
+      return cur;
+    }
     function pCore() {
+      if (isOp('(') && (isKw('SELECT', 1) || isKw('WITH', 1) || isKw('VALUES', 1) || isOp('(', 1))) {      // (SELECT ...) EXCEPT (SELECT ...): MySQL cho bọc từng vế trong ngoặc
+        nextTok(); var pin = pSelect(); expOp(')'); return pin;
+      }
       if (accKw('VALUES')) {
         var rows = [];
         do { expOp('('); var r = []; do { r.push(pExpr()); } while (accOp(',')); expOp(')'); rows.push(r); } while (accOp(','));
@@ -606,7 +624,7 @@
       return out;
     }
     function pStatement() {
-      if (isKw('SELECT') || isKw('WITH') || isKw('VALUES')) return pSelect();
+      if (isKw('SELECT') || isKw('WITH') || isKw('VALUES') || (isOp('(') && (isKw('SELECT', 1) || isKw('WITH', 1) || isOp('(', 1)))) return pSelect();
       if (accKw('CREATE')) {
         var temp = accKw('TEMP') || accKw('TEMPORARY');
         if (accKw('TABLE')) {
@@ -1355,7 +1373,7 @@
         return n.els ? ev(n.els, c) : null;
       case 'cast':
         v = ev(n.e, c); if (v === null) return null;
-        var af = affinity(n.type);
+        var af = /^(UN)?SIGNED( INTEGER)?$/i.test(n.type) ? 'I' : affinity(n.type);       // CAST(x AS SIGNED/UNSIGNED) của MySQL = số nguyên
         if (af === 'T') return toText(v);
         if (af === 'R') { v = toNum(v); return mkReal(nv(v)); }
         if (af === 'I') { v = typeof v === 'string' ? (NUM_RE.test(v) ? Math.trunc(nv(parseNum(v))) : 0) : Math.trunc(nv(v)); return v; }
@@ -1600,6 +1618,13 @@
       else if (node.op === 'UNION') {
         for (i = 0; i < L.rows.length; i++) { k = rowKey(L.rows[i]); if (!seen[k]) { seen[k] = 1; out.push(L.rows[i]); } }
         for (i = 0; i < R.rows.length; i++) { k = rowKey(R.rows[i]); if (!seen[k]) { seen[k] = 1; out.push(R.rows[i]); } }
+      } else if (node.op === 'INTERSECT ALL' || node.op === 'EXCEPT ALL') {       // theo số lần xuất hiện: INTERSECT ALL = min(m,n), EXCEPT ALL = max(m-n,0)
+        var cnt = {}; for (i = 0; i < R.rows.length; i++) { k = rowKey(R.rows[i]); cnt[k] = (cnt[k] || 0) + 1; }
+        var keep = node.op === 'INTERSECT ALL';
+        for (i = 0; i < L.rows.length; i++) {
+          k = rowKey(L.rows[i]);
+          if (cnt[k] > 0) { cnt[k]--; if (keep) out.push(L.rows[i]); } else if (!keep) out.push(L.rows[i]);
+        }
       } else if (node.op === 'INTERSECT') {
         var rset = {}; for (i = 0; i < R.rows.length; i++) rset[rowKey(R.rows[i])] = 1;
         for (i = 0; i < L.rows.length; i++) { k = rowKey(L.rows[i]); if (rset[k] && !seen[k]) { seen[k] = 1; out.push(L.rows[i]); } }
