@@ -143,7 +143,7 @@ function cleanTitle(t) {
 }
 function entryView(e) {
     return {
-        id: e.id, title: e.title || '', kind: e.kind, host: e.host || '', hasPass: !!(e.pass && e.pass.h), acl: e.acl ? { emails: e.acl.emails || [], groups: e.acl.groups || [] } : null,
+        id: e.id, title: e.title || '', public: e.public === true, kind: e.kind, host: e.host || '', hasPass: !!(e.pass && e.pass.h), acl: e.acl ? { emails: e.acl.emails || [], groups: e.acl.groups || [] } : null,
         createdAt: e.createdAt || null, updatedAt: e.updatedAt || null, order: e.order || 0
     };
 }
@@ -191,6 +191,7 @@ async function updateVideo(uid, dir, id, b) {
         if (!e) throw bad('Không tìm thấy video.', 404);
         if (b.title != null) { const t = cleanTitle(b.title); if (!t) throw bad('Tên video không được để trống.'); e.title = t; }
         if (parsed) { e.kind = parsed.kind; e.host = parsed.host; e.enc = buildSecret(parsed); e.ratio = parsed.ratio; }
+        if (typeof b.public === 'boolean') { if (b.public) e.public = true; else delete e.public; }
         if (pw) { const salt = crypto.randomBytes(16).toString('hex'); e.pass = { s: salt, h: fs.scryptHex(pw, salt), v: crypto.randomBytes(6).toString('hex') }; }
         else if (b.removePassword === true) delete e.pass;
         if (aclNew !== undefined) { if (aclNew && aclSize(aclNew)) e.acl = aclNew; else delete e.acl; }
@@ -218,6 +219,22 @@ async function setFolderAcl(uid, dir, input) {
     const segs = segsOf(dir), acl = input == null ? null : await cleanAcl(uid, input);
     await fs.mutateManifest(uid, segs, (m) => { if (acl && aclSize(acl)) m.acl = acl; else delete m.acl; return m; }, `video: ${acl && aclSize(acl) ? 'đặt' : 'bỏ'} giới hạn xem thư mục ${dirKey(segs) || '(gốc)'}`);
     return { ok: true, acl: acl && aclSize(acl) ? acl : null };
+}
+
+/**
+ * Video đã được CHIA SẺ chưa? Giống file ảnh: mặc định RIÊNG TƯ (chỉ chủ xem); bấm "Công khai" (hoặc đặt nhóm/email cho video / thư mục) thì người khác mới mở được link.
+ * Riêng tư → /v báo 404 chung (không lộ có video hay không).
+ */
+async function isShared(uid, segs, entry) {
+    if (!entry) return false;
+    if (entry.public === true || aclSize(entry.acl)) return true;
+    return !!(await effectiveAcl(uid, segs));
+}
+async function sharedEntries(f, isOwner) {
+    if (isOwner) return f.entries;
+    const out = [];
+    for (const e of f.entries) if (await isShared(f.uid, f.segs, e)) out.push(e);
+    return out;
 }
 
 // ---------------------------------------------------------------- KIỂM QUYỀN XEM
@@ -301,5 +318,5 @@ function parseFid(fid) {
 
 module.exports = {
     parseEmails, listGroups, saveGroup, deleteGroup, listFolder, addVideo, updateVideo, removeVideo, setFolderAcl,
-    access, entryAccess, unlockVideo, load, open, fidOf, parseFid, emailAllowed, effectiveAcl, videoCookieName, LIM
+    isShared, sharedEntries, access, entryAccess, unlockVideo, load, open, fidOf, parseFid, emailAllowed, effectiveAcl, videoCookieName, LIM
 };

@@ -34,10 +34,13 @@
     function say(el, t, err) { el.textContent = t || ''; el.className = (el.className || '').replace(/ ?text-(red|gray)-\d+/g, '') + (err ? ' text-red-600' : ' text-gray-500'); }
 
     // ---------------------------------------------------------------- danh sách
+    // giống file ảnh: video chỉ có link dùng được khi đã Công khai (hoặc đã đặt nhóm / email)
+    function shared(v) { return v.public || !!(v.acl && aclText(v.acl)) || !!(S.acl && aclText(S.acl)); }
     function render() {
         var rows = $('vdRows'), has = S.videos.length > 0;
+        var anyShared = S.videos.some(function (v) { return shared(v); });
         rows.classList.toggle('hidden', !has);
-        $('vdOpen').classList.toggle('hidden', !has); $('vdCopy').classList.toggle('hidden', !has);
+        $('vdOpen').classList.toggle('hidden', !anyShared); $('vdCopy').classList.toggle('hidden', !anyShared);
         if (has) $('vdOpen').href = link('');
         var sh = $('vdShare'); sh.textContent = S.acl ? '👥 Đang giới hạn: ' + aclText(S.acl) : '👥 Chia sẻ riêng';
         sh.className = 'px-3 py-1.5 rounded-lg bg-white border text-sm font-medium ' + (S.acl ? 'border-amber-300 text-amber-700 hover:bg-amber-50' : 'border-gray-300 hover:bg-gray-50');
@@ -46,12 +49,13 @@
                 '<span class="text-gray-400 w-5 text-right">' + (i + 1) + '</span>' +
                 '<span class="flex-1 min-w-[8rem] break-all text-gray-900">' + esc(v.title) + '</span>' +
                 '<span class="text-xs rounded-full px-2 py-0.5 bg-slate-100 text-slate-600">' + esc(v.kind === 'yt' ? 'YouTube' : (v.host || 'Nhúng')) + '</span>' +
+                '<button type="button" data-act="vis" title="' + (v.public ? 'Đang công khai — bấm để chuyển về riêng tư' : 'Đang riêng tư — bấm để công khai') + '" class="text-xs rounded-full px-2.5 py-0.5 border ' + (v.public ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-gray-300 bg-gray-50 text-gray-600') + '">' + (v.public ? 'Công khai' : 'Riêng tư') + '</button>' +
                 (v.hasPass ? '<span class="text-xs rounded-full px-2 py-0.5 border border-amber-300 text-amber-700">🔒 mật khẩu</span>' : '') +
                 (v.acl && aclText(v.acl) ? '<span class="text-xs rounded-full px-2 py-0.5 border border-amber-300 text-amber-700">👥 ' + esc(aclText(v.acl)) + '</span>' : '') +
                 '<button type="button" class="text-xs text-gray-500 hover:text-gray-800" data-act="up" title="Lên"' + (i === 0 ? ' disabled' : '') + '>▲</button>' +
                 '<button type="button" class="text-xs text-gray-500 hover:text-gray-800" data-act="down" title="Xuống"' + (i === S.videos.length - 1 ? ' disabled' : '') + '>▼</button>' +
-                '<a class="text-xs text-emerald-700 hover:underline" target="_blank" rel="noopener" href="' + esc(link(v.id)) + '">Xem</a>' +
-                '<button type="button" class="text-xs text-emerald-700 hover:underline" data-act="copy">Sao chép link</button>' +
+                (shared(v) ? '<a class="text-xs text-emerald-700 hover:underline" target="_blank" rel="noopener" href="' + esc(link(v.id)) + '">Mở link</a>' +
+                '<button type="button" class="text-xs text-emerald-700 hover:underline" data-act="copy">Sao chép link</button>' : '') +
                 '<button type="button" class="text-xs text-indigo-600 hover:underline" data-act="edit">Sửa</button>' +
                 '<button type="button" class="text-xs text-red-500 hover:underline" data-act="del">Xoá</button></li>';
         }).join('');
@@ -63,6 +67,7 @@
             var li = b.closest('li'), id = li.dataset.id, v = S.videos.filter(function (x) { return x.id === id; })[0]; if (!v) return;
             var act = b.dataset.act;
             if (act === 'copy') copy(link(id), b);
+            else if (act === 'vis') api('POST', '/code/videos/update', { dir: dir, id: id, public: !v.public }).then(load).catch(function (er) { alert(er.message); });
             else if (act === 'edit') openEdit(v);
             else if (act === 'up' || act === 'down') api('POST', '/code/videos/update', { dir: dir, id: id, move: act }).then(load).catch(function (er) { alert(er.message); });
             else if (act === 'del') { if (confirm('Xoá video "' + v.title + '"?')) api('POST', '/code/videos/delete', { dir: dir, id: id }).then(load).catch(function (er) { alert(er.message); }); }

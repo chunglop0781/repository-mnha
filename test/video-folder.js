@@ -116,6 +116,25 @@ const vs = require(R + 'services/code/videoStore');
   assert.strictEqual((await st(guest, v2.id)).state, 'ok', 'video khác không bị ảnh hưởng');
   await assert.rejects(() => vs.updateVideo(U, D, v1.id, { acl: { emails: [], groups: ['khong-ton-tai'] } }), /không còn tồn tại/);
 
+  // ---- Công khai / Riêng tư như file ảnh (mặc định riêng tư)
+  const fx = await f();
+  assert.strictEqual((await vs.sharedEntries(fx, false)).length, 1, 'chỉ video có acl riêng (v1) được coi là đã chia sẻ');
+  await vs.updateVideo(U, D, v1.id, { acl: null });
+  assert.strictEqual((await vs.sharedEntries(await f(), false)).length, 0, 'mặc định riêng tư → người khác không thấy');
+  assert.strictEqual((await vs.sharedEntries(await f(), true)).length, 2, 'chủ thấy hết');
+  await vs.updateVideo(U, D, v2.id, { public: true });
+  assert.deepStrictEqual((await vs.sharedEntries(await f(), false)).map((e) => e.id), [v2.id], 'Công khai → hiện');
+  await vs.setFolderAcl(U, D, { groups: [], emails: ['z@x.com'] });
+  assert.strictEqual((await vs.sharedEntries(await f(), false)).length, 2, 'thư mục có nhóm/email → coi là đã chia sẻ (kèm đăng nhập)');
+  await vs.setFolderAcl(U, D, null);
+  await fs.setVisibility(U, D, null, true);
+  assert.strictEqual((await vs.sharedEntries(await f(), false)).length, 2, '"Công khai tất cả" cũng bật video');
+  await fs.setFolderShared(U, D, true);
+  const pf = await fs.publicFolder(U, D);
+  assert.deepStrictEqual(pf.videos.map((v) => v.title).sort(), ['Bài 1', 'Bài 2'], 'trang thư mục chia sẻ (/f/d) liệt kê video');
+  await fs.setVisibility(U, D, null, false);
+  await fs.setFolderShared(U, D, false);
+
   // ---- mã thư mục trong URL trình phát
   const fid = vs.fidOf(U, D); assert.deepStrictEqual(vs.parseFid(fid), { uid: U, dir: D });
   assert.deepStrictEqual(vs.parseFid(vs.fidOf(U, '')), { uid: U, dir: '' });

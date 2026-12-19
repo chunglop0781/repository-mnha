@@ -19,8 +19,8 @@ block content
         div(class="mt-5 flex flex-wrap gap-3")
             button(id="btnNewFolder", class="px-4 py-2 rounded-lg bg-white border border-gray-300 text-sm font-medium hover:bg-gray-50") + Thư mục mới
             button(type="button", id="btnPptxNote", class="px-4 py-2 rounded-lg bg-white border border-orange-300 text-orange-700 text-sm font-medium hover:bg-orange-50", title="Hướng dẫn làm PowerPoint có giọng nói (nút loa)") 📝 Ghi chú PPTX
-            if files.length
-                button(id="btnPublicAll", class="px-4 py-2 rounded-lg bg-white border border-emerald-300 text-emerald-700 text-sm font-medium hover:bg-emerald-50", title="Bật công khai cho mọi file trong thư mục này") Công khai tất cả
+            if files.length || videoCount
+                button(id="btnPublicAll", class="px-4 py-2 rounded-lg bg-white border border-emerald-300 text-emerald-700 text-sm font-medium hover:bg-emerald-50", title="Bật công khai cho mọi file và video nhúng trong thư mục này") Công khai tất cả
                 button(id="btnPrivateAll", class="px-4 py-2 rounded-lg bg-white border border-gray-300 text-gray-700 text-sm font-medium hover:bg-gray-50", title="Chuyển mọi file trong thư mục này về riêng tư") Riêng tư tất cả
             - var folderHref = "/f/d?u=" + encodeURIComponent(uid) + "&d=" + encodeURIComponent(dir)
             button(id="btnShareFolder", data-shared=shared ? "1" : "0", title=shared ? "Thư mục đang được chia sẻ — bấm để thôi chia sẻ" : "Bật trang xem thư mục công khai — duyệt cả thư mục con và file, chỉ hiện các file đã bật công khai", class="px-4 py-2 rounded-lg bg-white border text-sm font-medium " + (shared ? "border-emerald-300 text-emerald-700 hover:bg-emerald-50" : "border-gray-300 text-gray-700 hover:bg-gray-50")) #{shared ? "Đang chia sẻ thư mục" : "Chia sẻ thư mục"}
@@ -55,7 +55,7 @@ block content
                 button(type="button", id="vdShare", class="px-3 py-1.5 rounded-lg bg-white border border-gray-300 text-sm font-medium hover:bg-gray-50", title="Chỉ cho người trong nhóm / email được chọn xem (phải đăng nhập)") 👥 Chia sẻ riêng
                 a(id="vdOpen", href="#", target="_blank", rel="noopener", class="hidden text-sm text-emerald-700 hover:underline") Mở trang video
                 button(type="button", id="vdCopy", class="hidden text-sm text-emerald-700 hover:underline") Sao chép link video
-            p(id="vdInfo", class="mt-1 text-xs text-gray-500") Dán link YouTube / Vimeo / Google Drive… hoặc mã nhúng &lt;iframe&gt;. Người xem: nhập mật khẩu thư mục (nếu có) → đăng nhập nếu thư mục giới hạn nhóm/email → xem bằng trình phát riêng.
+            p(id="vdInfo", class="mt-1 text-xs text-gray-500") Dán link YouTube / Vimeo / Google Drive… hoặc mã nhúng &lt;iframe&gt;. Giống file ảnh: video mặc định <b>Riêng tư</b> — bấm nhãn để <b>Công khai</b> rồi gửi link; trang "Chia sẻ thư mục" (/f/d) cũng liệt kê video đã công khai. Người xem: nhập mật khẩu thư mục (nếu có) → đăng nhập nếu thư mục giới hạn nhóm/email → xem bằng trình phát riêng.
             ul(id="vdRows", class="mt-3 divide-y divide-gray-100 border border-gray-100 rounded-xl hidden")
         //- tìm kiếm
         div(class="mt-4 flex flex-wrap items-center gap-2")

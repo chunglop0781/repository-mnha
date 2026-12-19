@@ -133,6 +133,7 @@ async function pool(items, size, fn) {
 // ---------------------------------------------------------------- sổ file (mnha-files.json)
 const pubCache = new Map();                       // trang thư mục công khai: uid|dir → { at, v } (giữ ngắn để đỡ gọi GitHub; mọi thay đổi sổ file xoá hết)
 const PUB_TTL_MS = 15 * 1000;
+const hasAcl = (a) => !!(a && ((a.emails || []).length || (a.groups || []).length));
 const passCache = new Map();                      // uid|dir → { at, v } mật khẩu hiệu lực (xoá khi sổ file đổi)
 async function readManifest(uid, segs) {
     const m = await gh.readJsonFile(manifestPath(uid, segs)).catch(() => null);
@@ -577,7 +578,7 @@ async function setVisibility(uid, dir, name, isPublic) {
     const want = isPublic === true;
     let changed = 0, missing = false;
     await mutateManifest(uid, segs, (m) => {
-        const entries = only ? [m.files[only]] : Object.values(m.files);
+        const entries = only ? [m.files[only]] : [...Object.values(m.files), ...Object.values(m.videos || {})];      // "tất cả" gồm cả video nhúng
         if (only && !entries[0]) { missing = true; return m; }
         for (const e of entries) {
             if (!e || (e.public === true) === want) continue;
@@ -631,6 +632,10 @@ async function publicFolder(uid, dir) {
     }
     if (rootAt < 0) throw nf();
     const m = await readManifest(id, segs);
+    let inheritedAcl = false;                                         // thư mục (hoặc cha) có giới hạn nhóm/email → video trong đó cũng coi là đã chia sẻ (kèm đăng nhập)
+    for (let k = segs.length; k >= 0 && !inheritedAcl; k--) inheritedAcl = hasAcl((k === segs.length ? m : await readManifest(id, segs.slice(0, k))).acl);
+    const videos = Object.values(m.videos || {}).filter((e) => e && e.id && (e.public === true || hasAcl(e.acl) || inheritedAcl))
+        .sort((a, b) => (a.order || 0) - (b.order || 0)).map((e) => ({ id: e.id, title: e.title || '', locked: e.public !== true }));
     const files = Object.values(m.files).filter((e) => e && e.name && e.public === true && e.state !== 'uploading')
         .map((e) => ({ name: e.name, kind: e.kind || fileKind(e.name), size: e.size })).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
     // thư mục con (mọi độ sâu) có file công khai: đọc sổ của các thư mục con — tối đa 200 sổ, 6 luồng
@@ -650,13 +655,13 @@ async function publicFolder(uid, dir) {
         while (next < todo.length) {
             const rel = todo[next++];
             const sm = await readManifest(id, [...segs, ...rel]).catch(() => null);
-            const n = sm ? Object.values(sm.files).filter((e) => e && e.public === true && e.state !== 'uploading').length : 0;
+            const n = sm ? Object.values(sm.files).filter((e) => e && e.public === true && e.state !== 'uploading').length + Object.values(sm.videos || {}).filter((e) => e && e.id && (e.public === true || hasAcl(e.acl) || inheritedAcl || hasAcl(sm.acl))).length : 0;
             if (n) count.set(rel[0], (count.get(rel[0]) || 0) + n);
         }
     }));
     const folders = [...count].map(([name, n]) => ({ name, files: n })).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
     const v = {
-        dir: segs.join('/'), name: segs[segs.length - 1] || 'Lưu trữ file', files, folders,
+        dir: segs.join('/'), name: segs[segs.length - 1] || 'Lưu trữ file', files, videos, folders,
         rootDir: segs.slice(0, rootAt).join('/'), isRoot: segs.length === rootAt, truncated: mfDirs.length > 200
     };
     pubCache.set(ck, { at: Date.now(), v });

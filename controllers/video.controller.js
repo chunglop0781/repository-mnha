@@ -54,15 +54,17 @@ exports.watch = async (req, res) => {
         res.set({ 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' });
         let f;
         try { f = await store.load(u, d); } catch (e) { if (e.status === 404 || e.status === 400) return notFound(req, res); throw e; }
-        const solo = only ? f.entries.find((e) => e.id === only) : null;
-        if (only && !solo) return notFound(req, res);
-        if (!only && !f.entries.length) return notFound(req, res, 'Thư mục này chưa có video nào.');
         const viewer = viewerOf(req);
+        const isOwner = !!viewer.uid && viewer.uid === f.uid;
+        const shared = await store.sharedEntries(f, isOwner);               // người khác chỉ thấy video đã Công khai / đã chia sẻ riêng
+        const solo = only ? shared.find((e) => e.id === only) : null;
+        if (only && !solo) return notFound(req, res);
+        if (!only && !shared.length) return notFound(req, res, 'Thư mục này chưa có video nào được chia sẻ.');
         const gate = await store.access(f.uid, f.segs, solo, viewer);
         const ctx = { title: f.name, user: req.user, u, d, v: only, next: self(u, d, only), folderName: f.name, vd: null, vdJson: '', solo: false, canBack: false, backHref: '' };
         if (gate.state !== 'ok') return res.status(gate.state === 'password' ? 401 : gate.state === 'denied' ? 403 : 200).render('video/watch', { ...ctx, state: gate.state, scope: gate.scope || '', email: gate.email || '', error: req.query.err ? 'Sai mật khẩu.' : '' });
 
-        const list = solo ? [solo] : f.entries;
+        const list = solo ? [solo] : shared;
         const items = [];
         for (let i = 0; i < list.length; i++) {
             const e = list[i];
@@ -94,6 +96,7 @@ exports.unlock = async (req, res) => {
         keyService.throttle('v-unlock:' + (req.ip || 'x'), 30);
         const f = await store.load(u, d);
         const solo = v ? f.entries.find((e) => e.id === v) : null;
+        if (v && !(solo && await store.isShared(f.uid, f.segs, solo))) return back(false);
         const gate = await store.access(f.uid, f.segs, solo, viewerOf(req));
         if (gate.state !== 'password') return back(false);
         let r;
@@ -117,7 +120,8 @@ exports.play = async (req, res) => {
         let f;
         try { f = await store.load(p.uid, p.dir); } catch (_) { return fail(404, 'Không tìm thấy video.'); }
         const entry = f.entries.find((e) => e.id === req.params.item);
-        if (!entry) return fail(404, 'Không tìm thấy video.');
+        const me = viewerOf(req);
+        if (!entry || !((me.uid && me.uid === f.uid) || (await store.isShared(f.uid, f.segs, entry)))) return fail(404, 'Không tìm thấy video.');
         const gate = await store.access(f.uid, f.segs, entry, viewerOf(req));
         if (gate.state !== 'ok') return fail(403, gate.state === 'login' ? 'Cần đăng nhập để xem video này.' : gate.state === 'password' ? 'Video cần mật khẩu — hãy tải lại trang và nhập mật khẩu.' : 'Tài khoản của bạn không có quyền xem video này.');
         const s = store.open(entry);
