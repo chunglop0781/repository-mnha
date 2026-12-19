@@ -20,6 +20,8 @@ const lockMessage = (sec) => `Bạn đã nhập sai 5/5 lần. Thiết bị này
 const RESEND_COOLDOWN_MS = 60 * 1000, MAX_ATTEMPTS = 5;
 const norm = (e) => String(e || '').trim().toLowerCase();
 const genOTP = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+// Đăng nhập ngay tại trang video chia sẻ (/v?...): chỉ cho quay lại đúng trang xem video, không cho chuyển hướng tuỳ ý.
+const safeNext = (n) => (typeof n === 'string' && n.length < 700 && /^\/v\?[A-Za-z0-9_\-%=&.~+]*$/.test(n) ? n : '');
 const saveSession = (req) => new Promise((ok) => (req.session ? req.session.save(() => ok()) : ok()));
 const sessionUser = (u) => ({ _id: String(u._id), name: u.name, email: u.email });
 const isDataNode = () => String(process.env.DATA_NODE || '').toLowerCase() === 'on';
@@ -34,12 +36,13 @@ exports.showLogin = (req, res) => {
     res.render('auth/login', {
         title: 'Đăng nhập', error: null, email: req.query.email || '',
         info: req.query.registered ? 'Đăng ký thành công, hãy đăng nhập.' : (isDataNode() ? 'Web dữ liệu: chỉ quản trị viên mặc định được đăng nhập.' : null),
-        dataNode: isDataNode()
+        dataNode: isDataNode(), next: safeNext(req.query.next)
     });
 };
 exports.login = async (req, res) => {
     const email = norm(req.body.email), password = String(req.body.password || '');
-    const fail = (msg, code = 401) => res.status(code).render('auth/login', { title: 'Đăng nhập', error: msg, email, info: null, dataNode: isDataNode() });
+    const nxt = safeNext(req.body.next);
+    const fail = (msg, code = 401) => res.status(code).render('auth/login', { title: 'Đăng nhập', error: msg, email, info: null, dataNode: isDataNode(), next: nxt });
     try {
         // ★ Giới hạn 5 lần sai / (email + IP + thiết bị), khoá 1 phút — lưu ở Mongo
         const device = loginThrottle.identify(req, email);
@@ -68,12 +71,12 @@ exports.login = async (req, res) => {
             try { await require('../connect/vercel').onAdminLogin(req, user); }
             catch (e) { console.warn('[login] không đăng ký web dữ liệu:', e.message); }
         }
-        const back = req.session.returnTo; delete req.session.returnTo;
+        const back = nxt || req.session.returnTo; delete req.session.returnTo;
         await saveSession(req);
         res.redirect(back && back.startsWith('/') ? back : '/');
     } catch (e) { console.error('[login]', e); fail('Có lỗi xảy ra, thử lại sau.', 500); }
 };
-exports.logout = (req, res) => { req.session.destroy(() => { res.clearCookie('mnha.sid'); res.redirect('/auth/login'); }); };
+exports.logout = (req, res) => { const nxt = safeNext((req.body || {}).next); req.session.destroy(() => { res.clearCookie('mnha.sid'); res.redirect(nxt || '/auth/login'); }); };
 
 exports.showRegister = (req, res) => {
     if (isDataNode()) return dataNodeOnly(req, res);

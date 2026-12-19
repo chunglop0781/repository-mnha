@@ -10,6 +10,8 @@ block content
             if error
                 div(class="mt-4 rounded-lg bg-red-50 text-red-700 text-sm px-3 py-2")= error
             form(method="post", action="/auth/login", class="mt-5 space-y-4")
+                if next
+                    input(type="hidden", name="next", value=next)
                 +field("Email", "email", "email", email, "email")
                 +field("Mật khẩu", "password", "password", "", "current-password")
                 button(type="submit", class="w-full py-2 rounded-lg bg-indigo-600 text-white font-medium hover:bg-indigo-700") Đăng nhập

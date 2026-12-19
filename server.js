@@ -158,6 +158,13 @@ if (DATA_NODE) {
     // Quản lý các web dữ liệu + Fast Data Transfer / Fast Origin Transfer
     app.use('/connect', require('./routes/connect'));
 }
+// Video nhúng của thư mục (/v): gắn SAU session + attachUser để biết ai đang đăng nhập (kiểm nhóm / email). Khách chưa đăng nhập vẫn mở được nếu thư mục không giới hạn.
+{
+    const videoCtl = require('./controllers/video.controller');
+    app.get('/v', videoCtl.watch);
+    app.post('/v/unlock', videoCtl.unlock);
+    app.get('/v/play/:fid/:item', videoCtl.play);
+}
 app.get('/', requireAuth, require('./controllers/code.controller').hub);     // menu chính: chọn ngôn ngữ code
 app.get('/code', (req, res) => res.redirect('/'));
 app.use('/code', require('./routes/code'));

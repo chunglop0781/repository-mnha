@@ -1,0 +1,113 @@
+/* ============================================================
+ * videos.css — Video bài giảng (/videos). Mọi thứ nằm trong .vd (xem) và .vf (form).
+ * Video xếp dọc, mỗi video chiếm trọn bề rộng khung và co giãn theo tỉ lệ width/height của mã nhúng.
+ * ============================================================ */
+.vd { max-width: 84rem; margin: 0 auto; padding: 1.25rem 1rem 3rem; color: #1e1b4b; }
+.vd *, .vd *::before, .vd *::after { box-sizing: border-box; }
+.vd [hidden] { display: none !important; }
+.vd button { font-family: inherit; }
+.vd button:focus-visible, .vd a:focus-visible { outline: 3px solid #6366f1; outline-offset: 2px; }
+
+.vd-top { display: grid; grid-template-columns: 1fr auto; gap: .75rem 1rem; align-items: center; margin-bottom: 1rem; }
+.vd-back { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: .25rem; font-size: .875rem; color: #4f46e5; text-decoration: none; }
+.vd-back:hover { text-decoration: underline; }
+.vd-head h1 { margin: 0; font-size: 1.6rem; line-height: 1.25; font-weight: 800; }
+.vd-head p { margin: .25rem 0 0; color: #6b7280; font-size: .9rem; }
+.vd-tools { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.vd-chip { display: inline-flex; align-items: center; gap: .3rem; padding: .45rem .85rem; border: 1px solid #d1d5db; border-radius: 999px; background: #fff; color: #374151; font-size: .85rem; font-weight: 600; cursor: pointer; }
+.vd-chip:hover { background: #eef2ff; border-color: #a5b4fc; }
+.vd-chip.on { background: #e0e7ff; border-color: #6366f1; color: #3730a3; }
+.vd-chip:disabled { opacity: .45; cursor: default; }
+
+.vd-grid { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 1rem; align-items: start; }
+.vd-units { background: #fff; border: 1px solid #e5e7eb; border-radius: 1rem; padding: .75rem; max-height: 80vh; overflow: auto; position: sticky; top: 1rem; }
+.vd-units h2 { margin: 0 0 .5rem; padding: 0 .5rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: #6b7280; }
+.vd-units a { display: block; padding: .5rem .6rem; border-radius: .5rem; font-size: .875rem; color: #374151; text-decoration: none; }
+.vd-units a:hover { background: #f5f3ff; }
+.vd-units a.on { background: #e0e7ff; color: #3730a3; font-weight: 600; }
+
+.vd-main { min-width: 0; }
+.vd-index { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; }
+.vd-index:empty { display: none; }
+.vd-index button { min-width: 2.2rem; padding: .35rem .65rem; border: 1px solid #d1d5db; border-radius: .5rem; background: #fff; color: #374151; font-size: .82rem; font-weight: 600; cursor: pointer; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vd-index button:hover { background: #eef2ff; border-color: #a5b4fc; }
+.vd-index button.on { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+
+.vd-list { display: flex; flex-direction: column; gap: 1.5rem; }
+.vd-item { background: #fff; border: 1px solid #e5e7eb; border-radius: 1rem; overflow: hidden; scroll-margin-top: 1rem; }
+.vd-item-h { margin: 0; padding: .75rem 1rem; display: flex; align-items: center; gap: .6rem; font-size: 1rem; font-weight: 700; border-bottom: 1px solid #e5e7eb; background: #f9fafb; }
+.vd-item-h .n { flex: none; min-width: 1.7rem; height: 1.7rem; border-radius: 999px; background: #e0e7ff; color: #3730a3; font-size: .8rem; display: inline-flex; align-items: center; justify-content: center; }
+/* Khung video: giữ đúng tỉ lệ, luôn vừa bề rộng, không vượt quá chiều cao màn hình */
+.vd-frame { position: relative; width: 100%; background: #0b1020; aspect-ratio: 16 / 9; max-height: 85vh; margin: 0 auto; }
+.vd-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.vd-err { padding: 1.25rem; color: #b91c1c; font-size: .9rem; background: #fef2f2; }
+.vd-empty { padding: 2rem; text-align: center; color: #6b7280; }
+
+.vd-pager { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: 1rem; }
+.vd-pos { font-size: .85rem; color: #6b7280; }
+
+@media (max-width: 900px) {
+    .vd-grid { grid-template-columns: 1fr; }
+    .vd-units { max-height: 12rem; order: 2; position: static; }
+    .vd-top { grid-template-columns: 1fr; }
+    .vd-head h1 { font-size: 1.3rem; }
+    .vd-item { border-radius: .75rem; }
+}
+
+/* ---------- Trình phát riêng cho YouTube (.vd-yt) ---------- */
+.vd-yt { outline: none; user-select: none; -webkit-user-select: none; overflow: hidden; }
+.vd-yt:focus-visible { box-shadow: inset 0 0 0 3px #6366f1; }
+.vd-yt-stage { position: absolute; inset: 0; }
+.vd-yt-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+/* lớp chắn: mọi cú nhấp vào khung phát đều vào đây, không chạm được giao diện/liên kết của YouTube */
+.vd-yt-shield { position: absolute; inset: 0; z-index: 2; cursor: pointer; background: transparent; }
+.vd-yt-cover { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .75rem; padding: 1rem; text-align: center; color: #e5e7eb; background: radial-gradient(circle at 50% 40%, #1e1b4b 0%, #0b1020 75%); cursor: pointer; }
+.vd-yt[data-state="paused"] .vd-yt-cover, .vd-yt[data-state="ended"] .vd-yt-cover { background: rgba(11, 16, 32, .72); }
+.vd-yt-cover[hidden] { display: none; }
+.vd-yt-cover-t { max-width: 90%; font-size: 1.05rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.vd-yt[data-state="paused"] .vd-yt-cover-t, .vd-yt[data-state="ended"] .vd-yt-cover-t { display: none; }
+.vd-yt-big { width: 4.5rem; height: 4.5rem; border-radius: 999px; border: 0; background: #4f46e5; color: #fff; font-size: 1.8rem; line-height: 1; cursor: pointer; box-shadow: 0 8px 28px rgba(79, 70, 229, .5); }
+.vd-yt-big:hover { background: #4338ca; }
+.vd-yt-big[hidden] { display: none; }
+.vd-yt-status { min-height: 1.2em; font-size: .9rem; color: #cbd5e1; }
+.vd-yt[data-state="error"] .vd-yt-status { color: #fca5a5; }
+
+.vd-yt-bar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; display: flex; align-items: center; gap: .5rem; padding: .5rem .75rem; background: linear-gradient(transparent, rgba(0, 0, 0, .78)); color: #fff; transition: opacity .25s; }
+.vd-yt.is-idle-state .vd-yt-bar, .vd-yt[data-state="idle"] .vd-yt-bar, .vd-yt[data-state="loading"] .vd-yt-bar, .vd-yt[data-state="error"] .vd-yt-bar { display: none; }
+.vd-yt.is-idle:not([data-state="paused"]) .vd-yt-bar { opacity: 0; pointer-events: none; }
+.vd-yt.is-idle:not([data-state="paused"]) .vd-yt-shield { cursor: none; }
+.vd-yt-b { flex: none; min-width: 2.1rem; height: 2.1rem; padding: 0 .4rem; border: 0; border-radius: .4rem; background: transparent; color: #fff; font-size: 1rem; cursor: pointer; }
+.vd-yt-b:hover { background: rgba(255, 255, 255, .18); }
+.vd-yt-t { flex: none; font-size: .78rem; font-variant-numeric: tabular-nums; min-width: 2.6rem; text-align: center; }
+.vd-yt-seek { flex: 1; min-width: 4rem; accent-color: #6366f1; height: 1.2rem; cursor: pointer; }
+.vd-yt-vol { flex: none; width: 4.5rem; accent-color: #6366f1; cursor: pointer; }
+.vd-yt-rate { flex: none; height: 1.9rem; border: 1px solid rgba(255, 255, 255, .35); border-radius: .4rem; background: rgba(0, 0, 0, .35); color: #fff; font-size: .78rem; cursor: pointer; }
+.vd-yt-rate option { color: #111827; }
+.vd-yt:fullscreen { max-height: none; aspect-ratio: auto !important; width: 100vw; height: 100vh; background: #000; }
+.vd-yt:-webkit-full-screen { max-height: none; aspect-ratio: auto !important; width: 100vw; height: 100vh; background: #000; }
+@media (max-width: 600px) { .vd-yt-vol, .vd-yt-rate:not(.vd-yt-q) { display: none; } .vd-yt-big { width: 3.5rem; height: 3.5rem; font-size: 1.4rem; } }
+
+.vd-yt-q { max-width: 7.5rem; }
+.vd-yt-note { position: absolute; top: .75rem; right: .75rem; z-index: 5; max-width: min(24rem, 80%); padding: .5rem .75rem; border-radius: .5rem; background: rgba(15, 23, 42, .88); color: #fde68a; font-size: .8rem; line-height: 1.35; pointer-events: none; }
+.vd-yt-note[hidden] { display: none; }
+
+/* ---- Chế độ thanh điều khiển GỐC của YouTube (NATIVE_CONTROLS) ----
+   Lớp chắn .vd-yt-shield phủ cả khung và được khoét lỗ (clip-path đặt trong videoYtPlayer.js, biến NATIVE_HOLES) đúng chỗ các nút gốc. */
+.vd-native .vd-yt-bar { display: none !important; }
+
+
+/* ---------- Bổ sung cho repository-mnha ---------- */
+.vd-err a { margin-left: .5rem; color: #4338ca; font-weight: 600; text-decoration: underline; }
+.vd-solo .vd-grid { grid-template-columns: minmax(0, 1fr); }
+/* giao diện tối (public/js/theme.js đặt class "dark" lên <html>) */
+.dark .vd { color: #e5e7eb; }
+.dark .vd-head p, .dark .vd-pos, .dark .vd-units h2, .dark .vd-empty { color: #9ca3af; }
+.dark .vd-chip, .dark .vd-index button { background: #1f2937; border-color: #374151; color: #e5e7eb; }
+.dark .vd-chip:hover, .dark .vd-index button:hover { background: #312e81; border-color: #6366f1; }
+.dark .vd-index button.on { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+.dark .vd-units, .dark .vd-item { background: #111827; border-color: #374151; }
+.dark .vd-units a { color: #d1d5db; }
+.dark .vd-units a:hover { background: #1f2937; }
+.dark .vd-item-h { background: #1f2937; border-color: #374151; color: #f3f4f6; }
+.dark .vd-err { background: #3b0d0d; color: #fecaca; }
+.dark .vd-err a { color: #c7d2fe; }

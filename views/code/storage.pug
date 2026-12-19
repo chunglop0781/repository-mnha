@@ -44,9 +44,19 @@ block content
                     div(class="mt-1 flex items-center gap-2 pl-6")
                         a(href=g.url, target="_blank", rel="noopener noreferrer", class="flex-1 min-w-0 truncate text-indigo-600 hover:underline font-mono text-xs", title=g.url)= g.repo + " — " + g.files + " file"
                         button(type="button", class="px-2 py-0.5 rounded-lg bg-gray-100 text-xs font-medium hover:bg-gray-200 whitespace-nowrap", data-copyabs=g.url) Sao chép
-        p(class="mt-2 text-xs text-gray-500") Chia sẻ công khai <b>mặc định không có mật khẩu</b>. Bấm <b>Đặt mật khẩu chia sẻ</b> để khoá link (áp cho file công khai của thư mục này và thư mục con); mật khẩu được <b>băm một chiều</b> nên không ai xem lại được — quên thì đặt mật khẩu mới để thay. #{hasPass ? "Thư mục này đang CÓ mật khẩu." : "Thư mục này chưa đặt mật khẩu."}
+        p(class="mt-2 text-xs text-gray-500") Chia sẻ công khai <b>mặc định không có mật khẩu</b>. Bấm <b>Đặt mật khẩu chia sẻ</b> để khoá link (áp cho file công khai VÀ video nhúng của thư mục này và thư mục con); mật khẩu được <b>băm một chiều</b> nên không ai xem lại được — quên thì đặt mật khẩu mới để thay. #{hasPass ? "Thư mục này đang CÓ mật khẩu." : "Thư mục này chưa đặt mật khẩu."}
         p(class="mt-2 text-xs text-gray-500") Mặc định mọi file là <b>riêng tư</b> (chỉ bạn xem). Bấm nhãn trạng thái của từng file để bật <b>công khai</b>, rồi gửi link cho người khác — ai có link đều xem được (ảnh, PDF xem thẳng; Word/Excel/PowerPoint tải về).
 
+        //- video nhúng (link) của thư mục này + giới hạn xem (nhóm / email) — public/js/videoFolder.js
+        section(id="vdPanel", data-dir=dir, data-uid=uid, class="mt-5 bg-white border border-gray-200 rounded-2xl p-4")
+            div(class="flex flex-wrap items-center gap-2")
+                h2(class="flex-1 min-w-[10rem] text-base font-semibold text-gray-900") 🎬 Video nhúng (link) của thư mục này
+                button(type="button", id="vdAdd", class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700") + Thêm video
+                button(type="button", id="vdShare", class="px-3 py-1.5 rounded-lg bg-white border border-gray-300 text-sm font-medium hover:bg-gray-50", title="Chỉ cho người trong nhóm / email được chọn xem (phải đăng nhập)") 👥 Chia sẻ riêng
+                a(id="vdOpen", href="#", target="_blank", rel="noopener", class="hidden text-sm text-emerald-700 hover:underline") Mở trang video
+                button(type="button", id="vdCopy", class="hidden text-sm text-emerald-700 hover:underline") Sao chép link video
+            p(id="vdInfo", class="mt-1 text-xs text-gray-500") Dán link YouTube / Vimeo / Google Drive… hoặc mã nhúng &lt;iframe&gt;. Người xem: nhập mật khẩu thư mục (nếu có) → đăng nhập nếu thư mục giới hạn nhóm/email → xem bằng trình phát riêng.
+            ul(id="vdRows", class="mt-3 divide-y divide-gray-100 border border-gray-100 rounded-xl hidden")
         //- tìm kiếm
         div(class="mt-4 flex flex-wrap items-center gap-2")
             div(class="relative flex-1 min-w-[14rem]")
@@ -120,6 +130,52 @@ block content
                 li Tối đa #{fmt(limits.maxFile)} mỗi file. File được cắt thành các phần #{fmt(limits.part)}, trình duyệt mã hoá từng phần rồi mới gửi (bản rõ không rời máy bạn); đứt giữa chừng thì chọn lại đúng file đó để làm tiếp.
                 li Các phần ghi vào repo đang dùng; repo đầy thì tự tạo repo kế tiếp và ghi tiếp theo thứ tự.
             div(id="upList", class="mt-3 grid gap-2")
+    //- Thêm / sửa video
+    div(id="vdEditBox", class="hidden fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4")
+        div(class="bg-white rounded-2xl shadow-xl w-full max-w-lg p-5 max-h-[92vh] overflow-auto")
+            h3(id="vdEditTitle", class="font-semibold text-gray-900") Thêm video
+            label(class="mt-3 block text-xs font-medium text-gray-600", for="vdTitleIn") Tên video
+            input(id="vdTitleIn", maxlength="150", class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300", placeholder="Ví dụ: Bài 1 — Giới thiệu")
+            label(class="mt-3 block text-xs font-medium text-gray-600", for="vdLinkIn") Link video hoặc mã nhúng &lt;iframe&gt;
+            textarea(id="vdLinkIn", rows="3", spellcheck="false", class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-300", placeholder="https://www.youtube.com/watch?v=…")
+            p(id="vdLinkHint", class="mt-1 text-xs text-gray-500")
+            div(id="vdEditExtra", class="hidden")
+                label(class="mt-3 block text-xs font-medium text-gray-600", for="vdPwIn") Mật khẩu riêng của video (tuỳ chọn, 4–64 ký tự)
+                div(class="mt-1 flex gap-2")
+                    input(id="vdPwIn", type="password", maxlength="64", autocomplete="new-password", class="flex-1 min-w-0 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300", placeholder="Để trống = giữ nguyên")
+                    button(type="button", data-pw-toggle="vdPwIn", class="px-3 py-2 rounded-lg border border-gray-300 text-sm") Hiện
+                label(class="mt-2 flex items-center gap-2 text-sm text-gray-700")
+                    input(type="checkbox", id="vdPwRemove")
+                    | Xoá mật khẩu riêng của video
+                div(class="mt-3")
+                    button(type="button", id="vdEditAcl", class="px-3 py-1.5 rounded-lg border border-gray-300 text-sm hover:bg-gray-50") 👥 Giới hạn xem riêng video này…
+                    span(id="vdEditAclNote", class="ml-2 text-xs text-gray-500")
+            div(id="vdEditMsg", class="mt-3 text-xs text-gray-500")
+            div(class="mt-3 flex justify-end gap-2")
+                button(type="button", id="vdEditCancel", class="px-3 py-2 text-sm text-gray-600") Huỷ
+                button(type="button", id="vdEditSave", class="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700") Lưu
+    //- Chia sẻ riêng: nhóm + email (dùng cho thư mục và cho từng video)
+    div(id="vdAclBox", class="hidden fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4")
+        div(class="bg-white rounded-2xl shadow-xl w-full max-w-xl p-5 max-h-[92vh] overflow-auto")
+            h3(id="vdAclTitle", class="font-semibold text-gray-900") Chia sẻ riêng
+            p(class="mt-1 text-xs text-gray-500") Chọn nhóm và/hoặc thêm email. Người xem phải <b>đăng nhập</b>; đúng email (hoặc email nằm trong nhóm được chọn) mới xem được, sai thì bị từ chối. Mật khẩu (nếu có) vẫn hỏi TRƯỚC. Không chọn gì = không giới hạn.
+            h4(class="mt-4 text-sm font-semibold text-gray-800") 👥 Nhóm
+            div(id="vdGroups", class="mt-2 border border-gray-100 rounded-xl divide-y divide-gray-100")
+            div(class="mt-3 rounded-xl border border-dashed border-indigo-200 bg-indigo-50/40 p-3")
+                div(id="vdGrpHead", class="text-xs font-medium text-indigo-700") Tạo nhóm mới
+                input(id="vdGrpName", maxlength="80", placeholder="Tên nhóm (vd: Lớp KHMT K66)", class="mt-2 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm")
+                textarea(id="vdGrpEmails", rows="3", spellcheck="false", placeholder="Email các thành viên — cách nhau bằng dấu phẩy, dấu cách hoặc xuống dòng", class="mt-2 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono")
+                div(class="mt-2 flex items-center gap-2")
+                    button(type="button", id="vdGrpSave", class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700") Lưu nhóm
+                    button(type="button", id="vdGrpCancel", class="hidden px-3 py-1.5 text-xs text-gray-600") Thôi sửa
+                    span(id="vdGrpMsg", class="text-xs text-gray-500")
+            h4(class="mt-4 text-sm font-semibold text-gray-800") ✉️ Email riêng (thêm thoải mái)
+            textarea(id="vdAclEmails", rows="3", spellcheck="false", placeholder="a@gmail.com, b@gmail.com …", class="mt-2 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono")
+            div(id="vdAclMsg", class="mt-2 text-xs text-gray-500")
+            div(class="mt-3 flex flex-wrap justify-end gap-2")
+                button(type="button", id="vdAclClose", class="px-3 py-2 text-sm text-gray-600") Đóng
+                button(type="button", id="vdAclClear", class="px-3 py-2 rounded-lg border border-red-300 text-red-600 text-sm hover:bg-red-50") Bỏ giới hạn
+                button(type="button", id="vdAclSave", class="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700") Lưu giới hạn
     //- Xem / sửa file .txt ngay trên web (giải mã trong trình duyệt; lưu = mã hoá lại và ghi đè cùng tên)
     div(id="edBox", class="hidden fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4")
         div(class="bg-white rounded-2xl shadow-xl w-full max-w-3xl flex flex-col max-h-[90vh]")
@@ -162,4 +218,5 @@ block content
     script(src="/js/docxView.js")
     script(src="/js/imgZoom.js")
     script(src="/js/pwToggle.js")
+    script(src="/js/videoFolder.js")
     script(src="/js/fileStorage.js")

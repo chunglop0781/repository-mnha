@@ -1,0 +1,73 @@
+extends ../layout
+
+//- Trang xem video nhúng của 1 thư mục (/v). Thứ tự: mật khẩu → đăng nhập + quyền (nhóm/email) → trình phát (videoYtPlayer.js + videoViewer.js chép từ luyen-thi-cntt-utc-mnha).
+block content
+    if state === "ok"
+        link(rel="stylesheet", href="/css/videos.css")
+        div(class="vd" + (solo ? " vd-solo" : ""), id="vdApp")
+            div(class="vd-top")
+                if canBack
+                    a(href=backHref, class="vd-back")
+                        i(data-lucide="arrow-left", class="w-4 h-4")
+                        span= folderName
+                div(class="vd-head")
+                    h1= vd.title
+                    if vd.description
+                        p= vd.description
+                div(class="vd-tools")
+                    button(type="button", id="vdModeAll", class="vd-chip on", aria-pressed="true") Xem tất cả
+                    button(type="button", id="vdModeOne", class="vd-chip", aria-pressed="false") Từng video
+            div(class="vd-grid")
+                div(class="vd-main")
+                    nav(class="vd-index", id="vdIndex", aria-label="Danh sách video trong thư mục")
+                    div(class="vd-list", id="vdList")
+                    div(class="vd-pager", id="vdPager", hidden)
+                        button(type="button", id="vdPrev", class="vd-chip") ← Video trước
+                        span(id="vdPos", class="vd-pos")
+                        button(type="button", id="vdNext", class="vd-chip") Video sau →
+        script#vdData(type="application/json")!= vdJson
+        script(src="/js/videoYtPlayer.js")
+        script(src="/js/videoViewer.js")
+    else
+        div(class="max-w-md mx-auto px-4 py-14")
+            div(class="bg-white rounded-2xl border border-gray-200 p-8")
+                h1(class="text-xl font-bold text-gray-900") 🎬 #{folderName}
+                if state === "password"
+                    p(class="mt-1 text-sm text-gray-500") #{scope === "video" ? "Video này" : "Thư mục này"} được khoá bằng mật khẩu. Nhập mật khẩu do người chia sẻ cung cấp.
+                    if error
+                        div(class="mt-3 rounded-lg bg-red-50 text-red-700 text-sm px-3 py-2")= error
+                    form(method="post", action="/v/unlock", class="mt-4 space-y-3")
+                        input(type="hidden", name="u", value=u)
+                        input(type="hidden", name="d", value=d)
+                        input(type="hidden", name="v", value=v)
+                        div(class="flex gap-2")
+                            input(id="vpw", type="password", name="password", required, autofocus, maxlength="64", autocomplete="off", placeholder="Mật khẩu", class="flex-1 min-w-0 rounded-lg border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500")
+                            button(type="button", data-pw-toggle="vpw", class="px-3 py-2 rounded-lg border border-gray-300 text-sm") Hiện
+                        button(type="submit", class="w-full py-2 rounded-lg bg-indigo-600 text-white font-medium hover:bg-indigo-700") Mở
+                    script(src="/js/pwToggle.js")
+                else if state === "login"
+                    p(class="mt-1 text-sm text-gray-500") Nội dung này chỉ dành cho người được chia sẻ. Đăng nhập bằng tài khoản có email được thêm vào danh sách để xem.
+                    if loginError
+                        div(class="mt-3 rounded-lg bg-red-50 text-red-700 text-sm px-3 py-2")= loginError
+                    form(method="post", action="/auth/login", class="mt-4 space-y-3")
+                        input(type="hidden", name="next", value=next)
+                        div
+                            label(class="block text-sm font-medium text-gray-700 mb-1", for="lgEmail") Email
+                            input(id="lgEmail", name="email", type="email", required, autocomplete="email", class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500")
+                        div
+                            label(class="block text-sm font-medium text-gray-700 mb-1", for="lgPw") Mật khẩu tài khoản
+                            div(class="flex gap-2")
+                                input(id="lgPw", name="password", type="password", required, autocomplete="current-password", class="flex-1 min-w-0 rounded-lg border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500")
+                                button(type="button", data-pw-toggle="lgPw", class="px-3 py-2 rounded-lg border border-gray-300 text-sm") Hiện
+                        button(type="submit", class="w-full py-2 rounded-lg bg-indigo-600 text-white font-medium hover:bg-indigo-700") Đăng nhập và xem
+                    - var regHref = dataNode ? "" : "/auth/register"
+                    if regHref
+                        p(class="mt-3 text-sm text-gray-600") Chưa có tài khoản? 
+                            a(href=regHref, class="text-indigo-600 hover:underline") Đăng ký
+                    script(src="/js/pwToggle.js")
+                else if state === "denied"
+                    div(class="mt-3 rounded-lg bg-red-50 text-red-700 text-sm px-3 py-2") Tài khoản <b>#{email}</b> không có quyền xem nội dung này.
+                    p(class="mt-3 text-sm text-gray-500") Hãy đăng nhập bằng tài khoản khác (email đã được người chia sẻ thêm vào), hoặc nhờ chủ thư mục thêm email của bạn.
+                    form(method="post", action="/auth/logout", class="mt-4")
+                        input(type="hidden", name="next", value=next)
+                        button(type="submit", class="w-full py-2 rounded-lg bg-indigo-600 text-white font-medium hover:bg-indigo-700") Đăng nhập tài khoản khác

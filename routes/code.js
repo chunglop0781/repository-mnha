@@ -58,6 +58,16 @@ router.get('/files/search', files.search);
 router.get('/files/tree', files.tree);                          // cả cây thư mục (gồm thư mục con) để tải thư mục mẹ thành .zip
 router.post('/files/folder/share', files.shareFolder);
 router.post('/files/folder/password', files.folderPassword);       // đặt / đổi / xoá mật khẩu chia sẻ (băm một chiều)
+// Video nhúng (link) + nhóm chia sẻ riêng — controllers/video.controller.js, services/code/videoStore.js
+const videos = require('../controllers/video.controller');
+router.get('/videos/list', videos.list);
+router.post('/videos/add', videos.add);
+router.post('/videos/update', videos.update);
+router.post('/videos/delete', videos.remove);
+router.post('/videos/folder-acl', videos.folderAcl);
+router.get('/videos/groups', videos.groups);
+router.post('/videos/groups/save', videos.saveGroup);
+router.post('/videos/groups/delete', videos.deleteGroup);
 router.post('/files/folder', files.createFolder);
 router.post('/files/folder/delete', files.removeFolder);
 router.post('/files/folder/rename', files.renameFolder);

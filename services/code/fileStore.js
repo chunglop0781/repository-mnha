@@ -153,9 +153,11 @@ async function mutateManifest(uid, segs, fn, message) {
         const next = (await fn(m)) || m;
         next.updatedAt = new Date().toISOString();
         try {
-            if (!Object.keys(next.files).length && next.shared !== true && !next.pass && cur) {
-                await gh.commitFiles([{ path: p, remove: true }], message);      // hết file, không chia sẻ, không mật khẩu → bỏ luôn sổ
-            } else if (Object.keys(next.files).length || next.shared === true || next.pass) {
+            const hasVid = !!(next.videos && Object.keys(next.videos).length), hasAcl = !!(next.acl && ((next.acl.emails || []).length || (next.acl.groups || []).length));
+            if (!hasVid && !hasAcl) { delete next.videos; delete next.acl; }
+            if (!Object.keys(next.files).length && next.shared !== true && !next.pass && !hasVid && !hasAcl && cur) {
+                await gh.commitFiles([{ path: p, remove: true }], message);      // hết file, không video, không chia sẻ, không mật khẩu / giới hạn truy cập → bỏ luôn sổ
+            } else if (Object.keys(next.files).length || next.shared === true || next.pass || hasVid || hasAcl) {
                 await gh.writeJsonFileIfSha(p, next, cur ? cur.sha : null, message);
             }
             pubCache.clear(); passCache.clear();
@@ -229,7 +231,7 @@ async function list(uid, dir) {
         storage: isCf(e.storage) ? 'r2' : 'github',
         createdAt: e.createdAt || null, updatedAt: e.updatedAt || null
     })).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
-    return { dir: segs.join('/'), folders: [...folders].sort(), files, shared: m.shared === true, hasPass: !!(m.pass && m.pass.h), repos: folderRepos(tree, uid, segs) };
+    return { dir: segs.join('/'), folders: [...folders].sort(), files, shared: m.shared === true, hasPass: !!(m.pass && m.pass.h), videoCount: m.videos ? Object.keys(m.videos).length : 0, hasAcl: !!(m.acl && ((m.acl.emails || []).length || (m.acl.groups || []).length)), repos: folderRepos(tree, uid, segs) };
 }
 
 async function mkdir(uid, dir, name) {
@@ -938,5 +940,7 @@ module.exports = {
     cleanDir, cleanName, manifestPath, partPath, uploadIdFor, partsCount, mimeOf,
     list, tree, publicTree, mkdir, init, putPart, commitBlobs, finish, remove, rename, renameFolder, removeFolder, signDownload, verifyDownload, open, readManifest,
     setVisibility, openPublic, search, fold, release, publicInfo, saltFor, setFolderShared, publicFolder,
-    setFolderPassword, isFolderShared, publicAccess, unlock, publicSiblings, accessCookieName, signAccess, effectivePass
+    setFolderPassword, isFolderShared, publicAccess, unlock, publicSiblings, accessCookieName, signAccess, effectivePass,
+    // dùng cho video nhúng (services/code/videoStore.js): cùng sổ thư mục, cùng cách băm / ký phiếu mật khẩu
+    mutateManifest, verifyAccessToken, scryptHex, PASS_MIN, PASS_MAX, ACCESS_TTL_MS
 };
