@@ -11,6 +11,7 @@
     var bigText = null;      // file SQL lớn từ link: giữ đủ trong bộ nhớ, ô soạn chỉ hiện phần đầu
     var dbDir = P.dbDir != null ? P.dbDir : (P.dir || '');
     function text() { return bigText !== null ? bigText : fold ? fold.getText() : ed.value; }
+    if (window.JavaSrcRoot && P.lang === 'java' && P.runnable) JavaSrcRoot.init(P, text);   // tab "Source Root" (như chọn database của SQL)
     if (P.contentUrl) {
         ed.value = 'Đang tải file lớn...';
         fetch(P.contentUrl).then(function (r) { if (!r.ok) throw new Error('lỗi ' + r.status); return r.text(); }).then(function (t) {
@@ -247,7 +248,7 @@
         var source = text(); if (source !== saved) save().catch(function () {});
         var intermediate = null;
         if (P.lang === 'java' || P.lang === 'python') {
-            try { intermediate = SourceJs.compileIntermediate(P.lang, source, { dir: P.dir || '', file: P.file || '' }); }
+            try { intermediate = SourceJs.compileIntermediate(P.lang, source, { dir: P.lang === 'java' && window.JavaSrcRoot ? JavaSrcRoot.chosenRel(P.dir) : (P.dir || ''), file: P.file || '' }); }
             catch (e) { termOut.textContent = e.message; setRunning(false); info.innerHTML = '<span class="bad">Lỗi biên dịch.</span>'; saveFailedRun(source, e.message, e.message); return; }
             var panels = '';
             if (intermediate.warnings && intermediate.warnings.length) panels += '<details open><summary>Cảnh báo tương thích (' + intermediate.warnings.length + ')</summary><pre data-output-warnings></pre></details>';

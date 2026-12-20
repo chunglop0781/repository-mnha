@@ -34,7 +34,16 @@ block content
                     button(id="btnStop", class="code-btn code-btn-stop hidden") ■ Dừng
         div(class="code-body")
             div(class="code-left")
-                if lang.key === "sql" && runnable
+                if lang.key === "java" && runnable
+                    div(class="code-lwrap")
+                        div(class="code-tabs")
+                            button(type="button", id="tabCode", class="code-tab on") Gõ code
+                            button(type="button", id="tabRoot", class="code-tab", title="Chọn Source Root: dòng package phải khớp đường dẫn từ gốc này tới file") Source Root
+                        div(class="code-edit", id="codeEdit")
+                            div(class="code-gutter", id="gutter")
+                            textarea(id="editor", spellcheck="false", wrap="off")
+                        div(class="dbp hidden", id="rootPick")
+                else if lang.key === "sql" && runnable
                     div(class="code-lwrap")
                         div(class="code-tabs")
                             button(type="button", id="tabCode", class="code-tab on") Gõ lệnh
@@ -83,6 +92,7 @@ block content
         script(src="/js/sqlDb.js")
         script(src="/js/sqlDbTree.js")
         script(src="/js/sqlDbPick.js")
+        script(src="/js/javaSrcRoot.js")
         script(src="/js/sqlRoutines.js")
         script(src="/js/sqlErrors.js")
         script(src="/js/sqlEngines.js")
