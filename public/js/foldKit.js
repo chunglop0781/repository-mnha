@@ -1,4 +1,9 @@
-// public/js/foldKit.js — GẤP / MỞ khối code (giống VS Code) cho trình soạn <textarea>: C++ (.cpp/.h...), HTML/SVG, CSS, JS, JSON.
+// public/js/foldKit.js — GẤP / MỞ khối code (giống VS Code) cho trình soạn <textarea>: C++, Java, Python, SQL, HTML/SVG, CSS, JS, JSON.
+//   ★ THÊM MÔI TRƯỜNG CODE MỚI (config/codeConfig.js → LANGS)?  Chức năng thu gọn được gắn TỰ ĐỘNG, không cần sửa views/code/editor.pug hay codeEditor.js
+//     (nút "Thu gọn tất cả / Mở rộng tất cả" + mũi tên ▾ ở lề số dòng + Ctrl+Shift+[ / ] đều dùng chung):
+//       - Ngôn ngữ dùng ngoặc { } (C#, Go, PHP, Rust, Kotlin...): KHÔNG phải làm gì — cfgFor() mặc định gấp theo { } (trừ file .txt).
+//       - Ngôn ngữ cần cách dò khối riêng (thụt lề, BEGIN/END, thẻ...): thêm 1 dòng vào bảng LANG_FOLD bên dưới (+ 1 hàm scanXxx nếu cần) và thêm test ở test/fold-kit.js.
+//       - Ngôn ngữ KHÔNG cần gấp (vd. emu8086/asm): ghi vào NO_FOLD. Test (test/fold-kit.js) kiểm tra mọi LANGS trong config đều đã được xử lý.
 //   • Mũi tên ▾ cạnh số dòng (rê chuột vào lề trái sẽ hiện) → bấm để thu gọn khối; dòng đã thu gọn hiện ▸ và dạng  `int main() { … }`
 //   • Bấm vào dòng đã thu gọn (phần …) cũng mở ra được.      • Số dòng luôn là số dòng THẬT của file (nhảy qua phần bị ẩn).
 //   • Ctrl+Shift+[ : thu gọn khối chứa con trỏ   • Ctrl+Shift+] : mở khối tại con trỏ   (Mac: Cmd+Option+[ / ])
@@ -19,16 +24,28 @@
 
     // ---------- cấu hình theo ngôn ngữ / đuôi file ----------
     var CFG_C = { open: '{', raw: true }, CFG_CSS = { open: '{' }, CFG_JS = { open: '{[(', backtick: true }, CFG_JSON = { open: '{[' }, CFG_HTML = { html: true };
-    function cfgFor(lang, file) {
-        var ext = String(file || '').split('.').pop().toLowerCase();
-        if (lang === 'cpp') return ext === 'txt' ? null : CFG_C;
-        if (lang === 'html') {
+    var CFG_JAVA = { open: '{', textBlock: true }, CFG_PY = { py: true }, CFG_SQL = { sql: true };
+    var NO_FOLD = { emu8086: 1 };       // ngôn ngữ cố ý KHÔNG có thu gọn
+    // Bảng ngôn ngữ → hàm (đuôi file) → cấu hình dò khối | null (file đó không gấp).  Ngôn ngữ chưa có trong bảng: mặc định gấp theo { } (xem cfgFor).
+    var LANG_FOLD = {
+        cpp: function (ext) { return ext === 'txt' ? null : CFG_C; },
+        java: function (ext) { return ext === 'txt' ? null : CFG_JAVA; },
+        python: function (ext) { return ext === 'txt' ? null : CFG_PY; },
+        sql: function (ext) { return ext === 'txt' ? null : CFG_SQL; },
+        html: function (ext) {
             if (ext === 'html' || ext === 'htm' || ext === 'svg') return CFG_HTML;
             if (ext === 'css') return CFG_CSS;
             if (ext === 'js') return CFG_JS;
             if (ext === 'json') return CFG_JSON;
+            return null;
         }
-        return null;
+    };
+    function cfgFor(lang, file) {
+        var ext = String(file || '').split('.').pop().toLowerCase();
+        if (NO_FOLD[lang]) return null;
+        var f = LANG_FOLD[lang];
+        if (f) return f(ext);
+        return ext === 'txt' ? null : CFG_C;      // môi trường MỚI chưa đăng ký riêng: tự động có thu gọn theo { }
     }
 
     // ---------- dò các khối có thể gấp ----------
@@ -48,6 +65,13 @@
                 var e = text.indexOf('*/', i + 2), end = e < 0 ? n : e + 2, a = L(i), b = L(Math.max(i, end - 1));
                 if (b > a) out.push({ s: a, e: b, h: true });
                 i = end; continue;
+            }
+            if (o.textBlock && c === '"' && text.substr(i, 3) === '"""') {                  // Java text block """ ... """
+                var tb = i + 3;
+                while (tb < n) { if (text.charAt(tb) === '\\') { tb += 2; continue; } if (text.charAt(tb) === '"' && text.substr(tb, 3) === '"""') break; tb++; }
+                var tEnd = tb < n ? tb + 3 : n, ta = L(i), tl = L(Math.max(i, tEnd - 1));
+                if (tl > ta) out.push({ s: ta, e: tl, h: true });
+                i = tEnd; continue;
             }
             if (c === '"' || c === "'") {
                 if (c === '"' && o.raw && text.charAt(i - 1) === 'R') {                      // R"delim( ... )delim"
@@ -74,6 +98,127 @@
             }
             i++;
         }
+        return out;
+    }
+
+    // Khối đóng ở dòng cl (vị trí idx): đứng đầu dòng → ẩn cả dòng đóng (hiện ở cuối dòng thu gọn); không thì giữ lại dòng đóng
+    function pushClose(out, text, st, s, cl, idx) {
+        if (cl <= s) return;
+        if (!/\S/.test(text.slice(st[cl], idx))) out.push({ s: s, e: cl, h: true });
+        else if (cl - 1 > s) out.push({ s: s, e: cl - 1, h: false });
+    }
+
+    // Python: khối theo THỤT LỀ (def/class/if/for/while/try/with...: gấp từ dòng tiêu đề tới dòng code cuối cùng thụt sâu hơn),
+    // cộng ngoặc ( [ { nhiều dòng và chuỗi """ nhiều dòng. Bỏ qua chú thích #, chuỗi, nối dòng bằng \
+    function scanPython(text) {
+        var n = text.length, i = 0, st = lineStarts(text), L = lineOfFn(st), out = [], stack = [], logical = [], cur = null;
+        var CLOSE = { '(': ')', '[': ']', '{': '}' };
+        function indentOf(line) { var p = st[line], w = 0, ch; while (p < n && ((ch = text.charAt(p)) === ' ' || ch === '\t' || ch === '\f')) { w = ch === '\t' ? (w >> 3 << 3) + 8 : w + 1; p++; } return w; }
+        while (i < n) {
+            var c = text.charAt(i);
+            if (c === '\n') { if (cur && !stack.length) { cur.last = L(i); logical.push(cur); cur = null; } i++; continue; }
+            if (c === ' ' || c === '\t' || c === '\r' || c === '\f') { i++; continue; }
+            if (c === '#') { var nl = text.indexOf('\n', i); i = nl < 0 ? n : nl; continue; }
+            if (c === '\\' && text.charAt(i + 1) === '\n') { i += 2; continue; }
+            if (!cur) cur = { first: L(i), last: L(i), indent: indentOf(L(i)) };
+            if (c === '"' || c === "'") {
+                var j, ch;
+                if (text.substr(i, 3) === c + c + c) {
+                    j = i + 3;
+                    while (j < n) { ch = text.charAt(j); if (ch === '\\') { j += 2; continue; } if (ch === c && text.substr(j, 3) === c + c + c) break; j++; }
+                    var qe = j < n ? j + 3 : n, qa = L(i), qb = L(Math.max(i, qe - 1));
+                    if (qb > qa) out.push({ s: qa, e: qb, h: true });
+                    i = qe; continue;
+                }
+                j = i + 1;
+                while (j < n) { ch = text.charAt(j); if (ch === '\\') { j += 2; continue; } if (ch === c || ch === '\n') break; j++; }
+                i = text.charAt(j) === c ? j + 1 : j; continue;
+            }
+            if (CLOSE[c]) { stack.push({ c: c, line: L(i) }); i++; continue; }
+            if (c === ')' || c === ']' || c === '}') {
+                var k = stack.length - 1; while (k >= 0 && CLOSE[stack[k].c] !== c) k--;
+                if (k >= 0) { var op = stack[k]; stack.length = k; pushClose(out, text, st, op.line, L(i), i); }
+                i++; continue;
+            }
+            i++;
+        }
+        if (cur) { cur.last = L(Math.max(0, n - 1)); logical.push(cur); }
+        for (var a = 0; a < logical.length - 1; a++) {
+            var hd = logical[a];
+            if (logical[a + 1].indent <= hd.indent) continue;
+            var m = a + 1; while (m + 1 < logical.length && logical[m + 1].indent > hd.indent) m++;
+            out.push({ s: hd.last, e: logical[m].last, h: false });
+        }
+        return out;
+    }
+
+    // SQL: ngoặc ( ) nhiều dòng, BEGIN…END, CASE…END, IF/WHILE/LOOP/REPEAT … END IF/WHILE/LOOP/REPEAT (đầu câu lệnh), chú thích /* */,
+    // và CẢ CÂU LỆNH nhiều dòng (từ chữ đầu tới dấu ; — hoặc dấu DELIMITER đang dùng). Bỏ qua chuỗi '..' ".." `..`, chú thích -- và #.
+    // BEGIN; / BEGIN TRANSACTION... là bắt đầu giao dịch (không phải khối).
+    var SQL_TXN = { TRANSACTION: 1, WORK: 1, DEFERRED: 1, IMMEDIATE: 1, EXCLUSIVE: 1 }, SQL_LOOPS = { IF: 1, WHILE: 1, LOOP: 1, REPEAT: 1 };
+    function scanSql(text) {
+        var n = text.length, i = 0, st = lineStarts(text), L = lineOfFn(st), out = [], stack = [], stmts = [], delim = ';', atStart = true, lastSig = 0;
+        var WORD = /[A-Za-z0-9_$]/, W0 = /[A-Za-z_]/;
+        function wordAt(p) { var q = p; while (q < n && WORD.test(text.charAt(q))) q++; return text.slice(p, q); }
+        function nextWord(p) { while (p < n && /\s/.test(text.charAt(p))) p++; return W0.test(text.charAt(p)) ? wordAt(p).toUpperCase() : ''; }
+        function touch(p) { if (!stmts[stack.length]) stmts[stack.length] = { line: L(p) }; lastSig = L(p); }
+        function pop(k, idx) { var op = stack[k]; stack.length = k; stmts.length = k + 1; pushClose(out, text, st, op.line, L(idx), idx); }
+        function find(pred) { for (var k = stack.length - 1; k >= 0; k--) if (pred(stack[k].k)) return k; return -1; }
+        while (i < n) {
+            var c = text.charAt(i), d = text.charAt(i + 1);
+            if (c === ' ' || c === '\t' || c === '\r' || c === '\n') { i++; continue; }
+            if ((c === '-' && d === '-') || c === '#') { var nl = text.indexOf('\n', i); i = nl < 0 ? n : nl; continue; }
+            if (c === '/' && d === '*') {
+                var ce = text.indexOf('*/', i + 2), end = ce < 0 ? n : ce + 2, ca = L(i), cb = L(Math.max(i, end - 1));
+                if (cb > ca) out.push({ s: ca, e: cb, h: true });
+                i = end; continue;
+            }
+            var dl = text.substr(i, delim.length) === delim ? delim.length : (c === ';' && stack.length ? 1 : 0);
+            if (dl) {                                                  // hết 1 câu lệnh (dấu ; hoặc DELIMITER), chỉ khi không nằm trong ngoặc
+                if (!stack.length || stack[stack.length - 1].k !== '(') {
+                    var sm = stmts[stack.length];
+                    if (sm && L(i) > sm.line) out.push({ s: sm.line, e: L(i), h: true });
+                    stmts[stack.length] = null;
+                }
+                atStart = true; i += dl; continue;
+            }
+            if (c === "'" || c === '"' || c === '`') {
+                touch(i);
+                var j = i + 1;
+                while (j < n) { var ch = text.charAt(j); if (ch === '\\' && c !== '`') { j += 2; continue; } if (ch === c) { if (text.charAt(j + 1) === c) { j += 2; continue; } break; } j++; }
+                i = j < n ? j + 1 : n; atStart = false; continue;
+            }
+            if (W0.test(c) && !WORD.test(i ? text.charAt(i - 1) : ' ')) {
+                var w = wordAt(i), W = w.toUpperCase(), wl = w.length, nextStart = false;
+                if (W === 'DELIMITER' && !stack.length && !stmts[0] && /^[ \t]*$/.test(text.slice(st[L(i)], i))) {      // lệnh của MySQL client: DELIMITER //
+                    var eol = text.indexOf('\n', i); if (eol < 0) eol = n;
+                    delim = text.slice(i + wl, eol).trim().split(/\s/)[0] || ';'; i = eol; continue;
+                }
+                touch(i);
+                if (W === 'BEGIN') {
+                    var j2 = i + wl; while (j2 < n && /\s/.test(text.charAt(j2))) j2++;
+                    var txn = j2 >= n || text.charAt(j2) === ';' || text.substr(j2, delim.length) === delim || SQL_TXN[nextWord(i + wl)];
+                    if (!txn) { stack.push({ k: 'BEGIN', line: L(i) }); nextStart = true; }
+                } else if (W === 'CASE') stack.push({ k: 'CASE', line: L(i) });
+                else if (SQL_LOOPS[W] && atStart) { stack.push({ k: W, line: L(i) }); nextStart = W === 'LOOP' || W === 'REPEAT'; }
+                else if (W === 'END') {
+                    var nw = nextWord(i + wl), kk;
+                    if (nw === 'IF' || nw === 'LOOP' || nw === 'WHILE' || nw === 'REPEAT' || nw === 'CASE') {
+                        kk = find(function (x) { return x === nw; });
+                        var q = i + wl; while (/\s/.test(text.charAt(q))) q++;
+                        wl = q - i + nw.length;
+                    } else kk = find(function (x) { return x === 'BEGIN' || x === 'CASE'; });
+                    if (kk >= 0) pop(kk, i);
+                } else if (W === 'THEN' || W === 'ELSE') nextStart = !(stack.length && stack[stack.length - 1].k === 'CASE');
+                else if (W === 'DO') nextStart = true;
+                if (nextStart && (W === 'THEN' || W === 'ELSE' || W === 'DO')) stmts[stack.length] = null;      // phần điều kiện IF/WHILE không phải câu lệnh con: câu lệnh con bắt đầu SAU THEN/ELSE/DO
+                atStart = nextStart; i += wl; continue;
+            }
+            if (c === '(') { touch(i); stack.push({ k: '(', line: L(i) }); atStart = false; i++; continue; }
+            if (c === ')') { var kp = find(function (x) { return x === '('; }); if (kp >= 0) pop(kp, i); touch(i); atStart = false; i++; continue; }
+            touch(i); atStart = c === ':'; i++;
+        }
+        var s0 = stmts[0]; if (s0 && lastSig > s0.line) out.push({ s: s0.line, e: lastSig, h: true });
         return out;
     }
 
@@ -118,7 +263,7 @@
         rs.forEach(function (r) { if (r.e <= r.s) return; var b = best[r.s]; if (!b || r.e > b.e) best[r.s] = r; });
         return Object.keys(best).map(Number).sort(function (x, y) { return x - y; }).map(function (k) { return best[k]; });
     }
-    function computeRanges(text, cfg) { return normalize(cfg.html ? scanHtml(text) : scanBraces(text, cfg)); }
+    function computeRanges(text, cfg) { return normalize(cfg.html ? scanHtml(text) : cfg.py ? scanPython(text) : cfg.sql ? scanSql(text) : scanBraces(text, cfg)); }
 
     // ---------- trạng thái các khối đã thu gọn (không đụng DOM) ----------
     function splice1(lines, i, rep) { var tail = lines.slice(i + 1), k; lines.length = i; for (k = 0; k < rep.length; k++) lines.push(rep[k]); for (k = 0; k < tail.length; k++) lines.push(tail[k]); }
@@ -363,6 +508,6 @@
             beforeEdit: function () { return guard('lines'); }, count: function () { return F.count; } };
     }
 
-    var api = { attach: attach, cfgFor: cfgFor, computeRanges: computeRanges, Doc: Doc, MARK: MARK };
+    var api = { attach: attach, cfgFor: cfgFor, computeRanges: computeRanges, Doc: Doc, MARK: MARK, NO_FOLD: NO_FOLD, LANG_FOLD: LANG_FOLD };
     if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FoldKit = api;
 })(typeof window !== 'undefined' ? window : this);

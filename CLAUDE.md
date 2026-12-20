@@ -14,7 +14,7 @@
 - Đọc code bằng `grep -n ... | cut -c1-200` / `sed -n a,bp`; các file parts có dòng rất dài. Không cat cả file, không viết lại file, không giải thích dài; câu trả lời cuối ≤ 10 dòng.
 - Khi sắp hết token: dừng ngay việc dở, ghi `docs/fix-log`, cập nhật `docs/HANDOVER-NEXT.md` (đã xong gì / còn gì), đóng zip FULL, `present_files`, và in lại prompt tiếp tục (mẫu ở cuối `docs/HANDOVER-NEXT.md`).
 
-Đọc mục "QUY TẮC BẮT BUỘC" ở đầu `CODE.md` trước khi sửa: luôn hiện số giây chạy + lịch sử có giây cho mọi lệnh chạy (kể cả ngôn ngữ mới), và không đụng đường chạy nhanh của `public/js/cppJs.js`.
+Đọc mục "QUY TẮC BẮT BUỘC" ở đầu `CODE.md` trước khi sửa: luôn hiện số giây chạy + lịch sử có giây cho mọi lệnh chạy (kể cả ngôn ngữ mới), không đụng đường chạy nhanh của `public/js/cppJs.js`, và môi trường code mới phải có nút/chức năng thu gọn code (mục 3; thường tự có, xem ghi chú đầu `public/js/foldKit.js`).
 
 
 # Bản chính + bản riêng (data-rieng)

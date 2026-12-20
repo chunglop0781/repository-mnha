@@ -6,7 +6,7 @@
     var info = $('termInfo'), dirty = $('dirty'), btnRun = $('btnRun'), btnStop = $('btnStop');
     var saved = P.content, sid = null, timer = null, since = 0, firstAuto = null;
     ed.value = P.content; ed.disabled = false;
-    // Gấp/mở khối code (C++): PHẢI gắn trước EditorKit. Khi đang gấp, ed.value chứa dòng thay thế → luôn lấy code thật bằng text().
+    // Gấp/mở khối code (mọi ngôn ngữ trong foldKit.js: C++, Java, Python, SQL...; ngôn ngữ mới tự có): PHẢI gắn trước EditorKit. Khi đang gấp, ed.value chứa dòng thay thế → luôn lấy code thật bằng text().
     var fold = window.FoldKit ? FoldKit.attach(ed, gutter, { lang: P.lang, file: P.file }) : null;
     var bigText = null;      // file SQL lớn từ link: giữ đủ trong bộ nhớ, ô soạn chỉ hiện phần đầu
     var dbDir = P.dbDir != null ? P.dbDir : (P.dir || '');

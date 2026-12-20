@@ -8,6 +8,12 @@ const ASSET_EXTS = {
 };
 // Đuôi được phép TẢI LÊN: chỉ ảnh. (ASSET_EXTS vẫn giữ audio/video để xem/xoá các file đã tải trước đây.)
 const UPLOAD_EXTS = { image: ASSET_EXTS.image, audio: [], video: [] };
+// ★ THÊM MÔI TRƯỜNG CODE MỚI vào LANGS bên dưới → nút "Thu gọn tất cả / Mở rộng tất cả", mũi tên ▾ ở lề số dòng và Ctrl+Shift+[ / ] được gắn TỰ ĐỘNG
+//   (views/code/editor.pug + public/js/codeEditor.js dùng chung, không phải sửa gì). Cách dò khối nằm ở public/js/foldKit.js:
+//     • ngôn ngữ dùng ngoặc { } → không cần làm gì (mặc định gấp theo { }, trừ file .txt);
+//     • ngôn ngữ cần cách dò riêng (thụt lề, BEGIN/END...) → thêm 1 dòng vào LANG_FOLD trong foldKit.js (+ test ở test/fold-kit.js);
+//     • không cần gấp (như emu8086) → ghi vào NO_FOLD trong foldKit.js.
+//   Test `node test/run.js fold-kit` sẽ báo lỗi nếu ngôn ngữ mới chưa được xử lý đúng.
 const LANGS = {
     emu8086: {
         key: 'emu8086', name: 'Emu8086 (Assembly 8086)', icon: 'cpu',

@@ -123,4 +123,28 @@ ed.value = html + '\n<p>mới</p>'; fold.reset();          // file lớn tải x
 assert.strictEqual(fold.count(), 0);
 assert.strictEqual(fold.getText(), html + '\n<p>mới</p>');
 
+
+// ---- Java / Python / SQL: thu gọn tất cả → getText() vẫn đủ code thật → mở lại như cũ
+{
+    const samples = {
+        'Main.java': ['public class Main {', '    public static void main(String[] a) {', '        System.out.println(1);', '    }', '}', ''].join('\n'),
+        'a.py': ['class A:', '    def f(self):', '        if 1:', '            return 2', '', 'print(A().f())', ''].join('\n'),
+        'a.sql': ['CREATE TABLE t (', '  id INT', ');', 'SELECT *', 'FROM t;', ''].join('\n'),
+    };
+    const langOf = { 'Main.java': 'java', 'a.py': 'python', 'a.sql': 'sql' };
+    Object.keys(samples).forEach((file) => {
+        const ed = target(), gutter = target(); ed.value = samples[file];
+        const fold = K.attach(ed, gutter, { lang: langOf[file], file });
+        assert.ok(fold, file + ': phải có thu gọn');
+        const before = ed.value.split('\n').length;
+        assert.ok(arrows(gutter, 'o') > 0, file + ': có mũi tên thu gọn ở lề');
+        assert.ok(fold.foldAll(), file + ': thu gọn tất cả');
+        assert.ok(ed.value.split('\n').length < before, file + ': số dòng hiển thị giảm');
+        assert.strictEqual(fold.getText(), samples[file], file + ': getText() phải trả đủ code thật');
+        assert.ok(fold.unfoldAll());
+        assert.strictEqual(ed.value, samples[file], file + ': mở rộng tất cả → như ban đầu');
+    });
+    assert.strictEqual(K.attach(target(), target(), { lang: 'emu8086', file: 'a.asm' }), null);   // emu8086 không gấp → nút bị ẩn
+}
+
 console.log('fold-kit-dom: OK');

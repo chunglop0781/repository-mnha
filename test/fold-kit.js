@@ -166,4 +166,142 @@ assert.deepStrictEqual(p2[0], { line: 5, col: 5 });
 assert.ok(x.d.idOf(x.lines[5]) > 0);
 assert.strictEqual(full(x), cpp);
 
+
+
+// ================= Java / Python / SQL + môi trường mới tự có thu gọn =================
+{
+    const rs = (t, lang, file) => K.computeRanges(t, K.cfgFor(lang, file));
+
+    // --- cấu hình theo đuôi file
+    assert.ok(K.cfgFor('java', 'Main.java') && K.cfgFor('python', 'a.py') && K.cfgFor('sql', 'a.sql'));
+    ['java', 'python', 'sql'].forEach((l) => assert.strictEqual(K.cfgFor(l, 'data.txt'), null));      // file dữ liệu: không gấp
+
+    // --- Java: class/method/if-else, chuỗi + ký tự chứa ngoặc, text block """
+    const java = [
+        'public class Main {',                  // 0
+        '    static String t = """',            // 1
+        '        { không phải khối',            // 2
+        '        """;',                         // 3
+        '    public static void main(String[] a) {',   // 4
+        "        char c = '}';",                // 5
+        '        String s = "{";',              // 6
+        '        if (a.length > 0) {',          // 7
+        '            run();',                   // 8
+        '        } else {',                     // 9
+        '            stop();',                  // 10
+        '        }',                            // 11
+        '    }',                                // 12
+        '}',                                    // 13
+    ].join('\n');
+    const jr = byStart(rs(java, 'java', 'Main.java'));
+    assert.deepStrictEqual(jr[0], R(0, 13, true));
+    assert.deepStrictEqual(jr[1], R(1, 3, true));
+    assert.deepStrictEqual(jr[4], R(4, 12, true));
+    assert.deepStrictEqual(jr[7], R(7, 8, false));
+    assert.deepStrictEqual(jr[9], R(9, 11, true));
+    assert.strictEqual(Object.keys(jr).length, 5);
+
+    // --- Python: theo thụt lề, else/elif còn hiện, docstring, ngoặc nhiều dòng, chú thích cuối khối không tính, nối dòng bằng \
+    const py = [
+        'import os',                            // 0
+        '',                                     // 1
+        'class A:',                             // 2
+        '    """Mô tả',                         // 3
+        '    thêm"""',                          // 4
+        '    def f(self, a,',                   // 5
+        '              b):',                    // 6
+        '        if a:',                        // 7
+        '            return 1',                 // 8
+        '        else:',                        // 9
+        '            return [',                 // 10
+        '                1,',                   // 11
+        '            ]',                        // 12
+        '',                                     // 13
+        '        # chú thích cuối khối',        // 14
+        '    def g(self): pass',                // 15
+        'x = 1 + \\',                           // 16
+        '    2',                                // 17
+        'def h():',                             // 18
+        '    s = "a # b"',                      // 19
+        '    return s',                         // 20
+    ].join('\n');
+    const pr = byStart(rs(py, 'python', 'a.py'));
+    assert.deepStrictEqual(pr[2], R(2, 15, false));              // class A: tới dòng code cuối còn thụt vào (def g...), không tính chú thích/dòng trống ở cuối def f
+    assert.deepStrictEqual(pr[3], R(3, 4, true));                 // docstring nhiều dòng
+    assert.deepStrictEqual(pr[6], R(6, 12, false));               // def f(...) nhiều dòng: gấp từ dòng cuối của tiêu đề
+    assert.deepStrictEqual(pr[7], R(7, 8, false));                // if a:  (else vẫn hiện)
+    assert.deepStrictEqual(pr[9], R(9, 12, false));               // else:
+    assert.deepStrictEqual(pr[10], R(10, 12, true));              // [ ... ]
+    assert.deepStrictEqual(pr[18], R(18, 20, false));
+    assert.strictEqual(pr[16], undefined);                        // "x = 1 + \" nối dòng: không phải khối
+    assert.strictEqual(pr[15], undefined);                        // def g(self): pass — 1 dòng
+}
+
+{
+    const rs = (t, lang, file) => K.computeRanges(t, K.cfgFor(lang, file));
+    // --- SQL: ngoặc, câu lệnh nhiều dòng, chú thích, DELIMITER + thủ tục, IF/WHILE, CASE, BEGIN; (giao dịch) không phải khối
+    const sql = [
+        '-- chú thích ( không tính',             // 0
+        'CREATE TABLE t (',                     // 1
+        '  id INT,',                            // 2
+        "  name TEXT DEFAULT ');'",             // 3  (chuỗi chứa ) và ;)
+        ');',                                   // 4
+        'SELECT a,',                            // 5
+        '  b',                                  // 6
+        'FROM t',                               // 7
+        'WHERE x = 1;',                         // 8
+        '/* nhiều',                             // 9
+        'dòng */',                              // 10
+        'DELIMITER //',                         // 11
+        'CREATE PROCEDURE p()',                 // 12
+        'BEGIN',                                // 13
+        '  DECLARE i INT DEFAULT 0;',           // 14
+        '  WHILE i < 3 DO',                     // 15
+        '    SET i = i + 1;',                   // 16
+        '  END WHILE;',                         // 17
+        '  IF i > 1 THEN',                      // 18
+        '    SELECT',                           // 19
+        '      1;',                             // 20
+        '  END IF;',                            // 21
+        'END //',                               // 22
+        'DELIMITER ;',                          // 23
+        'BEGIN;',                               // 24  (bắt đầu giao dịch)
+        'SELECT CASE',                          // 25
+        '  WHEN 1 THEN 2',                      // 26
+        'END AS z;',                            // 27
+        'COMMIT;',                              // 28
+    ].join('\n');
+    const sr = byStart(rs(sql, 'sql', 'a.sql'));
+    assert.deepStrictEqual(sr[1], R(1, 4, true));        // CREATE TABLE ( ... );
+    assert.deepStrictEqual(sr[5], R(5, 8, true));        // SELECT ... ;
+    assert.deepStrictEqual(sr[9], R(9, 10, true));       // /* ... */
+    assert.deepStrictEqual(sr[12], R(12, 22, true));     // CREATE PROCEDURE ... END //
+    assert.deepStrictEqual(sr[13], R(13, 22, true));     // BEGIN ... END
+    assert.deepStrictEqual(sr[15], R(15, 17, true));     // WHILE ... END WHILE
+    assert.deepStrictEqual(sr[18], R(18, 21, true));     // IF ... END IF
+    assert.deepStrictEqual(sr[19], R(19, 20, true));     // câu lệnh nhiều dòng NẰM TRONG IF
+    assert.deepStrictEqual(sr[25], R(25, 27, true));     // SELECT CASE ... END AS z;
+    assert.strictEqual(sr[0], undefined); assert.strictEqual(sr[24], undefined); assert.strictEqual(sr[28], undefined);
+    assert.strictEqual(Object.keys(sr).length, 9);
+    // câu lệnh chưa có dấu ; ở cuối file vẫn gấp được; SQLite trigger BEGIN ... END;
+    assert.deepStrictEqual(rs('SELECT 1\nFROM t', 'sql', 'a.sql'), [R(0, 1, true)]);
+    assert.deepStrictEqual(byStart(rs('CREATE TRIGGER x AFTER INSERT ON t BEGIN\n  UPDATE t SET a = 1;\n  DELETE FROM t;\nEND;', 'sql', 'a.sql'))[0], R(0, 3, true));
+}
+
+// --- Thêm môi trường code MỚI vào config/codeConfig.js thì thu gọn phải TỰ CÓ (xem ghi chú đầu foldKit.js)
+{
+    const { LANGS } = require('../config/codeConfig');
+    Object.keys(LANGS).forEach((key) => {
+        const lg = LANGS[key];
+        const file = 'sample.' + (lg.runExt || (lg.exts && lg.exts[0]) || 'txt');
+        const cfg = K.cfgFor(key, file);
+        if (K.NO_FOLD[key]) assert.strictEqual(cfg, null, key + ': nằm trong NO_FOLD nên không được có cấu hình gấp');
+        else assert.ok(cfg, 'môi trường "' + key + '" (' + file + ') chưa có thu gọn: thêm vào LANG_FOLD (hoặc NO_FOLD) trong public/js/foldKit.js');
+        if (cfg) assert.ok(Array.isArray(K.computeRanges('x', cfg)), key + ': computeRanges phải chạy được');
+    });
+    assert.ok(K.cfgFor('ngon-ngu-moi', 'a.xyz'));                                   // chưa đăng ký riêng → mặc định gấp theo { }
+    assert.deepStrictEqual(K.computeRanges('a {\n b\n}', K.cfgFor('ngon-ngu-moi', 'a.xyz')), [R(0, 2, true)]);
+    assert.strictEqual(K.cfgFor('ngon-ngu-moi', 'input.txt'), null);
+}
+
 console.log('fold-kit: OK');

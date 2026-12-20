@@ -5,6 +5,7 @@ Menu chính ở `/`, các trang code ở `/code/...` · chỉ cần đăng nhậ
 ## QUY TẮC BẮT BUỘC (AI sửa repo sau này KHÔNG được bỏ/sửa; thêm code/ngôn ngữ mới cũng tự làm, không cần người dùng nhắc)
 1. **Hiện số giây chạy**: mọi lệnh chạy (emu8086, C++, Java, Python, SQL; ở trình duyệt hay máy chủ) phải hiện thời gian chạy ở dòng "Chạy xong ..., 1.23 s" (`secTag`/`fmtMs` trong `public/js/codeEditor.js`) và gửi `durationMs`/`runMs` (kèm `steps`, `waitMs` nếu có) lên `/code/<lang>/client-result` để **lịch sử chạy** (`public/js/codeHistory.js`, `perfText`) hiện đủ giây như C++.
 2. **Đường chạy nhanh của `public/js/cppJs.js`** (`fastPlan` / `runFastLoop` / `fExpr` / `fStmt`): vòng lặp trong cùng chỉ gồm số học, mảng/vector số nguyên, if/break/continue/return được biên dịch thành closure đồng bộ; có nhật ký hoàn tác nên gặp giá trị lạ thì hoàn tác 1 vòng rồi chạy đường chậm gốc → kết quả luôn y hệt. Giữ nguyên khi thêm tính năng; `opts.noFast=true` tắt để đối chiếu. Chương trình mẫu đếm phép toán (n tới 5120) chạy ~3 giây thay vì quá 60 giây.
+3. **Thu gọn code (gấp/mở khối) phải có ở MỌI môi trường code** (C++, Java, Python, SQL, HTML… và môi trường mới sau này): nút "Thu gọn tất cả / Mở rộng tất cả" + mũi tên ▾ ở lề số dòng + Ctrl+Shift+[ / ]. Phần này được gắn TỰ ĐỘNG cho mọi `LANGS` trong `config/codeConfig.js` (`views/code/editor.pug` và `public/js/codeEditor.js` dùng chung — ĐỪNG khoá nút bằng `lang.key === ...`). Thêm môi trường mới: ngôn ngữ dùng `{ }` → không phải làm gì (mặc định gấp theo `{ }`, trừ `.txt`); cần cách dò riêng (thụt lề, BEGIN/END…) → thêm 1 dòng vào `LANG_FOLD` (+ hàm `scanXxx`) trong `public/js/foldKit.js` và test ở `test/fold-kit.js`; không cần gấp → ghi vào `NO_FOLD`. `node test/run.js fold-kit` duyệt toàn bộ `LANGS` và báo lỗi nếu có môi trường chưa được xử lý.
 
 ## Lưu trữ GitHub (repo cấu hình bằng GITHUB_*, riêng hoặc dùng chung với dự án khác đều được)
 - Code:    `{user_id}/codes/{emu8086|cpp|java|python|sql}/[thư-mục/...]/file`   (thư mục chỉ tạo được ở đây; thư mục rỗng giữ bằng `.keep`)
@@ -133,11 +134,12 @@ dạng mới chỉ cần thêm 1 nhánh trong `cfgFor()`: dấu chú thích, đ�
 - Không can thiệp khi đang gõ tiếng Việt bằng bộ gõ (IME), khi trang chỉ-xem (code trên mạng), hay phím có Ctrl/Alt (trừ Ctrl+/). File dữ liệu `.txt` của C++ không tự đóng ngoặc.
 - Logic là hàm thuần có test: `node test/run.js editor`.
 
-## Gấp / mở khối code (`public/js/foldKit.js`) — C++ và HTML
-- Rê chuột vào lề số dòng → hiện mũi tên ▾ cạnh các dòng mở khối (`{ }`, thẻ HTML, `<script>`/`<style>`, chú thích nhiều dòng); bấm để thu gọn, dòng đã thu gọn hiện ▸ và dạng `int main() { … }`. Bấm vào phần … cũng mở lại được.
-- Phím: Ctrl+Shift+[ thu gọn khối tại con trỏ, Ctrl+Shift+] mở khối tại con trỏ. Nút "Thu gọn tất cả" / "Mở rộng tất cả" trên thanh trên.
+## Gấp / mở khối code (`public/js/foldKit.js`) — C++, Java, Python, SQL, HTML
+- Rê chuột vào lề số dòng → hiện mũi tên ▾ cạnh các dòng mở khối; bấm để thu gọn, dòng đã thu gọn hiện ▸ và dạng `int main() { … }`. Bấm vào phần … cũng mở lại được.
+- Phím: Ctrl+Shift+[ thu gọn khối tại con trỏ, Ctrl+Shift+] mở khối tại con trỏ. Nút "Thu gọn tất cả" / "Mở rộng tất cả" trên thanh trên (có ở mọi môi trường; `codeEditor.js` tự ẩn nút nếu ngôn ngữ/đuôi đó không gấp).
 - Số dòng luôn là số dòng thật. Lưu / chạy / so sánh "chưa lưu" đều dùng `fold.getText()` (code đầy đủ), KHÔNG đọc thẳng `ed.value`. Gõ/xoá đụng vào dòng thu gọn thì khối tự mở trước, không mất code ẩn.
-- Chỉ bật cho C++ (trừ `.txt`) và html/css/js/json/svg; emu8086 và file `.txt` không có. `FoldKit.attach` phải gắn TRƯỚC `EditorKit.attach`.
+- Khối gấp được theo ngôn ngữ: **C++** `{ }`, `/* */` · **Java** `{ }`, `/* */`, text block `"""` · **Python** theo thụt lề (def/class/if/else/for/while/try/with…), ngoặc `( [ {` nhiều dòng, chuỗi `"""` nhiều dòng · **SQL** `( )` nhiều dòng, cả câu lệnh nhiều dòng (tới `;`/`DELIMITER`), `BEGIN…END`, `CASE…END`, `IF/WHILE/LOOP/REPEAT … END …`, `/* */` (`BEGIN;` giao dịch không phải khối) · **HTML/CSS/JS/JSON** thẻ, `{ } [ ] ( )`, `<!-- -->`.
+- Không gấp: file `.txt` (dữ liệu) và emu8086 (`NO_FOLD`). Ngôn ngữ MỚI chưa đăng ký riêng → mặc định gấp theo `{ }`. `FoldKit.attach` phải gắn TRƯỚC `EditorKit.attach`. Quy tắc thêm môi trường mới: xem mục 3 của "QUY TẮC BẮT BUỘC" ở đầu file này.
 - Test: `node test/run.js fold` (test/fold-kit.js, test/fold-kit-dom.js).
 
 ## File .txt trắng
