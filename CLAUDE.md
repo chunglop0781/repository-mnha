@@ -6,6 +6,14 @@
 - Ghi tóm tắt thay đổi vào file `docs/fix-log/FIX-<ngày>-<nội-dung>.md` (hoặc mục mới trong file cùng ngày) bên trong zip — KHÔNG để file FIX ở thư mục gốc; liệt kê file đã đụng tới. Bắt đầu việc mới: đọc `docs/fix-log/` (file ngày mới nhất) để biết lần sửa trước.
 - Trước khi đóng zip: chạy `node --check` cho mọi file JS đã sửa; không đưa `node_modules`, `.env` thật.
 
+## ⚙️ QUY TRÌNH LÀM VIỆC TIẾT KIỆM TOKEN (chủ dự án hay sắp hết token — BẮT BUỘC theo)
+- Việc đang làm dở / lộ trình: đọc `docs/HANDOVER-NEXT.md` trước (có sẵn danh sách API còn thiếu và prompt mẫu). Chỉ đọc thêm `SUPPLEMENTS-JAVA.md` + 2 file mới nhất trong `docs/fix-log/`. KHÔNG đọc cả repo.
+- Mỗi lượt làm ĐÚNG MỘT nhóm tính năng; viết test trước (`test/compiler/java-diff/tNN_*.java` so với `java` thật, hoặc `test/compiler/sql.js`), sửa, chạy test liên quan, cuối lượt chạy tất cả 1 lần.
+- Java compiler/runtime là FILE SINH RA: sửa trong `public/js/compiler/java/parts/*.js` (c*=parser, g*=codegen, rt*=runtime, rt7 = regex+java.time; thêm rt8 thì phải thêm vào `scripts/build-java-compiler.sh` trước rt9) rồi chạy `bash scripts/build-java-compiler.sh`. Không sửa tay `compiler.js`/`runtime.js`.
+- Thêm lớp JDK mới = (1) cài trong `rtN.js` và gán `$.Ten = ...`, (2) thêm tên vào danh sách `JDK` (và `RT_EX` nếu là exception) ở `parts/c2.js`, (3) exception mới thêm vào bảng ở `rt1.js` (`['Ten','Cha','gói']`), (4) test so với JDK thật.
+- Đọc code bằng `grep -n ... | cut -c1-200` / `sed -n a,bp`; các file parts có dòng rất dài. Không cat cả file, không viết lại file, không giải thích dài; câu trả lời cuối ≤ 10 dòng.
+- Khi sắp hết token: dừng ngay việc dở, ghi `docs/fix-log`, cập nhật `docs/HANDOVER-NEXT.md` (đã xong gì / còn gì), đóng zip FULL, `present_files`, và in lại prompt tiếp tục (mẫu ở cuối `docs/HANDOVER-NEXT.md`).
+
 Đọc mục "QUY TẮC BẮT BUỘC" ở đầu `CODE.md` trước khi sửa: luôn hiện số giây chạy + lịch sử có giây cho mọi lệnh chạy (kể cả ngôn ngữ mới), và không đụng đường chạy nhanh của `public/js/cppJs.js`.
 
 

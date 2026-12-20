@@ -99,9 +99,17 @@
         var pt = i < n - 1 || !m.va ? m.params[i].type : (ats.length === n && ats[i] && ats[i].d > 0 ? m.params[n - 1].type : compT(m.params[n - 1].type));
         var s = conv(ats[i], pt); if (s < 0) return -1; sc += s;
       }
-      return sc - (m.va ? 0.5 : 0);
+      // JLS: method không varargs được ưu tiên khi cả hai đều applicable
+      return sc - (m.va ? 2.0 : 0);
     }
-    function pick(cands, ats) { var best = null, bs = -1; cands.forEach(function (m) { var s = applicable(m, ats); if (s > bs) { bs = s; best = m; } }); return best; }
+    function pick(cands, ats) {
+      var best = null, bs = -1;
+      cands.forEach(function (m) {
+        var s = applicable(m, ats);
+        if (s > bs || (s === bs && best && best.va && !m.va)) { bs = s; best = m; }
+      });
+      return best;
+    }
     // ───── chuyển đổi biểu thức ─────
     function box(e) { var t = e.t; if (!prim(t)) return e.c; if (t.n === 'double') return '$.D(' + e.c + ')'; if (t.n === 'float') return '$.D(' + e.c + ',true)'; if (t.n === 'char') return '$.C(' + e.c + ')'; return e.c; }
     function unboxE(e) { var t = e.t; if (boxed(t)) { var p = T(BOXES[t.n]); return { c: (p.n === 'double' || p.n === 'float' || p.n === 'char') ? '(' + e.c + ').v' : (e.nn ? e.c : '$.nn(' + e.c + ')'), t: p }; } return e; }

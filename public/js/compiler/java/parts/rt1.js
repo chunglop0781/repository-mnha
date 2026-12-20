@@ -55,17 +55,34 @@ function createJavaRuntime(io) {
   ClassInfo.prototype.getSuperclass = function () { var p = typeof this.c === 'function' ? Object.getPrototypeOf(this.c) : null; return typeof p === 'function' && p !== Function.prototype && p.name !== '$Enum' ? classOf(p) : (typeof this.c === 'function' && this.c !== JObject ? classOf(JObject) : null); };
   ClassInfo.prototype.isInstance = function (o) { return typeof this.c === 'function' && o instanceof this.c; };
   ClassInfo.prototype.getTypeName = ClassInfo.prototype.getName;
+  ClassInfo.prototype.isEnum = function () { return !!(this.c && this.c.$V); };
+  ClassInfo.prototype.getEnumConstants = function () { return (this.c && this.c.$V) ? this.c.$V.slice() : null; };
+  ClassInfo.prototype.getCanonicalName = ClassInfo.prototype.getName;
+  ClassInfo.prototype.desiredAssertionStatus = function () { return false; };
+  ClassInfo.prototype.isInterface = function () { return false; };
+  ClassInfo.prototype.isArray = function () { var n = this.getName(); return n && n.charAt(0) === '['; };
+  ClassInfo.prototype.isPrimitive = function () { return /^(boolean|byte|char|short|int|long|float|double|void)$/.test(this.c && this.c.$n); };
+  ClassInfo.prototype.newInstance = function () {
+    if (typeof this.c !== 'function') throw new $.InstantiationException(this.getName());
+    return new this.c();
+  };
+  ClassInfo.prototype.getDeclaredFields = function () { return []; };
+  ClassInfo.prototype.getDeclaredMethods = function () { return []; };
+  ClassInfo.prototype.getMethods = function () { return []; };
+  ClassInfo.prototype.getFields = function () { return []; };
+  ClassInfo.prototype.getConstructors = function () { return []; };
+
   $.O = JObject;
   class Throwable extends Error {
     constructor() { super(); this.$cx.apply(this, arguments); }
-    $cx(m, c) { this.cause = null; if (m instanceof Throwable) { this.cause = m; this.msg = m.toString(); } else { this.msg = m === undefined ? null : m; if (c !== undefined) this.cause = c; } return this; }
+    $cx(m, c) { this.$frames = traceFrames.slice().reverse().map(function (f) { return Object.assign({}, f); }); this.cause = null; if (m instanceof Throwable) { this.cause = m; this.msg = m.toString(); } else { this.msg = m === undefined ? null : m; if (c !== undefined) this.cause = c; } return this; }
     getMessage() { return this.msg === undefined ? null : this.msg; }
     getLocalizedMessage() { return this.getMessage(); }
     getCause() { return this.cause || null; }
     initCause(c) { this.cause = c; return this; }
     toString() { var n = this.constructor.$jn || this.constructor.$n || this.constructor.name, m = this.getLocalizedMessage(); return m == null ? n : n + ': ' + m; }
-    printStackTrace() { io.write(this.toString() + '\n\tat ' + 'Main.main(Main.java)\n', 'err'); }
-    getStackTrace() { return []; } addSuppressed() { } getSuppressed() { return []; } fillInStackTrace() { return this; }
+    printStackTrace() { io.write($.formatTrace(this), 'err'); }
+    getStackTrace() { return (this.$frames || []).map(function (f) { return new $.StackTraceElement(f); }); } addSuppressed() { } getSuppressed() { return []; } fillInStackTrace() { return this; }
     equals(o) { return this === o; } hashCode() { return idHash(this); } getClass() { return classOf(this.constructor); }
   }
   Throwable.$n = 'Throwable'; Throwable.$jn = 'java.lang.Throwable'; $.Throwable = Throwable;
@@ -78,14 +95,57 @@ function createJavaRuntime(io) {
   ['NegativeArraySizeException', 'RuntimeException', 'java.lang'], ['ArrayStoreException', 'RuntimeException', 'java.lang'],
   ['CloneNotSupportedException', 'Exception', 'java.lang'], ['InterruptedException', 'Exception', 'java.lang'],
   ['StackOverflowError', 'Error', 'java.lang'], ['OutOfMemoryError', 'Error', 'java.lang'], ['AssertionError', 'Error', 'java.lang'],
+  ['ClassNotFoundException', 'Exception', 'java.lang'], ['NoSuchMethodException', 'Exception', 'java.lang'], ['NoSuchFieldException', 'Exception', 'java.lang'], ['InstantiationException', 'Exception', 'java.lang'], ['ReflectiveOperationException', 'Exception', 'java.lang'],
   ['NoSuchElementException', 'RuntimeException', 'java.util'], ['InputMismatchException', 'NoSuchElementException', 'java.util'],
   ['EmptyStackException', 'RuntimeException', 'java.util'], ['ConcurrentModificationException', 'RuntimeException', 'java.util'],
   ['IllegalFormatException', 'IllegalArgumentException', 'java.util'], ['IllegalFormatConversionException', 'IllegalFormatException', 'java.util'], ['MissingFormatArgumentException', 'IllegalFormatException', 'java.util'],
   ['IOException', 'Exception', 'java.io'], ['FileNotFoundException', 'IOException', 'java.io'], ['UncheckedIOException', 'RuntimeException', 'java.io'],
+  ['DateTimeException', 'RuntimeException', 'java.time'], ['DateTimeParseException', 'DateTimeException', 'java.time.format'], ['PatternSyntaxException', 'IllegalArgumentException', 'java.util.regex'],
+  ['IllegalMonitorStateException', 'RuntimeException', 'java.lang'], ['IllegalThreadStateException', 'IllegalArgumentException', 'java.lang'],
+  ['CompletionException', 'RuntimeException', 'java.util.concurrent'], ['CancellationException', 'IllegalStateException', 'java.util.concurrent'],
   ['TimeoutException', 'Exception', 'java.util.concurrent'], ['ExecutionException', 'Exception', 'java.util.concurrent']].forEach(function (d) {
     var P = $[d[1]] || Throwable, o = {}; o[d[0]] = class extends P { }; var C = o[d[0]];
     C.$n = d[0]; C.$jn = d[2] + '.' + d[0]; $[d[0]] = C;
   });
+  var traceFrames = [];
+  class StackTraceElement {
+    constructor(f) { this.f = Object.assign({}, f); }
+    getClassName() { return this.f.cls; }
+    getMethodName() { return this.f.method; }
+    getFileName() { return this.f.native ? 'Native Method' : (this.f.cls.split('$')[0] + '.java'); }
+    getLineNumber() { return this.f.native ? -2 : (this.f.line || -1); }
+    isNativeMethod() { return !!this.f.native; }
+    toString() {
+      if (this.f.native) return this.getClassName() + '.' + this.getMethodName() + '(Native Method)';
+      return this.getClassName() + '.' + this.getMethodName() + '(' + this.getFileName() + (this.f.line ? ':' + this.f.line : '') + ')';
+    }
+  }
+  StackTraceElement.$n = 'StackTraceElement'; StackTraceElement.$jn = 'java.lang.StackTraceElement'; $.StackTraceElement = StackTraceElement;
+  $.enter = function (cls, method) { traceFrames.push({ cls: cls, method: method, line: 0 }); };
+  $.enterNative = function (cls, method) { traceFrames.push({ cls: cls, method: method, line: 0, native: true }); };
+  $.line = function (line) { if (traceFrames.length && line) traceFrames[traceFrames.length - 1].line = line; };
+  $.leave = function () { traceFrames.pop(); };
+  $.trace = function (e) {
+    e = $.exc(e);
+    if (e instanceof Throwable && !e.$frames) e.$frames = traceFrames.slice().reverse().map(function (f) { return Object.assign({}, f); });
+    return e;
+  };
+  $.formatTrace = function (e) {
+    var s = '', seen = new Set(), prefix = '', parent = null;
+    while (e && !seen.has(e)) {
+      seen.add(e); s += prefix + e.toString() + '\n';
+      var frames = e.$frames || [], n = frames.length, common = 0;
+      if (parent) while (common < n && common < parent.length) {
+        var a = frames[n - 1 - common], b = parent[parent.length - 1 - common];
+        if (a.cls !== b.cls || a.method !== b.method || a.line !== b.line) break;
+        common++;
+      }
+      frames.slice(0, n - common).forEach(function (f) { s += '\tat ' + new StackTraceElement(f).toString() + '\n'; });
+      if (common) s += '\t... ' + common + ' more\n';
+      parent = frames; e = e.cause; prefix = 'Caused by: ';
+    }
+    return s;
+  };
   $.exc = function (e) {
     if (e instanceof Throwable || e instanceof Halt) return e;
     if (e instanceof RangeError) return /call stack/i.test(e.message) ? new $.StackOverflowError() : new $.OutOfMemoryError('TRÀN BỘ NHỚ (Java heap space)');
@@ -131,11 +191,11 @@ function createJavaRuntime(io) {
   };
   $.cast = function (o, C, name) {
     if (o === null || o === undefined || $.inst(o, C)) return o;
-    throw new $.ClassCastException('class ' + $.tn(o) + ' cannot be cast to class ' + name);
+    throw new $.ClassCastException('class ' + $.tn(o) + ' cannot be cast to class ' + name + ' (' + $.tn(o) + ' and ' + name + ' are in module java.base of loader \'bootstrap\')');
   };
   $.tn = function (o) { if (typeof o === 'string') return 'java.lang.String'; if (typeof o === 'number') return 'java.lang.Integer'; if (typeof o === 'bigint') return 'java.lang.Long'; if (typeof o === 'boolean') return 'java.lang.Boolean'; if (o instanceof D) return 'java.lang.Double'; if (o instanceof Chr) return 'java.lang.Character'; return (o.constructor && (o.constructor.$jn || o.constructor.$n)) || 'Object'; };
   // ───────── lambda ─────────
-  var LAM = ['apply', 'accept', 'test', 'run', 'get', 'call', 'compare', 'applyAsInt', 'applyAsLong', 'applyAsDouble', 'getAsInt', 'getAsDouble', 'getAsLong', 'getAsBoolean', 'compareTo'];
+  var LAM = ['apply', 'accept', 'test', 'run', 'get', 'call', 'compare', 'applyAsInt', 'applyAsLong', 'applyAsDouble', 'getAsInt', 'getAsDouble', 'getAsLong', 'getAsBoolean', 'compareTo', 'execute'];
   function Lam(f) { this.f = f; }
   LAM.forEach(function (n) { Lam.prototype[n] = function () { return this.f.apply(null, arguments); }; });
   Lam.prototype.andThen = function (g) { var f = this.f; return new Lam(function () { var r = f.apply(null, arguments); return (g.apply ? g.apply(r) : g.accept(r)); }); };

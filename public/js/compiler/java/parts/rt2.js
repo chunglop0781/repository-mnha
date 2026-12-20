@@ -204,6 +204,66 @@
   }
   TreeSet.$n = 'TreeSet'; TreeSet.$jn = 'java.util.TreeSet'; TreeSet.$i = [$.Set, $.SortedSet, $.NavigableSet, $.Collection]; $.TreeSet = TreeSet;
   $.EnumMap = TreeMap; // enum so sánh theo ordinal
+  // EnumSet: thin wrapper over Set that preserves insertion / ordinal order of enum constants
+  $.EnumSet = {
+    of: function () {
+      var s = new $.HashSet();
+      for (var i = 0; i < arguments.length; i++) s.add(arguments[i]);
+      return s;
+    },
+    allOf: function (cls) {
+      var s = new $.HashSet();
+      var vs = null;
+      if (cls) {
+        // ClassInfo (from X.class / getClass())
+        var c = cls.c || cls.$c || cls;
+        if (Array.isArray(c.$V)) vs = c.$V;
+        else if (typeof c.$values === 'function') vs = c.$values();
+        else if (Array.isArray(c.$values)) vs = c.$values;
+        else if (typeof c.values === 'function') vs = c.values();
+        else if (Array.isArray(cls.$V)) vs = cls.$V;
+        else if (typeof cls.values === 'function') vs = cls.values();
+      }
+      if (vs) for (var i = 0; i < vs.length; i++) s.add(vs[i]);
+      return s;
+    },
+    noneOf: function (cls) { return new $.HashSet(); },
+    copyOf: function (c) {
+      var s = new $.HashSet();
+      if (c && typeof c.iterator === 'function') { var it = c.iterator(); while (it.hasNext()) s.add(it.next()); }
+      else if (Array.isArray(c)) for (var i = 0; i < c.length; i++) s.add(c[i]);
+      return s;
+    },
+    range: function (from, to) {
+      var s = new $.HashSet();
+      if (!from || !to || from.constructor !== to.constructor) return s;
+      var vs = from.constructor.$values || (typeof from.constructor.values === 'function' ? from.constructor.values() : []);
+      var a = from.ordinal(), b = to.ordinal();
+      if (a > b) { var t = a; a = b; b = t; }
+      for (var i = 0; i < vs.length; i++) if (vs[i].ordinal() >= a && vs[i].ordinal() <= b) s.add(vs[i]);
+      return s;
+    },
+    complementOf: function (es) {
+      var out = new $.HashSet();
+      if (!es) return out;
+      var first = null;
+      if (typeof es.iterator === 'function') {
+        var it = es.iterator();
+        if (it.hasNext()) first = it.next();
+      }
+      if (!first || !first.constructor) return out;
+      var all = $.EnumSet.allOf(first.constructor);
+      if (typeof all.iterator === 'function') {
+        var it2 = all.iterator();
+        while (it2.hasNext()) {
+          var v = it2.next();
+          if (!es.contains(v)) out.add(v);
+        }
+      }
+      return out;
+    }
+  };
+
   // Optional
   class Optional extends JObject {
     constructor(v) { super(); this.v = v === undefined ? null : v; }

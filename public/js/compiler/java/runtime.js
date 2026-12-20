@@ -59,17 +59,34 @@ function createJavaRuntime(io) {
   ClassInfo.prototype.getSuperclass = function () { var p = typeof this.c === 'function' ? Object.getPrototypeOf(this.c) : null; return typeof p === 'function' && p !== Function.prototype && p.name !== '$Enum' ? classOf(p) : (typeof this.c === 'function' && this.c !== JObject ? classOf(JObject) : null); };
   ClassInfo.prototype.isInstance = function (o) { return typeof this.c === 'function' && o instanceof this.c; };
   ClassInfo.prototype.getTypeName = ClassInfo.prototype.getName;
+  ClassInfo.prototype.isEnum = function () { return !!(this.c && this.c.$V); };
+  ClassInfo.prototype.getEnumConstants = function () { return (this.c && this.c.$V) ? this.c.$V.slice() : null; };
+  ClassInfo.prototype.getCanonicalName = ClassInfo.prototype.getName;
+  ClassInfo.prototype.desiredAssertionStatus = function () { return false; };
+  ClassInfo.prototype.isInterface = function () { return false; };
+  ClassInfo.prototype.isArray = function () { var n = this.getName(); return n && n.charAt(0) === '['; };
+  ClassInfo.prototype.isPrimitive = function () { return /^(boolean|byte|char|short|int|long|float|double|void)$/.test(this.c && this.c.$n); };
+  ClassInfo.prototype.newInstance = function () {
+    if (typeof this.c !== 'function') throw new $.InstantiationException(this.getName());
+    return new this.c();
+  };
+  ClassInfo.prototype.getDeclaredFields = function () { return []; };
+  ClassInfo.prototype.getDeclaredMethods = function () { return []; };
+  ClassInfo.prototype.getMethods = function () { return []; };
+  ClassInfo.prototype.getFields = function () { return []; };
+  ClassInfo.prototype.getConstructors = function () { return []; };
+
   $.O = JObject;
   class Throwable extends Error {
     constructor() { super(); this.$cx.apply(this, arguments); }
-    $cx(m, c) { this.cause = null; if (m instanceof Throwable) { this.cause = m; this.msg = m.toString(); } else { this.msg = m === undefined ? null : m; if (c !== undefined) this.cause = c; } return this; }
+    $cx(m, c) { this.$frames = traceFrames.slice().reverse().map(function (f) { return Object.assign({}, f); }); this.cause = null; if (m instanceof Throwable) { this.cause = m; this.msg = m.toString(); } else { this.msg = m === undefined ? null : m; if (c !== undefined) this.cause = c; } return this; }
     getMessage() { return this.msg === undefined ? null : this.msg; }
     getLocalizedMessage() { return this.getMessage(); }
     getCause() { return this.cause || null; }
     initCause(c) { this.cause = c; return this; }
     toString() { var n = this.constructor.$jn || this.constructor.$n || this.constructor.name, m = this.getLocalizedMessage(); return m == null ? n : n + ': ' + m; }
-    printStackTrace() { io.write(this.toString() + '\n\tat ' + 'Main.main(Main.java)\n', 'err'); }
-    getStackTrace() { return []; } addSuppressed() { } getSuppressed() { return []; } fillInStackTrace() { return this; }
+    printStackTrace() { io.write($.formatTrace(this), 'err'); }
+    getStackTrace() { return (this.$frames || []).map(function (f) { return new $.StackTraceElement(f); }); } addSuppressed() { } getSuppressed() { return []; } fillInStackTrace() { return this; }
     equals(o) { return this === o; } hashCode() { return idHash(this); } getClass() { return classOf(this.constructor); }
   }
   Throwable.$n = 'Throwable'; Throwable.$jn = 'java.lang.Throwable'; $.Throwable = Throwable;
@@ -82,14 +99,57 @@ function createJavaRuntime(io) {
   ['NegativeArraySizeException', 'RuntimeException', 'java.lang'], ['ArrayStoreException', 'RuntimeException', 'java.lang'],
   ['CloneNotSupportedException', 'Exception', 'java.lang'], ['InterruptedException', 'Exception', 'java.lang'],
   ['StackOverflowError', 'Error', 'java.lang'], ['OutOfMemoryError', 'Error', 'java.lang'], ['AssertionError', 'Error', 'java.lang'],
+  ['ClassNotFoundException', 'Exception', 'java.lang'], ['NoSuchMethodException', 'Exception', 'java.lang'], ['NoSuchFieldException', 'Exception', 'java.lang'], ['InstantiationException', 'Exception', 'java.lang'], ['ReflectiveOperationException', 'Exception', 'java.lang'],
   ['NoSuchElementException', 'RuntimeException', 'java.util'], ['InputMismatchException', 'NoSuchElementException', 'java.util'],
   ['EmptyStackException', 'RuntimeException', 'java.util'], ['ConcurrentModificationException', 'RuntimeException', 'java.util'],
   ['IllegalFormatException', 'IllegalArgumentException', 'java.util'], ['IllegalFormatConversionException', 'IllegalFormatException', 'java.util'], ['MissingFormatArgumentException', 'IllegalFormatException', 'java.util'],
   ['IOException', 'Exception', 'java.io'], ['FileNotFoundException', 'IOException', 'java.io'], ['UncheckedIOException', 'RuntimeException', 'java.io'],
+  ['DateTimeException', 'RuntimeException', 'java.time'], ['DateTimeParseException', 'DateTimeException', 'java.time.format'], ['PatternSyntaxException', 'IllegalArgumentException', 'java.util.regex'],
+  ['IllegalMonitorStateException', 'RuntimeException', 'java.lang'], ['IllegalThreadStateException', 'IllegalArgumentException', 'java.lang'],
+  ['CompletionException', 'RuntimeException', 'java.util.concurrent'], ['CancellationException', 'IllegalStateException', 'java.util.concurrent'],
   ['TimeoutException', 'Exception', 'java.util.concurrent'], ['ExecutionException', 'Exception', 'java.util.concurrent']].forEach(function (d) {
     var P = $[d[1]] || Throwable, o = {}; o[d[0]] = class extends P { }; var C = o[d[0]];
     C.$n = d[0]; C.$jn = d[2] + '.' + d[0]; $[d[0]] = C;
   });
+  var traceFrames = [];
+  class StackTraceElement {
+    constructor(f) { this.f = Object.assign({}, f); }
+    getClassName() { return this.f.cls; }
+    getMethodName() { return this.f.method; }
+    getFileName() { return this.f.native ? 'Native Method' : (this.f.cls.split('$')[0] + '.java'); }
+    getLineNumber() { return this.f.native ? -2 : (this.f.line || -1); }
+    isNativeMethod() { return !!this.f.native; }
+    toString() {
+      if (this.f.native) return this.getClassName() + '.' + this.getMethodName() + '(Native Method)';
+      return this.getClassName() + '.' + this.getMethodName() + '(' + this.getFileName() + (this.f.line ? ':' + this.f.line : '') + ')';
+    }
+  }
+  StackTraceElement.$n = 'StackTraceElement'; StackTraceElement.$jn = 'java.lang.StackTraceElement'; $.StackTraceElement = StackTraceElement;
+  $.enter = function (cls, method) { traceFrames.push({ cls: cls, method: method, line: 0 }); };
+  $.enterNative = function (cls, method) { traceFrames.push({ cls: cls, method: method, line: 0, native: true }); };
+  $.line = function (line) { if (traceFrames.length && line) traceFrames[traceFrames.length - 1].line = line; };
+  $.leave = function () { traceFrames.pop(); };
+  $.trace = function (e) {
+    e = $.exc(e);
+    if (e instanceof Throwable && !e.$frames) e.$frames = traceFrames.slice().reverse().map(function (f) { return Object.assign({}, f); });
+    return e;
+  };
+  $.formatTrace = function (e) {
+    var s = '', seen = new Set(), prefix = '', parent = null;
+    while (e && !seen.has(e)) {
+      seen.add(e); s += prefix + e.toString() + '\n';
+      var frames = e.$frames || [], n = frames.length, common = 0;
+      if (parent) while (common < n && common < parent.length) {
+        var a = frames[n - 1 - common], b = parent[parent.length - 1 - common];
+        if (a.cls !== b.cls || a.method !== b.method || a.line !== b.line) break;
+        common++;
+      }
+      frames.slice(0, n - common).forEach(function (f) { s += '\tat ' + new StackTraceElement(f).toString() + '\n'; });
+      if (common) s += '\t... ' + common + ' more\n';
+      parent = frames; e = e.cause; prefix = 'Caused by: ';
+    }
+    return s;
+  };
   $.exc = function (e) {
     if (e instanceof Throwable || e instanceof Halt) return e;
     if (e instanceof RangeError) return /call stack/i.test(e.message) ? new $.StackOverflowError() : new $.OutOfMemoryError('TRÀN BỘ NHỚ (Java heap space)');
@@ -135,11 +195,11 @@ function createJavaRuntime(io) {
   };
   $.cast = function (o, C, name) {
     if (o === null || o === undefined || $.inst(o, C)) return o;
-    throw new $.ClassCastException('class ' + $.tn(o) + ' cannot be cast to class ' + name);
+    throw new $.ClassCastException('class ' + $.tn(o) + ' cannot be cast to class ' + name + ' (' + $.tn(o) + ' and ' + name + ' are in module java.base of loader \'bootstrap\')');
   };
   $.tn = function (o) { if (typeof o === 'string') return 'java.lang.String'; if (typeof o === 'number') return 'java.lang.Integer'; if (typeof o === 'bigint') return 'java.lang.Long'; if (typeof o === 'boolean') return 'java.lang.Boolean'; if (o instanceof D) return 'java.lang.Double'; if (o instanceof Chr) return 'java.lang.Character'; return (o.constructor && (o.constructor.$jn || o.constructor.$n)) || 'Object'; };
   // ───────── lambda ─────────
-  var LAM = ['apply', 'accept', 'test', 'run', 'get', 'call', 'compare', 'applyAsInt', 'applyAsLong', 'applyAsDouble', 'getAsInt', 'getAsDouble', 'getAsLong', 'getAsBoolean', 'compareTo'];
+  var LAM = ['apply', 'accept', 'test', 'run', 'get', 'call', 'compare', 'applyAsInt', 'applyAsLong', 'applyAsDouble', 'getAsInt', 'getAsDouble', 'getAsLong', 'getAsBoolean', 'compareTo', 'execute'];
   function Lam(f) { this.f = f; }
   LAM.forEach(function (n) { Lam.prototype[n] = function () { return this.f.apply(null, arguments); }; });
   Lam.prototype.andThen = function (g) { var f = this.f; return new Lam(function () { var r = f.apply(null, arguments); return (g.apply ? g.apply(r) : g.accept(r)); }); };
@@ -587,6 +647,66 @@ function createJavaRuntime(io) {
   }
   TreeSet.$n = 'TreeSet'; TreeSet.$jn = 'java.util.TreeSet'; TreeSet.$i = [$.Set, $.SortedSet, $.NavigableSet, $.Collection]; $.TreeSet = TreeSet;
   $.EnumMap = TreeMap; // enum so sánh theo ordinal
+  // EnumSet: thin wrapper over Set that preserves insertion / ordinal order of enum constants
+  $.EnumSet = {
+    of: function () {
+      var s = new $.HashSet();
+      for (var i = 0; i < arguments.length; i++) s.add(arguments[i]);
+      return s;
+    },
+    allOf: function (cls) {
+      var s = new $.HashSet();
+      var vs = null;
+      if (cls) {
+        // ClassInfo (from X.class / getClass())
+        var c = cls.c || cls.$c || cls;
+        if (Array.isArray(c.$V)) vs = c.$V;
+        else if (typeof c.$values === 'function') vs = c.$values();
+        else if (Array.isArray(c.$values)) vs = c.$values;
+        else if (typeof c.values === 'function') vs = c.values();
+        else if (Array.isArray(cls.$V)) vs = cls.$V;
+        else if (typeof cls.values === 'function') vs = cls.values();
+      }
+      if (vs) for (var i = 0; i < vs.length; i++) s.add(vs[i]);
+      return s;
+    },
+    noneOf: function (cls) { return new $.HashSet(); },
+    copyOf: function (c) {
+      var s = new $.HashSet();
+      if (c && typeof c.iterator === 'function') { var it = c.iterator(); while (it.hasNext()) s.add(it.next()); }
+      else if (Array.isArray(c)) for (var i = 0; i < c.length; i++) s.add(c[i]);
+      return s;
+    },
+    range: function (from, to) {
+      var s = new $.HashSet();
+      if (!from || !to || from.constructor !== to.constructor) return s;
+      var vs = from.constructor.$values || (typeof from.constructor.values === 'function' ? from.constructor.values() : []);
+      var a = from.ordinal(), b = to.ordinal();
+      if (a > b) { var t = a; a = b; b = t; }
+      for (var i = 0; i < vs.length; i++) if (vs[i].ordinal() >= a && vs[i].ordinal() <= b) s.add(vs[i]);
+      return s;
+    },
+    complementOf: function (es) {
+      var out = new $.HashSet();
+      if (!es) return out;
+      var first = null;
+      if (typeof es.iterator === 'function') {
+        var it = es.iterator();
+        if (it.hasNext()) first = it.next();
+      }
+      if (!first || !first.constructor) return out;
+      var all = $.EnumSet.allOf(first.constructor);
+      if (typeof all.iterator === 'function') {
+        var it2 = all.iterator();
+        while (it2.hasNext()) {
+          var v = it2.next();
+          if (!es.contains(v)) out.add(v);
+        }
+      }
+      return out;
+    }
+  };
+
   // Optional
   class Optional extends JObject {
     constructor(v) { super(); this.v = v === undefined ? null : v; }
@@ -723,7 +843,65 @@ function createJavaRuntime(io) {
     addExact: function (a, b) { if (typeof a === 'bigint') { var r = a + b; if (r !== BigInt.asIntN(64, r)) throw ovf('long overflow'); return r; } var s = a + b; if (s !== (s | 0)) throw ovf('integer overflow'); return s; },
     subtractExact: function (a, b) { if (typeof a === 'bigint') { var r = a - b; if (r !== BigInt.asIntN(64, r)) throw ovf('long overflow'); return r; } var s = a - b; if (s !== (s | 0)) throw ovf('integer overflow'); return s; },
     multiplyExact: function (a, b) { if (typeof a === 'bigint') { var r = a * b; if (r !== BigInt.asIntN(64, r)) throw ovf('long overflow'); return r; } var s = a * b; if (s !== (s | 0)) throw ovf('integer overflow'); return s; },
-    toIntExact: function (a) { if (a !== BigInt.asIntN(32, a)) throw ovf('integer overflow'); return Number(a); }, negateExact: function (a) { return typeof a === 'bigint' ? -a : -a | 0; }, incrementExact: function (a) { return $.Math.addExact(a, typeof a === 'bigint' ? 1n : 1); }
+    toIntExact: function (a) { if (a !== BigInt.asIntN(32, a)) throw ovf('integer overflow'); return Number(a); },
+    negateExact: function (a) { return typeof a === 'bigint' ? -a : -a | 0; },
+    incrementExact: function (a) { return $.Math.addExact(a, typeof a === 'bigint' ? 1n : 1); },
+    decrementExact: function (a) { return $.Math.subtractExact(a, typeof a === 'bigint' ? 1n : 1); },
+    ceilDiv: function (a, b) {
+      if (typeof a === 'bigint') {
+        if (b === 0n) throw ovf('/ by zero');
+        var q = a / b;
+        return (a % b !== 0n && ((a > 0n) === (b > 0n))) ? q + 1n : q;
+      }
+      if (b === 0) throw ovf('/ by zero');
+      return Math.ceil(a / b) | 0;
+    },
+    ceilMod: function (a, b) {
+      if (typeof a === 'bigint') {
+        if (b === 0n) throw ovf('/ by zero');
+        return a - $.Math.ceilDiv(a, b) * b;
+      }
+      if (b === 0) throw ovf('/ by zero');
+      return a - $.Math.ceilDiv(a, b) * b;
+    },
+    absExact: function (a) {
+      if (typeof a === 'bigint') {
+        if (a === -9223372036854775808n) throw ovf('long overflow');
+        return a < 0n ? -a : a;
+      }
+      if (a === -2147483648) throw ovf('integer overflow');
+      return a < 0 ? -a | 0 : a;
+    },
+    multiplyHigh: function (x, y) {
+      x = BigInt(x); y = BigInt(y);
+      // signed 64x64 -> high 64 bits
+      var r = x * y;
+      return BigInt.asIntN(64, r >> 64n);
+    },
+    clamp: function (v, lo, hi) {
+      if (typeof v === 'bigint' || typeof lo === 'bigint' || typeof hi === 'bigint') {
+        v = BigInt(v); lo = BigInt(lo); hi = BigInt(hi);
+        if (lo > hi) throw new $.IllegalArgumentException(String(lo) + ' > ' + String(hi));
+        return v < lo ? lo : v > hi ? hi : v;
+      }
+      v = +v; lo = +lo; hi = +hi;
+      if (lo > hi) throw new $.IllegalArgumentException(lo + ' > ' + hi);
+      return v < lo ? lo : v > hi ? hi : v;
+    },
+    getExponent: function (d) {
+      d = +d;
+      if (d !== d || Math.abs(d) === Infinity) return 1024; // Double.MAX_EXPONENT + 1 style for specials approx
+      if (d === 0) return -1023;
+      return Math.floor(Math.log2(Math.abs(d)));
+    },
+    ulp: function (x) { return Math.ulp ? Math.ulp(+x) : (function (d) { d = +d; if (d !== d || Math.abs(d) === Infinity) return d; if (d === 0) return Number.MIN_VALUE; var u = Math.pow(2, Math.floor(Math.log2(Math.abs(d))) - 52); return u; })(x); },
+    nextUp: function (x) { x = +x; if (x !== x || x === Infinity) return x; if (x === -Infinity) return -Number.MAX_VALUE; var f = new Float64Array(1); f[0] = x; var b = new BigInt64Array(f.buffer); if (x >= 0) b[0]++; else b[0]--; return f[0]; },
+    nextDown: function (x) { x = +x; if (x !== x || x === -Infinity) return x; if (x === Infinity) return Number.MAX_VALUE; var f = new Float64Array(1); f[0] = x; var b = new BigInt64Array(f.buffer); if (x > 0) b[0]--; else b[0]++; return f[0]; },
+    copySign: function (m, s) { m = +m; s = +s; return (s < 0 || (s === 0 && 1/s < 0)) ? -Math.abs(m) : Math.abs(m); },
+    scalb: function (d, scale) { return +d * Math.pow(2, scale | 0); },
+    IEEEremainder: function (x, y) { return +x % +y; }, // approximate
+    fma: function (a, b, c) { return +a * +b + +c; },
+    expm1: Math.expm1, log1p: Math.log1p
   };
   function nfe(s) { return new $.NumberFormatException(s === null ? 'Cannot parse null string: null' : 'For input string: "' + s + '"'); }
   function parseI(s, r, bits) {
@@ -796,6 +974,212 @@ function createJavaRuntime(io) {
     ints(n, a, b) { var r = []; for (var i = 0; i < n; i++) r.push(this.nextInt(a, b)); return new Stream(r, 'i'); }
   }
   $.Random = Random; $.ThreadLocalRandom = { current: function () { return new Random(); } };
+
+
+  // ─── java.math.RoundingMode ───
+  $.RoundingMode = {
+    UP: { name: function(){return 'UP';}, toString: function(){return 'UP';}, ordinal: function(){return 0;} },
+    DOWN: { name: function(){return 'DOWN';}, toString: function(){return 'DOWN';}, ordinal: function(){return 1;} },
+    CEILING: { name: function(){return 'CEILING';}, toString: function(){return 'CEILING';}, ordinal: function(){return 2;} },
+    FLOOR: { name: function(){return 'FLOOR';}, toString: function(){return 'FLOOR';}, ordinal: function(){return 3;} },
+    HALF_UP: { name: function(){return 'HALF_UP';}, toString: function(){return 'HALF_UP';}, ordinal: function(){return 4;} },
+    HALF_DOWN: { name: function(){return 'HALF_DOWN';}, toString: function(){return 'HALF_DOWN';}, ordinal: function(){return 5;} },
+    HALF_EVEN: { name: function(){return 'HALF_EVEN';}, toString: function(){return 'HALF_EVEN';}, ordinal: function(){return 6;} },
+    UNNECESSARY: { name: function(){return 'UNNECESSARY';}, toString: function(){return 'UNNECESSARY';}, ordinal: function(){return 7;} },
+    valueOf: function(n) {
+      var k = String(n);
+      if (this[k]) return this[k];
+      throw new $.IllegalArgumentException('No enum constant java.math.RoundingMode.' + k);
+    }
+  };
+  // ─── java.math.BigInteger / BigDecimal (subset) ───
+  function BI(v) {
+    if (v instanceof BI) return v;
+    this.v = typeof v === 'bigint' ? v : BigInt(v == null ? 0 : v);
+  }
+  BI.prototype = Object.create(JObject.prototype);
+  BI.prototype.constructor = BI;
+  BI.valueOf = function (x) { return new BI(x); };
+  BI.ZERO = new BI(0n); BI.ONE = new BI(1n); BI.TWO = new BI(2n); BI.TEN = new BI(10n);
+  BI.prototype.add = function (o) { return new BI(this.v + biV(o)); };
+  BI.prototype.subtract = function (o) { return new BI(this.v - biV(o)); };
+  BI.prototype.multiply = function (o) { return new BI(this.v * biV(o)); };
+  BI.prototype.divide = function (o) { var d = biV(o); if (d === 0n) throw ovf('/ by zero'); return new BI(this.v / d); };
+  BI.prototype.remainder = function (o) { var d = biV(o); if (d === 0n) throw ovf('/ by zero'); return new BI(this.v % d); };
+  BI.prototype.mod = function (o) { var d = biV(o); if (d <= 0n) throw new $.ArithmeticException('BigInteger: modulus not positive'); var r = this.v % d; return new BI(r < 0n ? r + d : r); };
+  BI.prototype.pow = function (e) { e = e | 0; if (e < 0) throw new $.ArithmeticException('Negative exponent'); return new BI(this.v ** BigInt(e)); };
+  BI.prototype.gcd = function (o) { var a = this.v < 0n ? -this.v : this.v, b = biV(o); if (b < 0n) b = -b; while (b) { var t = b; b = a % b; a = t; } return new BI(a); };
+  BI.prototype.abs = function () { return new BI(this.v < 0n ? -this.v : this.v); };
+  BI.prototype.negate = function () { return new BI(-this.v); };
+  BI.prototype.signum = function () { return this.v > 0n ? 1 : this.v < 0n ? -1 : 0; };
+  BI.prototype.compareTo = function (o) { var a = this.v, b = biV(o); return a < b ? -1 : a > b ? 1 : 0; };
+  BI.prototype.equals = function (o) { return o instanceof BI && this.v === o.v; };
+  BI.prototype.hashCode = function () { var x = this.v < 0n ? -this.v : this.v; return Number(BigInt.asIntN(32, x ^ (x >> 32n))); };
+  BI.prototype.toString = function (r) { return r == null ? this.v.toString() : this.v.toString(r | 0); };
+  BI.prototype.intValue = function () { return Number(BigInt.asIntN(32, this.v)); };
+  BI.prototype.longValue = function () { return BigInt.asIntN(64, this.v); };
+  BI.prototype.doubleValue = function () { return Number(this.v); };
+  BI.prototype.floatValue = function () { return Math.fround(Number(this.v)); };
+  BI.prototype.bitLength = function () { var x = this.v < 0n ? -this.v : this.v; return x === 0n ? 0 : x.toString(2).length; };
+  BI.prototype.testBit = function (n) { n = n | 0; if (n < 0) throw new $.ArithmeticException('Negative bit address'); return ((this.v >> BigInt(n)) & 1n) === 1n; };
+  BI.prototype.shiftLeft = function (n) { return new BI(this.v << BigInt(n | 0)); };
+  BI.prototype.shiftRight = function (n) { return new BI(this.v >> BigInt(n | 0)); };
+  BI.prototype.and = function (o) { return new BI(this.v & biV(o)); };
+  BI.prototype.or = function (o) { return new BI(this.v | biV(o)); };
+  BI.prototype.xor = function (o) { return new BI(this.v ^ biV(o)); };
+  BI.prototype.not = function () { return new BI(~this.v); };
+  BI.prototype.min = function (o) { return this.compareTo(o) <= 0 ? this : new BI(biV(o)); };
+  BI.prototype.max = function (o) { return this.compareTo(o) >= 0 ? this : new BI(biV(o)); };
+  BI.prototype.isProbablePrime = function () { return false; }; // stub
+  function biV(o) { if (o instanceof BI) return o.v; if (typeof o === 'bigint') return o; return BigInt(o); }
+  $.BigInteger = BI;
+
+  function BD(v, scale) {
+    if (v instanceof BD) { this.unscaled = v.unscaled; this._scale = v.scale; return; }
+    if (typeof v === 'string' || typeof v === 'number') {
+      var s = String(v).trim(), neg = s[0] === '-', body = neg ? s.slice(1) : s;
+      var dot = body.indexOf('.'), sc = 0, digits;
+      if (dot >= 0) { sc = body.length - dot - 1; digits = body.slice(0, dot) + body.slice(dot + 1); }
+      else digits = body;
+      digits = digits.replace(/^0+(?=\d)/, '') || '0';
+      this.unscaled = BigInt((neg ? '-' : '') + digits);
+      this._scale = sc;
+    } else if (typeof v === 'bigint') {
+      this.unscaled = v; this._scale = scale | 0;
+    } else {
+      this.unscaled = 0n; this._scale = 0;
+    }
+  }
+  BD.prototype = Object.create(JObject.prototype);
+  BD.prototype.constructor = BD;
+  BD.valueOf = function (v, scale) { return new BD(typeof v === 'bigint' || typeof v === 'number' ? BigInt(Math.trunc(+v)) : v, scale || 0); };
+  BD.ZERO = new BD(0n, 0); BD.ONE = new BD(1n, 0); BD.TEN = new BD(10n, 0);
+  function bdAlign(a, b) {
+    var sa = a._scale, sb = b._scale, ua = a.unscaled, ub = b.unscaled;
+    if (sa < sb) ua = ua * (10n ** BigInt(sb - sa));
+    else if (sb < sa) ub = ub * (10n ** BigInt(sa - sb));
+    return [ua, ub, Math.max(sa, sb)];
+  }
+  BD.prototype.add = function (o) { o = o instanceof BD ? o : new BD(o); var x = bdAlign(this, o); return new BD(x[0] + x[1], x[2]); };
+  BD.prototype.subtract = function (o) { o = o instanceof BD ? o : new BD(o); var x = bdAlign(this, o); return new BD(x[0] - x[1], x[2]); };
+  BD.prototype.multiply = function (o) { o = o instanceof BD ? o : new BD(o); return new BD(this.unscaled * o.unscaled, this._scale + o._scale); };
+  function bdModeName(mode) {
+    if (mode == null) return 'HALF_UP';
+    if (typeof mode === 'string') return mode;
+    if (typeof mode === 'number') {
+      return ['UP','DOWN','CEILING','FLOOR','HALF_UP','HALF_DOWN','HALF_EVEN','UNNECESSARY'][mode|0] || 'HALF_UP';
+    }
+    if (mode && typeof mode.name === 'function') return mode.name();
+    if (mode && mode.toString) return String(mode.toString());
+    return 'HALF_UP';
+  }
+  function bdRoundQuotient(num, den, modeName) {
+    // integer division of num/den with rounding; both BigInt
+    if (den < 0n) { num = -num; den = -den; }
+    var q = num / den;
+    var r = num % den;
+    if (r === 0n) return q;
+    var neg = num < 0n;
+    var ar = r < 0n ? -r : r;
+    var twice = ar * 2n;
+    var roundUp = false;
+    switch (modeName) {
+      case 'UP': roundUp = true; break;
+      case 'DOWN': roundUp = false; break;
+      case 'CEILING': roundUp = !neg; break;
+      case 'FLOOR': roundUp = neg; break;
+      case 'HALF_UP': roundUp = twice >= den; break;
+      case 'HALF_DOWN': roundUp = twice > den; break;
+      case 'HALF_EVEN':
+        if (twice > den) roundUp = true;
+        else if (twice < den) roundUp = false;
+        else roundUp = (q % 2n !== 0n); // odd → away to even
+        break;
+      case 'UNNECESSARY':
+        throw new $.ArithmeticException('Rounding necessary');
+      default: roundUp = twice >= den; break;
+    }
+    if (roundUp) q = q + (neg ? -1n : 1n);
+    return q;
+  }
+  BD.prototype.divide = function (o, scale, mode) {
+    o = o instanceof BD ? o : new BD(o);
+    if (o.unscaled === 0n) throw new $.ArithmeticException('Division by zero');
+    var modeName = bdModeName(mode);
+    if (scale === undefined) {
+      // try exact with a generous precision then strip trailing zeros
+      scale = this._scale + 16;
+      modeName = mode != null ? modeName : 'UNNECESSARY';
+      try {
+        var r = this.divide(o, scale, modeName);
+        // strip trailing zeros for exact path
+        var u = r.unscaled, sc = r._scale;
+        while (sc > 0 && u % 10n === 0n) { u /= 10n; sc--; }
+        return new BD(u, sc);
+      } catch (e) {
+        if (mode == null) throw new $.ArithmeticException('Non-terminating decimal expansion; no exact representable decimal result.');
+        throw e;
+      }
+    }
+    scale = scale | 0;
+    // (this.unscaled / 10^this.scale) / (o.unscaled / 10^o.scale) at target scale
+    // = this.unscaled * 10^(scale + o.scale) / (o.unscaled * 10^this.scale)
+    var exp = scale + o._scale - this._scale;
+    var num, den = o.unscaled;
+    if (exp >= 0) { num = this.unscaled * (10n ** BigInt(exp)); }
+    else { num = this.unscaled; den = den * (10n ** BigInt(-exp)); }
+    var q = bdRoundQuotient(num, den, modeName);
+    return new BD(q, scale);
+  };
+  BD.prototype.setScale = function (newScale, roundingMode) {
+    newScale = newScale | 0;
+    if (newScale === this._scale) return this;
+    if (newScale > this._scale) return new BD(this.unscaled * (10n ** BigInt(newScale - this._scale)), newScale);
+    var drop = this._scale - newScale;
+    var div = 10n ** BigInt(drop);
+    var modeName = bdModeName(roundingMode == null ? 'HALF_UP' : roundingMode);
+    var q = bdRoundQuotient(this.unscaled, div, modeName);
+    return new BD(q, newScale);
+  };
+  BD.prototype.round = function (mc) {
+    // MathContext-lite: {precision: int, roundingMode: ...} or just precision number
+    var prec = 0, mode = 'HALF_UP';
+    if (mc != null) {
+      if (typeof mc === 'number') prec = mc | 0;
+      else { prec = (mc.precision | 0) || 0; mode = bdModeName(mc.roundingMode); }
+    }
+    if (prec <= 0) return this;
+    var digits = (this.unscaled < 0n ? -this.unscaled : this.unscaled).toString().length;
+    var drop = digits - prec;
+    if (drop <= 0) return this;
+    return this.setScale(this._scale - drop, mode);
+  };
+  BD.prototype.abs = function () { return new BD(this.unscaled < 0n ? -this.unscaled : this.unscaled, this._scale); };
+  BD.prototype.negate = function () { return new BD(-this.unscaled, this._scale); };
+  BD.prototype.signum = function () { return this.unscaled > 0n ? 1 : this.unscaled < 0n ? -1 : 0; };
+  BD.prototype.compareTo = function (o) { o = o instanceof BD ? o : new BD(o); var x = bdAlign(this, o); return x[0] < x[1] ? -1 : x[0] > x[1] ? 1 : 0; };
+  BD.prototype.equals = function (o) { return o instanceof BD && this.unscaled === o.unscaled && this._scale === o._scale; };
+  BD.prototype.hashCode = function () { return Number(BigInt.asIntN(32, this.unscaled)) * 31 + this._scale; };
+  BD.prototype.toString = function () {
+    var neg = this.unscaled < 0n, digits = (neg ? -this.unscaled : this.unscaled).toString();
+    if (this._scale === 0) return (neg ? '-' : '') + digits;
+    if (this._scale > 0) {
+      while (digits.length <= this._scale) digits = '0' + digits;
+      var ip = digits.slice(0, digits.length - this._scale) || '0';
+      var fp = digits.slice(digits.length - this._scale);
+      return (neg ? '-' : '') + ip + '.' + fp;
+    }
+    return (neg ? '-' : '') + digits + 'e' + (-this._scale);
+  };
+  BD.prototype.doubleValue = function () { return Number(this.unscaled) / Math.pow(10, this._scale); };
+  BD.prototype.floatValue = function () { return Math.fround(this.doubleValue()); };
+  BD.prototype.intValue = function () { return this.doubleValue() | 0; };
+  BD.prototype.longValue = function () { return BigInt(Math.trunc(this.doubleValue())); };
+  BD.prototype.scale = function () { return this._scale; }; // careful: method vs field
+  BD.prototype.unscaledValue = function () { return new BI(this.unscaled); };
+  BD.prototype.precision = function () { var d = (this.unscaled < 0n ? -this.unscaled : this.unscaled).toString(); return d.length; };
+  $.BigDecimal = BD;
+
   class Atomic extends JObject {
     constructor(v) { super(); this.v = v === undefined ? (this.big ? 0n : 0) : v; }
     get() { return this.v; } set(v) { this.v = v; } intValue() { return this.v; } longValue() { return this.v; }
@@ -812,12 +1196,272 @@ function createJavaRuntime(io) {
   $.Runtime = { getRuntime: function () { return $.Runtime.$i || ($.Runtime.$i = { availableProcessors: function () { return 4; }, totalMemory: function () { return 268435456n; }, maxMemory: function () { return 4294967296n; }, freeMemory: function () { return 201326592n; }, gc: function () { }, toString: function () { return 'java.lang.Runtime@1b6d3586'; } }); } };
   $.Thread = Thread; Thread.sleep = function () { }; Thread.currentThread = function () { return new Thread(null, 'main'); }; Thread.yield = function () { };
   $.TimeUnit = { SECONDS: { sleep: function () { } }, MILLISECONDS: { sleep: function () { } } };
+  
+
+
+  // ─── java.math.MathContext (lite) ───
+  $.MathContext = function (precision, roundingMode) {
+    this.precision = precision | 0;
+    this.roundingMode = roundingMode || $.RoundingMode.HALF_UP;
+  };
+  $.MathContext.DECIMAL32 = new $.MathContext(7, $.RoundingMode.HALF_EVEN);
+  $.MathContext.DECIMAL64 = new $.MathContext(16, $.RoundingMode.HALF_EVEN);
+  $.MathContext.DECIMAL128 = new $.MathContext(34, $.RoundingMode.HALF_EVEN);
+  $.MathContext.UNLIMITED = new $.MathContext(0, $.RoundingMode.HALF_UP);
+
+  // ─── Minimal serialization (common types) ───
+  class ByteArrayOutputStream extends JObject {
+    constructor() { super(); this.buf = []; }
+    write(b, off, len) {
+      if (typeof b === 'number') { this.buf.push(b & 0xff); return; }
+      if (b && b.$bt) { // tagged byte array
+        off = off || 0; len = len == null ? b.length - off : len;
+        for (var i = 0; i < len; i++) this.buf.push(b[off + i] & 0xff);
+        return;
+      }
+      if (Array.isArray(b) || (b && b.length != null)) {
+        off = off || 0; len = len == null ? b.length - off : len;
+        for (var i = 0; i < len; i++) this.buf.push(b[off + i] & 0xff);
+      }
+    }
+    toByteArray() {
+      var a = new Int8Array(this.buf.length);
+      for (var i = 0; i < this.buf.length; i++) a[i] = this.buf[i] > 127 ? this.buf[i] - 256 : this.buf[i];
+      if (typeof tagB === 'function') tagB(a);
+      a.$bt = true; return a;
+    }
+    size() { return this.buf.length; }
+    reset() { this.buf = []; }
+    close() { }
+    toString() { return String.fromCharCode.apply(null, this.buf); }
+  }
+  $.ByteArrayOutputStream = ByteArrayOutputStream;
+
+  class ByteArrayInputStream extends JObject {
+    constructor(buf) {
+      super();
+      this.buf = buf || [];
+      this.pos = 0;
+      this.markPos = 0;
+    }
+    read() {
+      if (this.pos >= this.buf.length) return -1;
+      var v = this.buf[this.pos++] & 0xff; return v;
+    }
+    available() { return Math.max(0, this.buf.length - this.pos); }
+    close() { }
+    mark() { this.markPos = this.pos; }
+    reset() { this.pos = this.markPos; }
+  }
+  $.ByteArrayInputStream = ByteArrayInputStream;
+
+  function serWriteUTF(out, s) {
+    s = s == null ? '' : String(s);
+    var bytes = [];
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c < 0x80) bytes.push(c);
+      else if (c < 0x800) { bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f)); }
+      else { bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f)); }
+    }
+    out.write((bytes.length >> 8) & 0xff); out.write(bytes.length & 0xff);
+    for (var j = 0; j < bytes.length; j++) out.write(bytes[j]);
+  }
+  function serReadUTF(inp) {
+    var len = ((inp.read() & 0xff) << 8) | (inp.read() & 0xff);
+    var chars = [];
+    var end = inp.pos + len;
+    while (inp.pos < end) {
+      var b = inp.read() & 0xff;
+      if (b < 0x80) chars.push(b);
+      else if ((b & 0xe0) === 0xc0) {
+        var b2 = inp.read() & 0xff;
+        chars.push(((b & 0x1f) << 6) | (b2 & 0x3f));
+      } else {
+        var b2 = inp.read() & 0xff, b3 = inp.read() & 0xff;
+        chars.push(((b & 0x0f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f));
+      }
+    }
+    return String.fromCharCode.apply(null, chars);
+  }
+
+  class ObjectOutputStream extends JObject {
+    constructor(out) {
+      super();
+      this.out = out || new ByteArrayOutputStream();
+    }
+    writeObject(o) {
+      if (o === null || o === undefined) { this.out.write(0); return; }
+      if (typeof o === 'string' || (o && o.$n === 'String')) {
+        this.out.write(1); serWriteUTF(this.out, String(o)); return;
+      }
+      if (typeof o === 'number' || typeof o === 'bigint') {
+        this.out.write(2); serWriteUTF(this.out, String(o)); return;
+      }
+      if (typeof o === 'boolean') { this.out.write(3); this.out.write(o ? 1 : 0); return; }
+      if (Array.isArray(o) || (o && o.$bt)) {
+        this.out.write(4);
+        var n = o.length | 0;
+        this.out.write((n >> 24) & 0xff); this.out.write((n >> 16) & 0xff);
+        this.out.write((n >> 8) & 0xff); this.out.write(n & 0xff);
+        for (var i = 0; i < n; i++) this.out.write(o[i] & 0xff);
+        return;
+      }
+      // generic: type name + toString (best-effort subset)
+      this.out.write(5);
+      var tn = (o.constructor && (o.constructor.$jn || o.constructor.$n)) || 'Object';
+      serWriteUTF(this.out, tn);
+      serWriteUTF(this.out, o.toString ? o.toString() : String(o));
+    }
+    writeInt(v) {
+      v = v | 0;
+      this.out.write((v >> 24) & 0xff); this.out.write((v >> 16) & 0xff);
+      this.out.write((v >> 8) & 0xff); this.out.write(v & 0xff);
+    }
+    writeUTF(s) { serWriteUTF(this.out, s); }
+    write(b) { this.out.write(b); }
+    flush() { }
+    close() { if (this.out && this.out.close) this.out.close(); }
+  }
+  $.ObjectOutputStream = ObjectOutputStream;
+
+  class ObjectInputStream extends JObject {
+    constructor(inp) {
+      super();
+      if (inp instanceof ByteArrayInputStream) this.inp = inp;
+      else if (inp && inp.buf) this.inp = inp;
+      else this.inp = new ByteArrayInputStream(inp || []);
+    }
+    readObject() {
+      var tag = this.inp.read();
+      if (tag < 0 || tag === 0) return null;
+      if (tag === 1) return serReadUTF(this.inp);
+      if (tag === 2) {
+        var s = serReadUTF(this.inp);
+        if (/^-?\d+$/.test(s)) { try { return BigInt(s); } catch (e) { return Number(s); } }
+        return Number(s);
+      }
+      if (tag === 3) return this.inp.read() !== 0;
+      if (tag === 4) {
+        var n = ((this.inp.read() & 0xff) << 24) | ((this.inp.read() & 0xff) << 16) | ((this.inp.read() & 0xff) << 8) | (this.inp.read() & 0xff);
+        var a = new Int8Array(n);
+        for (var i = 0; i < n; i++) a[i] = this.inp.read();
+        if (typeof tagB === 'function') tagB(a); a.$bt = true;
+        return a;
+      }
+      if (tag === 5) {
+        var tn = serReadUTF(this.inp), val = serReadUTF(this.inp);
+        return val;
+      }
+      return null;
+    }
+    readInt() {
+      return ((this.inp.read() & 0xff) << 24) | ((this.inp.read() & 0xff) << 16) | ((this.inp.read() & 0xff) << 8) | (this.inp.read() & 0xff);
+    }
+    readUTF() { return serReadUTF(this.inp); }
+    read() { return this.inp.read(); }
+    close() { if (this.inp && this.inp.close) this.inp.close(); }
+  }
+  $.ObjectInputStream = ObjectInputStream;
+
+  // ─── Minimal reflection: Method / Field / invoke ───
+  class JMethod extends JObject {
+    constructor(owner, name, fn, paramTypes, retType, isStatic) {
+      super();
+      this.owner = owner; this.name = name; this.fn = fn;
+      this.paramTypes = paramTypes || []; this.retType = retType;
+      this.isStatic = !!isStatic;
+    }
+    getName() { return this.name; }
+    getParameterCount() { return this.paramTypes.length; }
+    getParameterTypes() { return this.paramTypes.slice(); }
+    getReturnType() { return this.retType; }
+    invoke(obj, args) {
+      args = args || [];
+      if (Array.isArray(args) && args.length === 1 && Array.isArray(args[0])) args = args[0];
+      var fn = this.fn;
+      if (typeof fn !== 'function') throw new $.NoSuchMethodException(this.name);
+      try {
+        if (this.isStatic) return fn.apply(this.owner, args);
+        if (obj == null) throw new $.NullPointerException();
+        return fn.apply(obj, args);
+      } catch (e) {
+        if (e && e.name === 'NoSuchMethodException') throw e;
+        // unwrap
+        throw e;
+      }
+    }
+    toString() { return (this.isStatic ? 'static ' : '') + this.name; }
+  }
+  $.Method = JMethod;
+
+  class JField extends JObject {
+    constructor(owner, name, isStatic) {
+      super(); this.owner = owner; this.name = name; this.isStatic = !!isStatic;
+    }
+    getName() { return this.name; }
+    get(obj) {
+      var t = this.isStatic ? this.owner : obj;
+      if (t == null) throw new $.NullPointerException();
+      return t[this.name];
+    }
+    set(obj, val) {
+      var t = this.isStatic ? this.owner : obj;
+      if (t == null) throw new $.NullPointerException();
+      t[this.name] = val;
+    }
+    toString() { return this.name; }
+  }
+  $.Field = JField;
+
+  // Enhance ClassInfo reflection hooks if present
+  if (typeof ClassInfo !== 'undefined') {
+    ClassInfo.prototype.getMethod = function (name) {
+      var c = this.c, n = String(name);
+      if (typeof c === 'function' && typeof c[n] === 'function')
+        return new JMethod(c, n, c[n], [], null, true);
+      if (typeof c === 'function' && c.prototype && typeof c.prototype[n] === 'function')
+        return new JMethod(c, n, c.prototype[n], [], null, false);
+      throw new $.NoSuchMethodException(n);
+    };
+    ClassInfo.prototype.getDeclaredMethod = ClassInfo.prototype.getMethod;
+    ClassInfo.prototype.getField = function (name) {
+      var c = this.c, n = String(name);
+      if (typeof c === 'function' && n in c) return new JField(c, n, true);
+      if (typeof c === 'function' && c.prototype && n in c.prototype) return new JField(c.prototype, n, false);
+      throw new $.NoSuchFieldException(n);
+    };
+    ClassInfo.prototype.getDeclaredField = ClassInfo.prototype.getField;
+    ClassInfo.prototype.getMethods = function () {
+      var out = [], c = this.c, seen = Object.create(null);
+      if (typeof c === 'function') {
+        Object.getOwnPropertyNames(c).forEach(function (n) {
+          if (typeof c[n] === 'function' && !seen[n]) { seen[n] = 1; out.push(new JMethod(c, n, c[n], [], null, true)); }
+        });
+        if (c.prototype) Object.getOwnPropertyNames(c.prototype).forEach(function (n) {
+          if (n !== 'constructor' && typeof c.prototype[n] === 'function' && !seen[n]) {
+            seen[n] = 1; out.push(new JMethod(c, n, c.prototype[n], [], null, false));
+          }
+        });
+      }
+      return out;
+    };
+    ClassInfo.prototype.getDeclaredMethods = ClassInfo.prototype.getMethods;
+  }
+
+
+  // Class.forName → ClassInfo
+  $.Class = { forName: function (name) {
+    var simple = String(name).replace(/^.*\./, '');
+    if ($[simple]) return $.classOf($[simple]);
+    throw new $.ClassNotFoundException(name);
+  }};
   $.run = function (main) {
     var code = 0;
     try { main(); }
     catch (e0) {
       if (e0 instanceof Halt) { if (e0.message) { flush(); io.write(e0.message + '\n', 'err'); } code = e0.code || 0; }
-      else { var e = $.exc(e0); flush(); var s = 'Exception in thread "main" ' + e.toString() + '\n\tat Main.main(Main.java)\n'; for (var c = e.cause; c; c = c.cause) s += 'Caused by: ' + c.toString() + '\n'; io.write(s, 'err'); code = 1; }
+      else { var e = $.exc(e0); flush(); var s = 'Exception in thread "main" ' + $.formatTrace(e); io.write(s, 'err'); code = 1; }
     }
     flush(); return code;
   };
@@ -833,6 +1477,1187 @@ function createJavaRuntime(io) {
     if ($.Character && !$.Character.hashCode) $.Character.hashCode = function (c) { return Number($.ub(c)); };
     if ($.Integer && !$.Integer.hashCode) $.Integer.hashCode = function (i) { return $.ub(i) | 0; };
   })();
+  
+  // ─── JVM simulation layer (browser-safe approximations) ───
+  // Not a real HotSpot: cooperative threads, accounting GC, annotation retention, serialization stream subset.
+
+  // Memory / GC model (accounting)
+  var _memUsed = 0, _memMax = 256 * 1024 * 1024, _gcCount = 0, _allocCount = 0;
+  $.gcStats = function () { return { used: _memUsed, max: _memMax, collections: _gcCount, allocations: _allocCount }; };
+  $.Runtime.getRuntime = function () {
+    return {
+      availableProcessors: function () { return 4; },
+      totalMemory: function () { return BigInt(_memUsed + 32 * 1024 * 1024); },
+      maxMemory: function () { return BigInt(_memMax); },
+      freeMemory: function () { return BigInt(32 * 1024 * 1024); },
+      gc: function () { _gcCount++; _memUsed = Math.floor(_memUsed * 0.6); },
+      toString: function () { return 'java.lang.Runtime@mnha'; }
+    };
+  };
+  $.allocTrack = function (n) {
+    _allocCount++; _memUsed += (n | 0) || 64;
+    if (_memUsed > _memMax) { $.Runtime.getRuntime().gc(); if (_memUsed > _memMax) throw new $.OutOfMemoryError('Java heap space'); }
+  };
+
+  // Cooperative thread scheduler (single JS thread)
+  var _tq = [], _tid = 1, _current = null, _parked = Object.create(null);
+  class _ThreadX extends JObject {
+    constructor(r, name) {
+      super();
+      this.r = typeof r === 'function' ? { run: r } : r;
+      this.nm = typeof r === 'string' ? r : (name || ('Thread-' + _tid++));
+      if (typeof r === 'string') this.r = null;
+      this.alive = false; this.daemon = false; this.prio = 5; this.id = BigInt(_tid);
+      this._interrupted = false; this._joined = [];
+    }
+  }
+  _ThreadX.prototype.start = function () {
+    if (this.alive) throw new $.IllegalThreadStateException('Thread already started');
+    this.alive = true;
+    var self = this;
+    _tq.push(function () {
+      var prevT = _current; _current = self;
+      try { if (self.r && self.r.run) self.r.run(); else if (self.run) self.run(); }
+      catch (e) { /* uncaught */ }
+      finally {
+        self.alive = false; _current = prevT;
+        var js = self._joined.splice(0); for (var i = 0; i < js.length; i++) js[i]();
+      }
+    });
+  };
+  _ThreadX.prototype.run = function () { if (this.r && this.r.run) this.r.run(); };
+  _ThreadX.prototype.join = function () { /* cooperative: drain queue until this finishes */ _drainUntil(this); };
+  _ThreadX.prototype.interrupt = function () { this._interrupted = true; };
+  _ThreadX.prototype.isInterrupted = function () { return this._interrupted; };
+  _ThreadX.prototype.isAlive = function () { return this.alive; };
+  _ThreadX.prototype.getName = function () { return this.nm; };
+  _ThreadX.prototype.setName = function (n) { this.nm = n; };
+  _ThreadX.prototype.setDaemon = function (d) { this.daemon = !!d; };
+  _ThreadX.prototype.setPriority = function (p) { this.prio = p | 0; };
+  _ThreadX.prototype.getId = function () { return this.id; };
+  _ThreadX.prototype.getPriority = function () { return this.prio; };
+  function _drainUntil(t) {
+    var guard = 10000;
+    while (t.alive && guard-- > 0 && _tq.length) {
+      var job = _tq.shift(); if (job) job();
+    }
+  }
+  $.drainThreads = function () {
+    var guard = 100000;
+    while (_tq.length && guard-- > 0) { var job = _tq.shift(); if (job) job(); }
+  };
+  // Replace Thread class with scheduler-aware version
+  $.Thread = _ThreadX;
+  _ThreadX.sleep = function (ms) { /* no real sleep in cooperative model */ };
+  _ThreadX.yield = function () { /* yield: push current continuation — simplified no-op */ };
+  _ThreadX.currentThread = function () { return _current || new _ThreadX(null, 'main'); };
+  _ThreadX.$n = 'Thread'; _ThreadX.$jn = 'java.lang.Thread';
+
+  // Monitor / synchronized helpers already sequential; enhance wait/notify with park table
+  JObject.prototype.wait = function (ms) {
+    // Cooperative: cannot truly wait for another thread without draining
+    if (ms !== undefined && ms !== 0 && ms !== 0n) return;
+    throw new $.IllegalMonitorStateException('wait() without timeout would hang: JS engine runs threads cooperatively — use wait(ms) or CountDownLatch patterns');
+  };
+  JObject.prototype.notify = function () { };
+  JObject.prototype.notifyAll = function () { };
+
+  // ─── Annotations (runtime retention) ───
+  $.RetentionPolicy = { RUNTIME: 'RUNTIME', CLASS: 'CLASS', SOURCE: 'SOURCE' };
+  $.ElementType = { TYPE: 'TYPE', FIELD: 'FIELD', METHOD: 'METHOD', PARAMETER: 'PARAMETER', CONSTRUCTOR: 'CONSTRUCTOR', LOCAL_VARIABLE: 'LOCAL_VARIABLE', ANNOTATION_TYPE: 'ANNOTATION_TYPE', PACKAGE: 'PACKAGE' };
+  // annotation instances stored on constructors / functions as .$annos = [{type, values}]
+  $.defineAnnotation = function (target, typeName, values) {
+    if (!target) return;
+    target.$annos = target.$annos || [];
+    target.$annos.push({ type: typeName, values: values || {} });
+  };
+  $.getAnnotations = function (target) {
+    return (target && target.$annos) ? target.$annos.slice() : [];
+  };
+  $.getAnnotation = function (target, typeName) {
+    var list = $.getAnnotations(target);
+    for (var i = 0; i < list.length; i++) if (list[i].type === typeName || list[i].type.endsWith('.' + typeName)) return list[i];
+    return null;
+  };
+  if (typeof ClassInfo !== 'undefined') {
+    ClassInfo.prototype.getAnnotations = function () { return $.getAnnotations(this.c); };
+    ClassInfo.prototype.getAnnotation = function (t) {
+      var n = t && (t.$jn || t.$n || t.name || t); return $.getAnnotation(this.c, String(n));
+    };
+    ClassInfo.prototype.getDeclaredAnnotations = ClassInfo.prototype.getAnnotations;
+    ClassInfo.prototype.isAnnotationPresent = function (t) { return this.getAnnotation(t) != null; };
+  }
+
+  // ─── Java SE Object Serialization Stream Protocol (subset) ───
+  // Stream header: AC ED 00 05  (STREAM_MAGIC STREAM_VERSION)
+  // Supports: null, String (TC_STRING), Integer/Long/Boolean (TC_OBJECT + classdesc lite), arrays of bytes, nested refs lite
+  var TC_NULL = 0x70, TC_REFERENCE = 0x71, TC_CLASSDESC = 0x72, TC_OBJECT = 0x73, TC_STRING = 0x74, TC_ARRAY = 0x75, TC_CLASS = 0x76, TC_BLOCKDATA = 0x77, TC_ENDBLOCKDATA = 0x78, TC_RESET = 0x79;
+  var STREAM_MAGIC = 0xACED, STREAM_VERSION = 5;
+
+  function SerOut() {
+    this.buf = []; this.handles = []; this.nextHandle = 0x7e0000;
+    this.writeByte = function (b) { this.buf.push(b & 0xff); };
+    this.writeShort = function (v) { this.writeByte(v >> 8); this.writeByte(v); };
+    this.writeInt = function (v) { this.writeByte(v >> 24); this.writeByte(v >> 16); this.writeByte(v >> 8); this.writeByte(v); };
+    this.writeLong = function (v) {
+      var b = BigInt(v);
+      for (var i = 7; i >= 0; i--) this.writeByte(Number((b >> BigInt(i * 8)) & 0xffn));
+    };
+    this.writeUTF = function (s) {
+      s = String(s); var bytes = [];
+      for (var i = 0; i < s.length; i++) {
+        var c = s.charCodeAt(i);
+        if (c < 0x80) bytes.push(c);
+        else if (c < 0x800) { bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f)); }
+        else { bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f)); }
+      }
+      this.writeShort(bytes.length); for (var j = 0; j < bytes.length; j++) this.writeByte(bytes[j]);
+    };
+    this.toByteArray = function () {
+      var a = new Int8Array(this.buf.length);
+      for (var i = 0; i < this.buf.length; i++) a[i] = this.buf[i] > 127 ? this.buf[i] - 256 : this.buf[i];
+      a.$bt = true; return a;
+    };
+  }
+  function SerIn(bytes) {
+    this.buf = []; this.pos = 0; this.handles = Object.create(null);
+    if (bytes) for (var i = 0; i < bytes.length; i++) this.buf.push(bytes[i] & 0xff);
+    this.readByte = function () { if (this.pos >= this.buf.length) return -1; return this.buf[this.pos++]; };
+    this.readShort = function () { return ((this.readByte() & 0xff) << 8) | (this.readByte() & 0xff); };
+    this.readInt = function () { return ((this.readByte() & 0xff) << 24) | ((this.readByte() & 0xff) << 16) | ((this.readByte() & 0xff) << 8) | (this.readByte() & 0xff); };
+    this.readLong = function () {
+      var v = 0n;
+      for (var i = 0; i < 8; i++) v = (v << 8n) | BigInt(this.readByte() & 0xff);
+      return v;
+    };
+    this.readUTF = function () {
+      var len = this.readShort(), chars = [], end = this.pos + len;
+      while (this.pos < end) {
+        var b = this.readByte() & 0xff;
+        if (b < 0x80) chars.push(b);
+        else if ((b & 0xe0) === 0xc0) { var b2 = this.readByte() & 0xff; chars.push(((b & 0x1f) << 6) | (b2 & 0x3f)); }
+        else { var b2 = this.readByte() & 0xff, b3 = this.readByte() & 0xff; chars.push(((b & 0x0f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f)); }
+      }
+      return String.fromCharCode.apply(null, chars);
+    };
+  }
+
+  // Override ObjectOutputStream with protocol-compatible version
+  class JavaObjectOutputStream extends JObject {
+    constructor(out) {
+      super();
+      this._ser = new SerOut();
+      this._ser.writeShort(STREAM_MAGIC);
+      this._ser.writeShort(STREAM_VERSION);
+      this._out = out || null;
+    }
+    writeObject(o) {
+      if (o === null || o === undefined) { this._ser.writeByte(TC_NULL); return; }
+      if (typeof o === 'string') {
+        this._ser.writeByte(TC_STRING);
+        this._ser.writeUTF(o);
+        return;
+      }
+      if (typeof o === 'number' || typeof o === 'bigint') {
+        // box as string payload with class name marker block
+        this._ser.writeByte(TC_OBJECT);
+        this._ser.writeByte(TC_CLASSDESC);
+        this._ser.writeUTF(typeof o === 'bigint' ? 'java.lang.Long' : 'java.lang.Integer');
+        this._ser.writeLong(0); // serialVersionUID lite
+        this._ser.writeByte(0x02); // SC_SERIALIZABLE
+        this._ser.writeShort(1); // 1 field
+        this._ser.writeByte(typeof o === 'bigint' ? 74 : 73); // J or I
+        this._ser.writeUTF('value');
+        this._ser.writeByte(TC_ENDBLOCKDATA);
+        this._ser.writeByte(TC_NULL); // no superclass
+        if (typeof o === 'bigint') this._ser.writeLong(o); else this._ser.writeInt(o | 0);
+        return;
+      }
+      if (typeof o === 'boolean') {
+        this._ser.writeByte(TC_OBJECT);
+        this._ser.writeByte(TC_CLASSDESC);
+        this._ser.writeUTF('java.lang.Boolean');
+        this._ser.writeLong(0); this._ser.writeByte(0x02); this._ser.writeShort(1);
+        this._ser.writeByte(90); this._ser.writeUTF('value'); // Z
+        this._ser.writeByte(TC_ENDBLOCKDATA); this._ser.writeByte(TC_NULL);
+        this._ser.writeByte(o ? 1 : 0);
+        return;
+      }
+      if (Array.isArray(o) || (o && o.$bt)) {
+        this._ser.writeByte(TC_ARRAY);
+        this._ser.writeByte(TC_CLASSDESC);
+        this._ser.writeUTF('[B');
+        this._ser.writeLong(0); this._ser.writeByte(0x02); this._ser.writeShort(0);
+        this._ser.writeByte(TC_ENDBLOCKDATA); this._ser.writeByte(TC_NULL);
+        this._ser.writeInt(o.length);
+        for (var i = 0; i < o.length; i++) this._ser.writeByte(o[i]);
+        return;
+      }
+      // generic Serializable: store class name + toString
+      this._ser.writeByte(TC_OBJECT);
+      this._ser.writeByte(TC_CLASSDESC);
+      var tn = (o.constructor && (o.constructor.$jn || o.constructor.$n)) || 'java.lang.Object';
+      this._ser.writeUTF(tn);
+      this._ser.writeLong(1); this._ser.writeByte(0x02); this._ser.writeShort(1);
+      this._ser.writeByte(76); this._ser.writeUTF('payload'); // L (object) simplified as string field
+      this._ser.writeByte(TC_ENDBLOCKDATA); this._ser.writeByte(TC_NULL);
+      this._ser.writeByte(TC_STRING); this._ser.writeUTF(o.toString ? o.toString() : String(o));
+    }
+    writeInt(v) { this._ser.writeByte(TC_BLOCKDATA); this._ser.writeByte(4); this._ser.writeInt(v | 0); }
+    writeUTF(s) { this._ser.writeByte(TC_STRING); this._ser.writeUTF(s); }
+    write(b) { if (typeof b === 'number') this._ser.writeByte(b); }
+    flush() {
+      if (this._out && this._out.write) {
+        var a = this._ser.toByteArray();
+        this._out.write(a, 0, a.length);
+      }
+    }
+    close() { this.flush(); }
+    toByteArray() { return this._ser.toByteArray(); }
+  }
+  $.ObjectOutputStream = JavaObjectOutputStream;
+
+  class JavaObjectInputStream extends JObject {
+    constructor(inp) {
+      super();
+      var bytes = [];
+      if (inp instanceof ByteArrayInputStream) {
+        while (true) { var b = inp.read(); if (b < 0) break; bytes.push(b); }
+      } else if (inp && inp.buf) {
+        bytes = inp.buf.slice(inp.pos || 0);
+      } else if (inp && inp.length != null) {
+        for (var i = 0; i < inp.length; i++) bytes.push(inp[i] & 0xff);
+      }
+      this._ser = new SerIn(bytes);
+      var magic = this._ser.readShort(), ver = this._ser.readShort();
+      if (magic !== STREAM_MAGIC) {
+        // allow legacy subset format without header
+        this._ser.pos = 0;
+        this._legacy = true;
+      }
+    }
+    readObject() {
+      if (this._legacy) return this._readLegacy();
+      var tc = this._ser.readByte();
+      if (tc < 0 || tc === TC_NULL) return null;
+      if (tc === TC_STRING) return this._ser.readUTF();
+      if (tc === TC_OBJECT) {
+        var t2 = this._ser.readByte();
+        if (t2 !== TC_CLASSDESC) return null;
+        var cn = this._ser.readUTF();
+        this._ser.readLong(); // suid
+        this._ser.readByte(); // flags
+        var nf = this._ser.readShort();
+        var fields = [];
+        for (var i = 0; i < nf; i++) {
+          var typecode = this._ser.readByte(); var fn = this._ser.readUTF();
+          fields.push({ t: typecode, n: fn });
+        }
+        this._ser.readByte(); // TC_ENDBLOCKDATA
+        this._ser.readByte(); // super (null)
+        if (cn === 'java.lang.Integer') return this._ser.readInt();
+        if (cn === 'java.lang.Long') {
+          // read long as 8 bytes
+          var hi = this._ser.readInt(), lo = this._ser.readInt();
+          return (BigInt(hi) << 32n) | BigInt(lo >>> 0);
+        }
+        if (cn === 'java.lang.Boolean') return this._ser.readByte() !== 0;
+        // generic: next is TC_STRING payload
+        var ptc = this._ser.readByte();
+        if (ptc === TC_STRING) return this._ser.readUTF();
+        return null;
+      }
+      if (tc === TC_ARRAY) {
+        this._ser.readByte(); // CLASSDESC
+        this._ser.readUTF(); this._ser.readLong(); this._ser.readByte(); this._ser.readShort();
+        this._ser.readByte(); this._ser.readByte();
+        var n = this._ser.readInt();
+        var a = new Int8Array(n);
+        for (var j = 0; j < n; j++) a[j] = this._ser.readByte();
+        a.$bt = true; return a;
+      }
+      if (tc === TC_BLOCKDATA) {
+        var len = this._ser.readByte();
+        if (len === 4) return this._ser.readInt();
+        for (var k = 0; k < len; k++) this._ser.readByte();
+        return null;
+      }
+      return null;
+    }
+    _readLegacy() {
+      // fallback to previous tag format
+      var tag = this._ser.readByte();
+      if (tag < 0 || tag === 0) return null;
+      if (tag === 1) return this._ser.readUTF();
+      if (tag === 2) { var s = this._ser.readUTF(); return /^-?\d+$/.test(s) ? (s.length > 15 ? BigInt(s) : Number(s)) : Number(s); }
+      if (tag === 3) return this._ser.readByte() !== 0;
+      return null;
+    }
+    readInt() {
+      var tc = this._ser.buf[this._ser.pos];
+      if (tc === TC_BLOCKDATA) { this._ser.readByte(); this._ser.readByte(); return this._ser.readInt(); }
+      return this._ser.readInt();
+    }
+    readUTF() {
+      if (this._ser.buf[this._ser.pos] === TC_STRING) this._ser.readByte();
+      return this._ser.readUTF();
+    }
+    read() { return this._ser.readByte(); }
+    close() { }
+  }
+  $.ObjectInputStream = JavaObjectInputStream;
+
+  // ─── Bytecode / classloader facade (for API surface) ───
+  $.ClassLoader = {
+    getSystemClassLoader: function () {
+      return {
+        loadClass: function (name) { return $.Class.forName(name); },
+        getResource: function () { return null; },
+        toString: function () { return 'MNHA-ClassLoader'; }
+      };
+    }
+  };
+  // JIT counters (informational)
+  $.jitStats = { compilations: 0, deopts: 0 };
+  $.noteCompile = function (name) { $.jitStats.compilations++; };
+
+  // IllegalThreadStateException / IllegalMonitorStateException
+  // (registered if missing via factory in rt1; define soft if needed)
+  if (!$.IllegalThreadStateException) {
+    $.IllegalThreadStateException = function (m) { var e = new $.RuntimeException(m); e.name = 'IllegalThreadStateException'; return e; };
+  }
+  if (!$.IllegalMonitorStateException) {
+    $.IllegalMonitorStateException = function (m) { var e = new $.RuntimeException(m); e.name = 'IllegalMonitorStateException'; return e; };
+  }
+  // ─── Advanced JVM simulation: generational GC, JIT tiers, worker threads ───
+
+  // Generational heap model (accounting)
+  var _heap = {
+    eden: { used: 0, size: 8 * 1024 * 1024 },
+    survivor0: { used: 0, size: 1 * 1024 * 1024 },
+    survivor1: { used: 0, size: 1 * 1024 * 1024 },
+    old: { used: 0, size: 64 * 1024 * 1024 },
+    metaspace: { used: 1024 * 1024, size: 16 * 1024 * 1024 },
+    youngCollections: 0,
+    fullCollections: 0,
+    promoted: 0,
+    allocated: 0
+  };
+  function _youngGC() {
+    _heap.youngCollections++;
+    // promote 30% of eden to old, clear eden/survivors
+    var promote = Math.floor(_heap.eden.used * 0.3);
+    _heap.old.used = Math.min(_heap.old.size, _heap.old.used + promote);
+    _heap.promoted += promote;
+    _heap.eden.used = 0;
+    _heap.survivor0.used = 0;
+    _heap.survivor1.used = 0;
+    _memUsed = _heap.eden.used + _heap.survivor0.used + _heap.survivor1.used + _heap.old.used;
+    _gcCount++;
+  }
+  function _fullGC() {
+    _heap.fullCollections++;
+    _heap.old.used = Math.floor(_heap.old.used * 0.5);
+    _heap.eden.used = 0;
+    _heap.survivor0.used = 0;
+    _heap.survivor1.used = 0;
+    _memUsed = _heap.old.used;
+    _gcCount++;
+  }
+  $.heapStats = function () {
+    return {
+      eden: { used: _heap.eden.used, size: _heap.eden.size },
+      survivor: { used: _heap.survivor0.used + _heap.survivor1.used, size: _heap.survivor0.size + _heap.survivor1.size },
+      old: { used: _heap.old.used, size: _heap.old.size },
+      metaspace: { used: _heap.metaspace.used, size: _heap.metaspace.size },
+      youngGCs: _heap.youngCollections,
+      fullGCs: _heap.fullCollections,
+      promoted: _heap.promoted,
+      allocated: _heap.allocated
+    };
+  };
+  // Override allocTrack with generational behavior
+  $.allocTrack = function (n) {
+    n = (n | 0) || 64;
+    _allocCount++;
+    _heap.allocated += n;
+    _heap.eden.used += n;
+    _memUsed = _heap.eden.used + _heap.survivor0.used + _heap.survivor1.used + _heap.old.used;
+    if (_heap.eden.used > _heap.eden.size) {
+      _youngGC();
+      if (_heap.old.used > _heap.old.size * 0.9) _fullGC();
+    }
+    if (_memUsed > _memMax) {
+      _fullGC();
+      if (_memUsed > _memMax) throw new $.OutOfMemoryError('Java heap space');
+    }
+  };
+  // Override Runtime.gc to do full GC
+  $.Runtime.getRuntime = function () {
+    return {
+      availableProcessors: function () { return (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4; },
+      totalMemory: function () { return BigInt(_memUsed + 32 * 1024 * 1024); },
+      maxMemory: function () { return BigInt(_memMax); },
+      freeMemory: function () { return BigInt(32 * 1024 * 1024); },
+      gc: function () { _fullGC(); },
+      toString: function () { return 'java.lang.Runtime@mnha-gen'; }
+    };
+  };
+
+  // JIT tiered compilation simulation
+  var _jit = {
+    invocations: Object.create(null),
+    compiled: Object.create(null),
+    tier: Object.create(null), // 0=interp, 1=C1, 2=C2, 3=C2-OSR
+    compilations: 0,
+    deopts: 0,
+    inlines: 0,
+    thresholdC1: 10,
+    thresholdC2: 100
+  };
+  $.jitStats = function () {
+    return {
+      compilations: _jit.compilations,
+      deopts: _jit.deopts,
+      inlines: _jit.inlines,
+      methods: Object.keys(_jit.compiled).length,
+      tiers: { C1: Object.keys(_jit.tier).filter(function (k) { return _jit.tier[k] === 1; }).length,
+               C2: Object.keys(_jit.tier).filter(function (k) { return _jit.tier[k] >= 2; }).length }
+    };
+  };
+  $.noteInvoke = function (name) {
+    name = String(name || 'unknown');
+    _jit.invocations[name] = (_jit.invocations[name] || 0) + 1;
+    var n = _jit.invocations[name];
+    if (n >= _jit.thresholdC2 && (_jit.tier[name] || 0) < 2) {
+      _jit.tier[name] = 2; _jit.compiled[name] = true; _jit.compilations++;
+    } else if (n >= _jit.thresholdC1 && (_jit.tier[name] || 0) < 1) {
+      _jit.tier[name] = 1; _jit.compiled[name] = true; _jit.compilations++;
+    }
+  };
+  $.noteCompile = function (name) { $.noteInvoke(name); };
+  $.noteDeopt = function (name) {
+    name = String(name || 'unknown');
+    _jit.deopts++;
+    _jit.tier[name] = 0;
+    delete _jit.compiled[name];
+  };
+  $.noteInline = function () { _jit.inlines++; };
+  // Bytecode-ish counters
+  $.bytecodeStats = { ops: 0, loads: 0, stores: 0, invokes: 0, branches: 0 };
+  $.noteBytecode = function (op) {
+    $.bytecodeStats.ops++;
+    if (op === 'load') $.bytecodeStats.loads++;
+    else if (op === 'store') $.bytecodeStats.stores++;
+    else if (op === 'invoke') { $.bytecodeStats.invokes++; $.noteInvoke('bc'); }
+    else if (op === 'branch') $.bytecodeStats.branches++;
+  };
+
+  // Multi-thread via Web Workers when available (true parallelism for pure compute)
+  var _workers = [];
+  var _workerSupported = (typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined');
+  $.parallelMap = function (arr, fnSource, cb) {
+    // fnSource: string body of function (item, index) => result
+    if (!_workerSupported || !arr || arr.length < 4) {
+      var out = [];
+      for (var i = 0; i < (arr ? arr.length : 0); i++) out.push((new Function('item', 'index', fnSource))(arr[i], i));
+      if (cb) cb(out); return out;
+    }
+    var n = Math.min(4, arr.length);
+    var size = Math.ceil(arr.length / n);
+    var results = new Array(arr.length), done = 0;
+    function finish() { if (cb) cb(results); }
+    for (var w = 0; w < n; w++) {
+      (function (wi) {
+        var start = wi * size, end = Math.min(arr.length, start + size);
+        var slice = arr.slice(start, end);
+        var src = 'self.onmessage=function(e){var a=e.data.a,s=e.data.s,fn=new Function("item","index",e.data.fn);var r=[];for(var i=0;i<a.length;i++)r.push(fn(a[i],s+i));self.postMessage(r);};';
+        var blob = new Blob([src], { type: 'application/javascript' });
+        var url = URL.createObjectURL(blob);
+        var worker = new Worker(url);
+        worker.onmessage = function (e) {
+          var r = e.data;
+          for (var j = 0; j < r.length; j++) results[start + j] = r[j];
+          worker.terminate(); URL.revokeObjectURL(url);
+          done++; if (done === n) finish();
+        };
+        worker.postMessage({ a: slice, s: start, fn: fnSource });
+      })(w);
+    }
+    return results;
+  };
+  $.threadModel = function () {
+    return {
+      cooperative: true,
+      webWorkers: _workerSupported,
+      processors: (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4
+    };
+  };
+
+  // System properties commonly queried for JVM fingerprint
+  if (!$.System) $.System = {};
+  var _props = {
+    'java.version': '21-mnha',
+    'java.vm.name': 'MNHA Simulated JVM',
+    'java.vm.version': '21.0-mnha',
+    'java.vm.info': 'tiered simulated, generational heap accounting',
+    'java.specification.version': '21',
+    'os.name': (typeof navigator !== 'undefined' && /Win/.test(navigator.userAgent) ? 'Windows' : 'Linux'),
+    'os.arch': 'x86_64',
+    'file.separator': '/',
+    'path.separator': ':',
+    'line.separator': '\n',
+    'user.dir': '/',
+    'java.io.tmpdir': '/tmp'
+  };
+  $.System.getProperty = function (k, def) { return _props[k] != null ? _props[k] : (def != null ? def : null); };
+  $.System.setProperty = function (k, v) { _props[k] = String(v); return _props[k]; };
+  $.System.getenv = function (k) { return null; };
+  $.System.currentTimeMillis = function () { return Date.now(); };
+  $.System.nanoTime = function () { return BigInt(Math.floor((typeof performance !== 'undefined' ? performance.now() : Date.now()) * 1e6)); };
+  $.System.arraycopy = function (src, so, dst, d0, len) {
+    so = so | 0; d0 = d0 | 0; len = len | 0;
+    if (src === dst && so < d0) {
+      for (var i = len - 1; i >= 0; i--) dst[d0 + i] = src[so + i];
+    } else {
+      for (var j = 0; j < len; j++) dst[d0 + j] = src[so + j];
+    }
+  };
+  $.System.identityHashCode = function (o) { return o == null ? 0 : (o.$id || (o.$id = (++idc))); };
+
+  // ManagementFactory-ish memory MX bean
+  $.ManagementFactory = {
+    getMemoryMXBean: function () {
+      return {
+        getHeapMemoryUsage: function () {
+          return { getUsed: function () { return BigInt(_memUsed); }, getMax: function () { return BigInt(_memMax); }, getCommitted: function () { return BigInt(_memUsed + 16 * 1024 * 1024); } };
+        },
+        getNonHeapMemoryUsage: function () {
+          return { getUsed: function () { return BigInt(_heap.metaspace.used); }, getMax: function () { return BigInt(_heap.metaspace.size); } };
+        }
+      };
+    },
+    getRuntimeMXBean: function () {
+      return {
+        getVmName: function () { return 'MNHA Simulated JVM'; },
+        getVmVersion: function () { return '21.0-mnha'; },
+        getName: function () { return '1@mnha'; },
+        getInputArguments: function () { return []; },
+        getUptime: function () { return BigInt(Date.now() - startT); }
+      };
+    },
+    getGarbageCollectorMXBeans: function () {
+      return [
+        { getName: function () { return 'MNHA Young Gen'; }, getCollectionCount: function () { return BigInt(_heap.youngCollections); }, getCollectionTime: function () { return 0n; } },
+        { getName: function () { return 'MNHA Old Gen'; }, getCollectionCount: function () { return BigInt(_heap.fullCollections); }, getCollectionTime: function () { return 0n; } }
+      ];
+    }
+  };
+  // ─── Classfile subset + mini bytecode interpreter + constant pool ───
+  // Mô phỏng cấu trúc JVM class file (không load .class binary thật từ disk).
+
+  var OPC = {
+    nop: 0x00, iconst_0: 0x03, iconst_1: 0x04, bipush: 0x10, sipush: 0x11,
+    ldc: 0x12, iload: 0x15, istore: 0x36, iadd: 0x60, isub: 0x64, imul: 0x68, idiv: 0x6c,
+    ifeq: 0x99, ifne: 0x9a, goto: 0xa7, ireturn: 0xac, return: 0xb1,
+    getstatic: 0xb2, putstatic: 0xb3, invokevirtual: 0xb6, invokestatic: 0xb8,
+    new: 0xbb, athrow: 0xbf
+  };
+
+  function ClassFile(name) {
+    this.magic = 0xCAFEBABE;
+    this.major = 65; // Java 21
+    this.minor = 0;
+    this.name = name || 'Main';
+    this.cp = []; // constant pool (1-based mentally)
+    this.methods = Object.create(null);
+    this.fields = Object.create(null);
+    this.attributes = [];
+    this.$n = name; this.$jn = name;
+  }
+  ClassFile.prototype.addUtf8 = function (s) {
+    this.cp.push({ tag: 1, value: String(s) }); return this.cp.length;
+  };
+  ClassFile.prototype.addMethod = function (name, code) {
+    // code: array of {op, a, b} or numbers
+    this.methods[name] = { name: name, code: code || [], maxStack: 16, maxLocals: 16 };
+  };
+  ClassFile.prototype.getMethod = function (name) { return this.methods[name] || null; };
+
+  function Interpreter(cf, runtime) {
+    this.cf = cf; this.$ = runtime || $;
+  }
+  Interpreter.prototype.execute = function (methodName, args) {
+    var m = this.cf.getMethod(methodName);
+    if (!m) throw new $.NoSuchMethodException(methodName);
+    var code = m.code, pc = 0, stack = [], locals = (args || []).slice();
+    while (locals.length < (m.maxLocals || 16)) locals.push(0);
+    var guard = 100000;
+    while (pc < code.length && guard-- > 0) {
+      var ins = code[pc];
+      var op = typeof ins === 'number' ? ins : ins.op;
+      var a = typeof ins === 'object' ? ins.a : undefined;
+      var b = typeof ins === 'object' ? ins.b : undefined;
+      $.noteBytecode('op');
+      switch (op) {
+        case OPC.nop: pc++; break;
+        case OPC.iconst_0: stack.push(0); pc++; break;
+        case OPC.iconst_1: stack.push(1); pc++; break;
+        case OPC.bipush: case OPC.sipush: stack.push(a | 0); pc++; break;
+        case OPC.ldc: stack.push(a); pc++; break;
+        case OPC.iload: stack.push(locals[a | 0] | 0); $.noteBytecode('load'); pc++; break;
+        case OPC.istore: locals[a | 0] = stack.pop() | 0; $.noteBytecode('store'); pc++; break;
+        case OPC.iadd: { var y = stack.pop() | 0, x = stack.pop() | 0; stack.push((x + y) | 0); pc++; break; }
+        case OPC.isub: { var y = stack.pop() | 0, x = stack.pop() | 0; stack.push((x - y) | 0); pc++; break; }
+        case OPC.imul: { var y = stack.pop() | 0, x = stack.pop() | 0; stack.push(Math.imul(x, y)); pc++; break; }
+        case OPC.idiv: { var y = stack.pop() | 0, x = stack.pop() | 0; if (y === 0) throw new $.ArithmeticException('/ by zero'); stack.push((x / y) | 0); pc++; break; }
+        case OPC.ifeq: { var v = stack.pop() | 0; pc = (v === 0) ? (a | 0) : pc + 1; $.noteBytecode('branch'); break; }
+        case OPC.ifne: { var v = stack.pop() | 0; pc = (v !== 0) ? (a | 0) : pc + 1; $.noteBytecode('branch'); break; }
+        case OPC.goto: pc = a | 0; $.noteBytecode('branch'); break;
+        case OPC.ireturn: $.noteInvoke(methodName); return stack.pop() | 0;
+        case OPC.return: $.noteInvoke(methodName); return undefined;
+        case OPC.invokestatic:
+        case OPC.invokevirtual: {
+          $.noteBytecode('invoke');
+          $.noteInvoke(String(a || 'invoke'));
+          // no-op call target in mini interpreter unless a is function
+          if (typeof a === 'function') { var n = b | 0; var args2 = []; for (var i = 0; i < n; i++) args2.unshift(stack.pop()); stack.push(a.apply(null, args2)); }
+          pc++; break;
+        }
+        default: pc++; break;
+      }
+    }
+    return stack.length ? stack[stack.length - 1] : undefined;
+  };
+
+  $.ClassFile = ClassFile;
+  $.Bytecode = { OPC: OPC, Interpreter: Interpreter };
+  $.defineClass = function (name, methods) {
+    var cf = new ClassFile(name);
+    if (methods) Object.keys(methods).forEach(function (k) { cf.addMethod(k, methods[k]); });
+    $.allocTrack(1024);
+    $.noteCompile(name);
+    return cf;
+  };
+  $.runBytecode = function (cf, method, args) {
+    return new Interpreter(cf, $).execute(method, args);
+  };
+
+  // Class loading path: source → (existing transpile) OR bytecode mini-exec
+  $.ClassLoader.loadBytecode = function (cf) {
+    return {
+      newInstance: function () { return { $cf: cf }; },
+      getName: function () { return cf.name; },
+      invoke: function (method, args) { return $.runBytecode(cf, method, args); }
+    };
+  };
+  // ─── Vòng 7: java.util.regex (Pattern/Matcher) + java.time (LocalDate/LocalTime/LocalDateTime/Duration/ChronoUnit/DayOfWeek/DateTimeFormatter) ───
+  // Mô phỏng bằng RegExp/Date của JS. long trả về dạng BigInt như phần còn lại của runtime.
+  function jre(rx, fl) {
+    var s = String(rx), f = 'g', m;
+    while ((m = /^\(\?([imsx]+)\)/.exec(s))) { s = s.slice(m[0].length); if (m[1].indexOf('i') >= 0 && f.indexOf('i') < 0) f += 'i'; if (m[1].indexOf('m') >= 0 && f.indexOf('m') < 0) f += 'm'; if (m[1].indexOf('s') >= 0 && f.indexOf('s') < 0) f += 's'; }
+    if (fl & 2 && f.indexOf('i') < 0) f += 'i'; if (fl & 8 && f.indexOf('m') < 0) f += 'm'; if (fl & 32 && f.indexOf('s') < 0) f += 's';
+    s = s.replace(/\\p\{Alpha\}/g, '[A-Za-z]').replace(/\\p\{Punct\}/g, '[!-\\/:-@\\[-`{-~]').replace(/\\p\{Upper\}/g, '[A-Z]').replace(/\\p\{Lower\}/g, '[a-z]').replace(/\\p\{Digit\}/g, '[0-9]').replace(/\\p\{Alnum\}/g, '[A-Za-z0-9]').replace(/\\h/g, '[ \\t]').replace(/\\Z|\\z/g, '$').replace(/\\A/g, '^').replace(/([*+?}])\+/g, '$1');
+    try { return new RegExp(s, f); } catch (e) { throw new $.PatternSyntaxException(String(e.message).replace(/^Invalid regular expression: /, '') + ' near index 0\n' + rx); }
+  }
+  function jrep(rep, m) { // thay thế kiểu Java: $1, ${name}, \x
+    var out = '', r = String(rep);
+    for (var i = 0; i < r.length; i++) {
+      var c = r[i];
+      if (c === '\\') { i++; if (i >= r.length) throw new $.IllegalArgumentException('character to be escaped is missing'); out += r[i]; }
+      else if (c === '$') {
+        i++; if (i >= r.length) throw new $.IllegalArgumentException('Illegal group reference: group index is missing');
+        if (r[i] === '{') { var e = r.indexOf('}', i); var nm = r.slice(i + 1, e); if (!m.groups || !(nm in m.groups)) throw new $.IllegalArgumentException('No group with name {' + nm + '}'); out += m.groups[nm] == null ? '' : m.groups[nm]; i = e; }
+        else if (/\d/.test(r[i])) { var n = +r[i]; if (n >= m.length) throw new $.IndexOutOfBoundsException('No group ' + n); while (i + 1 < r.length && /\d/.test(r[i + 1]) && n * 10 + +r[i + 1] < m.length) { n = n * 10 + +r[++i]; } out += m[n] == null ? '' : m[n]; }
+        else throw new $.IllegalArgumentException('Illegal group reference');
+      } else out += c;
+    }
+    return out;
+  }
+  class Pattern extends JObject {
+    constructor(p, f) { super(); this.p = p; this.f = f || 0; this.re = jre(p, this.f); }
+    pattern() { return this.p; } toString() { return this.p; } flags() { return this.f; }
+    matcher(s) { return new Matcher(this, String(s)); }
+    split(s, lim) { return $.Str.split(String(s), this.p, lim); }
+    asPredicate() { var t = this; return new Lam(function (x) { return t.matcher(x).find(); }); }
+    asMatchPredicate() { var t = this; return new Lam(function (x) { return t.matcher(x).matches(); }); }
+    splitAsStream(s) { return $.Arrays.stream(this.split(s)); }
+  }
+  Pattern.$n = 'Pattern'; Pattern.$jn = 'java.util.regex.Pattern';
+  Pattern.CASE_INSENSITIVE = 2; Pattern.MULTILINE = 8; Pattern.DOTALL = 32; Pattern.UNICODE_CASE = 64; Pattern.COMMENTS = 4; Pattern.LITERAL = 16;
+  Pattern.compile = function (p, f) { if ((f || 0) & 16) p = Pattern.quote(p); return new Pattern(p, f); };
+  Pattern.matches = function (p, s) { return Pattern.compile(p).matcher(s).matches(); };
+  Pattern.quote = function (s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
+  class Matcher extends JObject {
+    constructor(p, s) { super(); this.pt = p; this.s = s; this.pos = 0; this.m = null; this.app = 0; }
+    need() { if (!this.m) throw new $.IllegalStateException('No match found'); return this.m; }
+    find(from) {
+      if (from !== undefined) { if (from < 0 || from > this.s.length) throw new $.IndexOutOfBoundsException('Illegal start index'); this.pos = from; }
+      if (this.pos > this.s.length) { this.m = null; return false; }
+      var re = this.pt.re; re.lastIndex = this.pos; var m = re.exec(this.s);
+      if (!m) { this.m = null; this.pos = this.s.length + 1; return false; }
+      this.m = m; this.pos = m.index + m[0].length + (m[0].length === 0 ? 1 : 0); return true;
+    }
+    full(sticky) {
+      var re = new RegExp('^(?:' + this.pt.re.source + ')' + (sticky ? '' : '$'), this.pt.re.flags.replace('g', '')), m = re.exec(this.s);
+      if (m) m.index = 0; this.m = m; return !!m;
+    }
+    matches() { return this.full(false); } lookingAt() { return this.full(true); }
+    group(g) {
+      var m = this.need();
+      if (g === undefined) g = 0;
+      if (typeof g === 'string') { if (!m.groups || !(g in m.groups)) throw new $.IllegalArgumentException('No group with name <' + g + '>'); return m.groups[g] == null ? null : m.groups[g]; }
+      if (g < 0 || g >= m.length) throw new $.IndexOutOfBoundsException('No group ' + g);
+      return m[g] == null ? null : m[g];
+    }
+    groupCount() { return new RegExp(this.pt.re.source + '|', this.pt.re.flags.replace('g', '')).exec('').length - 1; }
+    start(g) { var m = this.need(); if (!g) return m.index; var t = m[g]; if (t == null) return -1; return this.s.indexOf(t, m.index); }
+    end(g) { var m = this.need(); if (!g) return m.index + m[0].length; var t = m[g]; if (t == null) return -1; return this.s.indexOf(t, m.index) + t.length; }
+    reset(s) { if (s !== undefined) this.s = String(s); this.pos = 0; this.m = null; this.app = 0; return this; }
+    hitEnd() { return this.pos >= this.s.length; }
+    pattern() { return this.pt; }
+    replaceAll(r) {
+      var t = this, re = this.pt.re;
+      return this.s.replace(new RegExp(re.source, re.flags), function () { var a = Array.prototype.slice.call(arguments), gi = typeof a[a.length - 1] === 'object' ? a.length - 3 : a.length - 2, m = a.slice(0, gi); m.index = a[gi]; var gr = typeof a[a.length - 1] === 'object' ? a[a.length - 1] : undefined; if (gr) m.groups = gr; return typeof r === 'string' ? jrep(r, m) : r.apply(snap(t, m)); });
+    }
+    replaceFirst(r) { var re = this.pt.re, m = new RegExp(re.source, re.flags.replace('g', '')).exec(this.s); if (!m) return this.s; return this.s.slice(0, m.index) + (typeof r === 'string' ? jrep(r, m) : r.apply(snap(this, m))) + this.s.slice(m.index + m[0].length); }
+    results() { var out = [], t = this.reset(); while (t.find()) out.push(snap(t, t.m)); return $.Stream ? new $.Stream(out, 'o') : out; }
+    toMatchResult() { return snap(this, this.need()); }
+    static quoteReplacement(s) { return String(s).replace(/[\\$]/g, '\\$&'); }
+  }
+  function snap(t, m) { var x = new Matcher(t.pt, t.s); x.m = m; return x; }
+  Matcher.$n = 'Matcher'; Matcher.$jn = 'java.util.regex.Matcher'; Matcher.quoteReplacement = Matcher.quoteReplacement;
+  $.Pattern = Pattern; $.Matcher = Matcher; $.MatchResult = Matcher;
+
+  // ── java.time ──
+  var DOW = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'], MON = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+  function mkEnum(name, jn, names) {
+    class E extends JObject { constructor(n, i) { super(); this.n = n; this.i = i; } name() { return this.n; } toString() { return this.n; } ordinal() { return this.i; } getValue() { return this.i + 1; } compareTo(o) { return this.i - o.i; } equals(o) { return this === o; } hashCode() { return this.i + 1; }
+      plus(k) { return E.of((((this.i + Number(k)) % names.length) + names.length) % names.length + 1); } minus(k) { return this.plus(-Number(k)); } }
+    E.$n = name; E.$jn = jn; E.$vals = names.map(function (n, i) { var e = new E(n, i); E[n] = e; return e; });
+    E.values = function () { return E.$vals.slice(); }; E.of = function (v) { if (v < 1 || v > names.length) throw new $.DateTimeException('Invalid value for ' + name + ': ' + v); return E.$vals[v - 1]; };
+    E.valueOf = function (s) { if (!(s in E) || !(E[s] instanceof E)) throw new $.IllegalArgumentException('No enum constant ' + jn + '.' + s); return E[s]; };
+    return E;
+  }
+  $.DayOfWeek = mkEnum('DayOfWeek', 'java.time.DayOfWeek', DOW); $.Month = mkEnum('Month', 'java.time.Month', MON);
+  var UNITS = { NANOS: 1e-6, MICROS: 1e-3, MILLIS: 1, SECONDS: 1000, MINUTES: 60000, HOURS: 3600000, HALF_DAYS: 43200000, DAYS: 86400000, WEEKS: 604800000 };
+  var CU = ['NANOS', 'MICROS', 'MILLIS', 'SECONDS', 'MINUTES', 'HOURS', 'HALF_DAYS', 'DAYS', 'WEEKS', 'MONTHS', 'YEARS', 'DECADES', 'CENTURIES'];
+  var ChronoUnit = mkEnum('ChronoUnit', 'java.time.temporal.ChronoUnit', CU); $.ChronoUnit = ChronoUnit;
+  ChronoUnit.prototype.between = function (a, b) { return a.until(b, this); };
+  function p2(n) { return (n < 10 ? '0' : '') + n; }
+  function dim(y, m) { return [31, (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]; }
+  function isLeap(y) { return dim(y, 2) === 29; }
+  function toEpochDay(y, m, d) { return Math.round(Date.UTC(y, m - 1, d) / 86400000) + (y >= 0 && y < 100 ? 0 : 0); }
+  function fromEpochDay(n) { var t = new Date(n * 86400000); return new LocalDate(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); }
+  class LocalDate extends JObject {
+    constructor(y, m, d) { super(); this.y = y; this.m = m; this.d = d; }
+    getYear() { return this.y; } getMonthValue() { return this.m; } getDayOfMonth() { return this.d; } getMonth() { return $.Month.of(this.m); }
+    getDayOfWeek() { return $.DayOfWeek.of(((toEpochDay(this.y, this.m, this.d) + 3) % 7 + 7) % 7 + 1); }
+    getDayOfYear() { return toEpochDay(this.y, this.m, this.d) - toEpochDay(this.y, 1, 1) + 1; }
+    isLeapYear() { return isLeap(this.y); } lengthOfMonth() { return dim(this.y, this.m); } lengthOfYear() { return isLeap(this.y) ? 366 : 365; }
+    toEpochDay() { return BigInt(toEpochDay(this.y, this.m, this.d)); }
+    plusDays(n) { return fromEpochDay(toEpochDay(this.y, this.m, this.d) + Number(n)); } minusDays(n) { return this.plusDays(-Number(n)); }
+    plusWeeks(n) { return this.plusDays(Number(n) * 7); } minusWeeks(n) { return this.plusWeeks(-Number(n)); }
+    plusMonths(n) { var t = this.y * 12 + (this.m - 1) + Number(n), y = Math.floor(t / 12), m = t - y * 12 + 1; return new LocalDate(y, m, Math.min(this.d, dim(y, m))); } minusMonths(n) { return this.plusMonths(-Number(n)); }
+    plusYears(n) { return this.plusMonths(Number(n) * 12); } minusYears(n) { return this.plusYears(-Number(n)); }
+    plus(n, u) { if (u === undefined) return this.plusDays(n.days); switch (u.n) { case 'DAYS': return this.plusDays(n); case 'WEEKS': return this.plusWeeks(n); case 'MONTHS': return this.plusMonths(n); case 'YEARS': return this.plusYears(n); case 'DECADES': return this.plusYears(Number(n) * 10); default: throw new $.DateTimeException('Unsupported unit: ' + u.n); } }
+    minus(n, u) { return u === undefined ? this.plusDays(-n.days) : this.plus(-Number(n), u); }
+    withDayOfMonth(d) { if (d < 1 || d > dim(this.y, this.m)) throw new $.DateTimeException('Invalid date'); return new LocalDate(this.y, this.m, d); } withMonth(m) { return new LocalDate(this.y, m, Math.min(this.d, dim(this.y, m))); } withYear(y) { return new LocalDate(y, this.m, Math.min(this.d, dim(y, this.m))); }
+    isBefore(o) { return this.compareTo(o) < 0; } isAfter(o) { return this.compareTo(o) > 0; } isEqual(o) { return this.compareTo(o) === 0; }
+    compareTo(o) { return this.y !== o.y ? this.y - o.y : this.m !== o.m ? this.m - o.m : this.d - o.d; }
+    equals(o) { return o instanceof LocalDate && this.compareTo(o) === 0; } hashCode() { return (this.y & 0xFFFFF800) ^ ((this.y << 11) + (this.m << 6) + this.d); }
+    atStartOfDay() { return new LocalDateTime(this, new LocalTime(0, 0, 0, 0)); } atTime(h, mi, s) { return new LocalDateTime(this, h instanceof LocalTime ? h : new LocalTime(h, mi || 0, s || 0, 0)); }
+    until(o, u) { if (u === undefined) return Period.between(this, o); var ed = Number(o.toEpochDay() - this.toEpochDay()); switch (u.n) { case 'DAYS': return BigInt(ed); case 'WEEKS': return BigInt(Math.trunc(ed / 7)); case 'MONTHS': return BigInt(monthsBetween(this, o)); case 'YEARS': return BigInt(Math.trunc(monthsBetween(this, o) / 12)); default: throw new $.DateTimeException('Unsupported unit: ' + u.n); } }
+    format(f) { return f.format(this); } toString() { var y = this.y; return (y < 0 ? '-' : '') + String(Math.abs(y)).padStart(4, '0') + '-' + p2(this.m) + '-' + p2(this.d); }
+  }
+  function monthsBetween(a, b) { var t = (b.y * 12 + b.m) - (a.y * 12 + a.m); if (t > 0 && b.d < a.d) t--; else if (t < 0 && b.d > a.d) t++; return t; }
+  LocalDate.$n = 'LocalDate'; LocalDate.$jn = 'java.time.LocalDate';
+  LocalDate.of = function (y, m, d) { if (m && m.n) m = m.i + 1; if (m < 1 || m > 12) throw new $.DateTimeException('Invalid value for MonthOfYear (valid values 1 - 12): ' + m); if (d < 1 || d > 31) throw new $.DateTimeException('Invalid value for DayOfMonth (valid values 1 - 28/31): ' + d); if (d > dim(y, m)) throw new $.DateTimeException(d === 29 ? "Invalid date 'February 29' as '" + y + "' is not a leap year" : "Invalid date '" + MON[m - 1] + ' ' + d + "'"); return new LocalDate(y, m, d); };
+  LocalDate.ofEpochDay = function (n) { return fromEpochDay(Number(n)); };
+  LocalDate.ofYearDay = function (y, n) { return fromEpochDay(toEpochDay(y, 1, 1) + n - 1); };
+  LocalDate.now = function () { var t = new Date(); return new LocalDate(t.getFullYear(), t.getMonth() + 1, t.getDate()); };
+  LocalDate.parse = function (s, f) { if (f) return f.parse(s, 'd'); var m = /^(-?\d{4,})-(\d{2})-(\d{2})$/.exec(s); if (!m) throw new $.DateTimeParseException("Text '" + s + "' could not be parsed at index 0"); try { return LocalDate.of(+m[1], +m[2], +m[3]); } catch (e) { throw new $.DateTimeParseException("Text '" + s + "' could not be parsed: " + e.getMessage()); } };
+  LocalDate.MIN = new LocalDate(-999999999, 1, 1); LocalDate.MAX = new LocalDate(999999999, 12, 31); LocalDate.EPOCH = new LocalDate(1970, 1, 1);
+  class LocalTime extends JObject {
+    constructor(h, m, s, n) { super(); this.h = h; this.mi = m; this.s = s; this.n = n; }
+    getHour() { return this.h; } getMinute() { return this.mi; } getSecond() { return this.s; } getNano() { return this.n; }
+    toSecondOfDay() { return this.h * 3600 + this.mi * 60 + this.s; } toNanoOfDay() { return BigInt(this.toSecondOfDay()) * 1000000000n + BigInt(this.n); }
+    plusSeconds(k) { var t = ((this.toSecondOfDay() + Number(k)) % 86400 + 86400) % 86400; return new LocalTime(Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60, this.n); }
+    plusMinutes(k) { return this.plusSeconds(Number(k) * 60); } plusHours(k) { return this.plusSeconds(Number(k) * 3600); } minusSeconds(k) { return this.plusSeconds(-Number(k)); } minusMinutes(k) { return this.plusMinutes(-Number(k)); } minusHours(k) { return this.plusHours(-Number(k)); }
+    withHour(h) { return LocalTime.of(h, this.mi, this.s, this.n); } withMinute(m) { return LocalTime.of(this.h, m, this.s, this.n); } withSecond(s) { return LocalTime.of(this.h, this.mi, s, this.n); }
+    compareTo(o) { return this.h !== o.h ? this.h - o.h : this.mi !== o.mi ? this.mi - o.mi : this.s !== o.s ? this.s - o.s : this.n - o.n; }
+    isBefore(o) { return this.compareTo(o) < 0; } isAfter(o) { return this.compareTo(o) > 0; } equals(o) { return o instanceof LocalTime && this.compareTo(o) === 0; } hashCode() { return Number(this.toNanoOfDay() % 2147483647n); }
+    until(o, u) { var d = Number(o.toNanoOfDay() - this.toNanoOfDay()) / 1e6; return BigInt(Math.trunc(d / UNITS[u.n])); }
+    format(f) { return f.format(this); }
+    toString() { var s = p2(this.h) + ':' + p2(this.mi); if (this.s || this.n) { s += ':' + p2(this.s); if (this.n) { var f = String(this.n).padStart(9, '0'); f = f.slice(0, 3) === f.slice(3, 6) + '' && false ? f : (/^\d{3}000000$/.test(f) ? f.slice(0, 3) : /^\d{6}000$/.test(f) ? f.slice(0, 6) : f); s += '.' + f; } } return s; }
+  }
+  LocalTime.$n = 'LocalTime'; LocalTime.$jn = 'java.time.LocalTime';
+  LocalTime.of = function (h, m, s, n) { if (h < 0 || h > 23) throw new $.DateTimeException('Invalid value for HourOfDay (valid values 0 - 23): ' + h); if (m < 0 || m > 59) throw new $.DateTimeException('Invalid value for MinuteOfHour (valid values 0 - 59): ' + m); s = s || 0; if (s < 0 || s > 59) throw new $.DateTimeException('Invalid value for SecondOfMinute (valid values 0 - 59): ' + s); return new LocalTime(h, m, s, n || 0); };
+  LocalTime.ofSecondOfDay = function (k) { k = Number(k); return new LocalTime(Math.floor(k / 3600), Math.floor(k / 60) % 60, k % 60, 0); };
+  LocalTime.now = function () { var t = new Date(); return new LocalTime(t.getHours(), t.getMinutes(), t.getSeconds(), t.getMilliseconds() * 1000000); };
+  LocalTime.parse = function (s, f) { if (f) return f.parse(s, 't'); var m = /^(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?$/.exec(s); if (!m) throw new $.DateTimeParseException("Text '" + s + "' could not be parsed at index 0"); return LocalTime.of(+m[1], +m[2], +(m[3] || 0), m[4] ? +m[4].padEnd(9, '0') : 0); };
+  LocalTime.MIDNIGHT = LocalTime.MIN = new LocalTime(0, 0, 0, 0); LocalTime.NOON = new LocalTime(12, 0, 0, 0); LocalTime.MAX = new LocalTime(23, 59, 59, 999999999);
+  class LocalDateTime extends JObject {
+    constructor(d, t) { super(); this.dt = d; this.t = t; }
+    toLocalDate() { return this.dt; } toLocalTime() { return this.t; }
+    getYear() { return this.dt.y; } getMonthValue() { return this.dt.m; } getMonth() { return this.dt.getMonth(); } getDayOfMonth() { return this.dt.d; } getDayOfWeek() { return this.dt.getDayOfWeek(); } getDayOfYear() { return this.dt.getDayOfYear(); }
+    getHour() { return this.t.h; } getMinute() { return this.t.mi; } getSecond() { return this.t.s; } getNano() { return this.t.n; }
+    plusSecs(k) { var tot = this.t.toSecondOfDay() + k, dd = Math.floor(tot / 86400), r = tot - dd * 86400; return new LocalDateTime(this.dt.plusDays(dd), new LocalTime(Math.floor(r / 3600), Math.floor(r / 60) % 60, r % 60, this.t.n)); }
+    plusSeconds(k) { return this.plusSecs(Number(k)); } plusMinutes(k) { return this.plusSecs(Number(k) * 60); } plusHours(k) { return this.plusSecs(Number(k) * 3600); } minusSeconds(k) { return this.plusSeconds(-Number(k)); } minusMinutes(k) { return this.plusMinutes(-Number(k)); } minusHours(k) { return this.plusHours(-Number(k)); }
+    plusDays(k) { return new LocalDateTime(this.dt.plusDays(k), this.t); } minusDays(k) { return this.plusDays(-Number(k)); } plusWeeks(k) { return new LocalDateTime(this.dt.plusWeeks(k), this.t); } plusMonths(k) { return new LocalDateTime(this.dt.plusMonths(k), this.t); } minusMonths(k) { return this.plusMonths(-Number(k)); } plusYears(k) { return new LocalDateTime(this.dt.plusYears(k), this.t); } minusYears(k) { return this.plusYears(-Number(k)); }
+    plus(n, u) { if (u === undefined) return this.plusSecs(Math.trunc(Number(n.ms) / 1000)); switch (u.n) { case 'SECONDS': return this.plusSeconds(n); case 'MINUTES': return this.plusMinutes(n); case 'HOURS': return this.plusHours(n); default: return new LocalDateTime(this.dt.plus(n, u), this.t); } }
+    minus(n, u) { return u === undefined ? this.plusSecs(-Math.trunc(Number(n.ms) / 1000)) : this.plus(-Number(n), u); }
+    withHour(h) { return new LocalDateTime(this.dt, this.t.withHour(h)); } withMinute(m) { return new LocalDateTime(this.dt, this.t.withMinute(m)); } withSecond(s) { return new LocalDateTime(this.dt, this.t.withSecond(s)); }
+    compareTo(o) { var c = this.dt.compareTo(o.dt); return c !== 0 ? c : this.t.compareTo(o.t); } isBefore(o) { return this.compareTo(o) < 0; } isAfter(o) { return this.compareTo(o) > 0; } isEqual(o) { return this.compareTo(o) === 0; }
+    equals(o) { return o instanceof LocalDateTime && this.compareTo(o) === 0; } hashCode() { return this.dt.hashCode() ^ this.t.hashCode(); }
+    ms() { return Number(this.dt.toEpochDay()) * 86400000 + Math.floor(Number(this.t.toNanoOfDay()) / 1e6); }
+    until(o, u) { if (u.n === 'MONTHS' || u.n === 'YEARS' || u.n === 'DECADES') { var a = this.dt, b = o.dt; if (b.compareTo(a) > 0 && o.t.compareTo(this.t) < 0) b = b.minusDays(1); else if (b.compareTo(a) < 0 && o.t.compareTo(this.t) > 0) b = b.plusDays(1); return a.until(b, u); } return BigInt(Math.trunc((o.ms() - this.ms()) / UNITS[u.n])); }
+    format(f) { return f.format(this); } toString() { return this.dt.toString() + 'T' + this.t.toString(); }
+  }
+  LocalDateTime.$n = 'LocalDateTime'; LocalDateTime.$jn = 'java.time.LocalDateTime';
+  LocalDateTime.of = function (a, b, c, d, e, f) { if (a instanceof LocalDate) return new LocalDateTime(a, b); return new LocalDateTime(LocalDate.of(a, b, c), LocalTime.of(d || 0, e || 0, f || 0, 0)); };
+  LocalDateTime.now = function () { return new LocalDateTime(LocalDate.now(), LocalTime.now()); };
+  LocalDateTime.parse = function (s, f) { if (f) return f.parse(s, 'dt'); var i = s.indexOf('T'); if (i < 0) throw new $.DateTimeParseException("Text '" + s + "' could not be parsed at index " + Math.min(10, s.length)); return new LocalDateTime(LocalDate.parse(s.slice(0, i)), LocalTime.parse(s.slice(i + 1))); };
+  class Duration extends JObject {
+    constructor(ms) { super(); this.ms = ms; }
+    toMillis() { return BigInt(Math.trunc(this.ms)); } toSeconds() { return BigInt(Math.floor(this.ms / 1000)); } getSeconds() { return this.toSeconds(); } toMinutes() { return BigInt(Math.trunc(this.ms / 60000)); } toHours() { return BigInt(Math.trunc(this.ms / 3600000)); } toDays() { return BigInt(Math.trunc(this.ms / 86400000)); }
+    toNanos() { return BigInt(Math.round(this.ms * 1e6)); } getNano() { return Math.round((this.ms - Math.floor(this.ms / 1000) * 1000) * 1e6); }
+    toMinutesPart() { return Math.trunc(this.ms / 60000) % 60; } toHoursPart() { return Math.trunc(this.ms / 3600000) % 24; } toSecondsPart() { return Math.trunc(this.ms / 1000) % 60; } toMillisPart() { return Math.trunc(this.ms) % 1000; } toDaysPart() { return BigInt(Math.trunc(this.ms / 86400000)); }
+    plus(o) { return new Duration(this.ms + o.ms); } minus(o) { return new Duration(this.ms - o.ms); }
+    plusSeconds(k) { return new Duration(this.ms + Number(k) * 1000); } plusMinutes(k) { return new Duration(this.ms + Number(k) * 60000); } plusHours(k) { return new Duration(this.ms + Number(k) * 3600000); } plusMillis(k) { return new Duration(this.ms + Number(k)); } plusDays(k) { return new Duration(this.ms + Number(k) * 86400000); }
+    minusSeconds(k) { return this.plusSeconds(-Number(k)); } minusMinutes(k) { return this.plusMinutes(-Number(k)); } minusHours(k) { return this.plusHours(-Number(k)); }
+    multipliedBy(k) { return new Duration(this.ms * Number(k)); } dividedBy(k) { return new Duration(Math.trunc(this.ms / Number(k))); } negated() { return new Duration(-this.ms); } abs() { return new Duration(Math.abs(this.ms)); }
+    isZero() { return this.ms === 0; } isNegative() { return this.ms < 0; } isPositive() { return this.ms > 0; }
+    compareTo(o) { return this.ms < o.ms ? -1 : this.ms > o.ms ? 1 : 0; } equals(o) { return o instanceof Duration && o.ms === this.ms; } hashCode() { return Math.trunc(this.ms) | 0; }
+    toString() { if (this.ms === 0) return 'PT0S'; var neg = this.ms < 0, tot = Math.abs(this.ms), h = Math.floor(tot / 3600000), m = Math.floor(tot / 60000) % 60, sec = (tot % 60000) / 1000, s = 'PT'; var sg = neg ? '-' : ''; if (h) s += sg + h + 'H'; if (m) s += sg + m + 'M'; if (sec) s += sg + String(sec).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') + 'S'; return s; }
+  }
+  Duration.$n = 'Duration'; Duration.$jn = 'java.time.Duration'; Duration.ZERO = new Duration(0);
+  Duration.ofMillis = function (k) { return new Duration(Number(k)); }; Duration.ofSeconds = function (k, n) { return new Duration(Number(k) * 1000 + Number(n || 0) / 1e6); }; Duration.ofMinutes = function (k) { return new Duration(Number(k) * 60000); }; Duration.ofHours = function (k) { return new Duration(Number(k) * 3600000); }; Duration.ofDays = function (k) { return new Duration(Number(k) * 86400000); }; Duration.ofNanos = function (k) { return new Duration(Number(k) / 1e6); };
+  Duration.of = function (k, u) { return new Duration(Number(k) * UNITS[u.n]); };
+  Duration.between = function (a, b) { if (a instanceof LocalTime) return new Duration(Number(b.toNanoOfDay() - a.toNanoOfDay()) / 1e6); return new Duration(b.ms() - a.ms()); };
+  Duration.parse = function (s) { var m = /^(-)?PT(?:(-?\d+)H)?(?:(-?\d+)M)?(?:(-?\d+(?:\.\d+)?)S)?$/i.exec(s); if (!m) throw new $.DateTimeParseException("Text cannot be parsed to a Duration"); return new Duration((+(m[2] || 0) * 3600 + +(m[3] || 0) * 60 + +(m[4] || 0)) * 1000 * (m[1] ? -1 : 1)); };
+  class Period extends JObject {
+    constructor(y, m, d) { super(); this.years = y; this.months = m; this.days = d; }
+    getYears() { return this.years; } getMonths() { return this.months; } getDays() { return this.days; } toTotalMonths() { return BigInt(this.years * 12 + this.months); }
+    isZero() { return !this.years && !this.months && !this.days; } isNegative() { return this.years < 0 || this.months < 0 || this.days < 0; }
+    equals(o) { return o instanceof Period && o.years === this.years && o.months === this.months && o.days === this.days; } hashCode() { return this.years + (this.months << 8) + (this.days << 16); }
+    toString() { return this.isZero() ? 'P0D' : 'P' + (this.years ? this.years + 'Y' : '') + (this.months ? this.months + 'M' : '') + (this.days ? this.days + 'D' : ''); }
+  }
+  Period.$n = 'Period'; Period.$jn = 'java.time.Period'; Period.ZERO = new Period(0, 0, 0);
+  Period.of = function (y, m, d) { return new Period(y, m, d); }; Period.ofDays = function (d) { return new Period(0, 0, d); }; Period.ofMonths = function (m) { return new Period(0, m, 0); }; Period.ofYears = function (y) { return new Period(y, 0, 0); }; Period.ofWeeks = function (w) { return new Period(0, 0, w * 7); };
+  Period.between = function (a, b) { var tm = (b.y * 12 + b.m - 1) - (a.y * 12 + a.m - 1), dd = b.d - a.d; if (tm > 0 && dd < 0) { tm--; dd = Number(b.toEpochDay() - a.plusMonths(tm).toEpochDay()); } else if (tm < 0 && dd > 0) { tm++; dd -= b.lengthOfMonth(); } return new Period(Math.trunc(tm / 12), tm % 12, dd); };
+  // DateTimeFormatter: ký hiệu yyyy yy MM M MMM MMMM dd d HH H hh h mm ss SSS a EEE EEEE, 'literal'
+  class DateTimeFormatter extends JObject {
+    constructor(p) { super(); this.p = p; }
+    tokens() { var t = [], p = this.p, i = 0; while (i < p.length) { var c = p[i]; if (c === "'") { var e = p.indexOf("'", i + 1); if (e === i + 1) { t.push(["'", 1]); i += 2; continue; } if (e < 0) throw new $.IllegalArgumentException('Pattern ends with an incomplete string literal: ' + p); t.push([p.slice(i + 1, e), 0]); i = e + 1; } else if (/[A-Za-z]/.test(c)) { var j = i; while (j < p.length && p[j] === c) j++; t.push([c, j - i]); i = j; } else { t.push([c, 0]); i++; } } return t; }
+    format(v) {
+      var d = v instanceof LocalDateTime ? v.dt : v instanceof LocalDate ? v : null, t = v instanceof LocalDateTime ? v.t : v instanceof LocalTime ? v : null, out = '';
+      this.tokens().forEach(function (k) { var c = k[0], n = k[1]; if (n === 0 || (c === "'" && n === 1)) { out += c; return; }
+        var need = 'yuMLdEe'.indexOf(c) >= 0 ? d : t; if (!need) throw new $.DateTimeException('Unsupported field: ' + ({ y: 'YearOfEra', M: 'MonthOfYear', d: 'DayOfMonth', E: 'DayOfWeek', H: 'HourOfDay', h: 'ClockHourOfAmPm', m: 'MinuteOfHour', s: 'SecondOfMinute', S: 'NanoOfSecond', a: 'AmPmOfDay' }[c] || c));
+        switch (c) { case 'y': case 'u': out += n === 2 ? p2(d.y % 100) : String(d.y).padStart(n, '0'); break; case 'M': case 'L': out += n >= 4 ? cap(MON[d.m - 1]) : n === 3 ? cap(MON[d.m - 1]).slice(0, 3) : String(d.m).padStart(n, '0'); break;
+          case 'd': out += String(d.d).padStart(n, '0'); break; case 'E': out += n >= 4 ? cap(d.getDayOfWeek().n) : cap(d.getDayOfWeek().n).slice(0, 3); break;
+          case 'H': out += String(t.h).padStart(n, '0'); break; case 'h': out += String(t.h % 12 === 0 ? 12 : t.h % 12).padStart(n, '0'); break; case 'm': out += String(t.mi).padStart(n, '0'); break; case 's': out += String(t.s).padStart(n, '0'); break;
+          case 'S': out += String(t.n).padStart(9, '0').slice(0, n); break; case 'a': out += t.h < 12 ? 'AM' : 'PM'; break; default: throw new $.IllegalArgumentException('Unknown pattern letter: ' + c); } });
+      return out;
+    }
+    parse(s, kind) {
+      var re = '', names = [], toks = this.tokens();
+      toks.forEach(function (k) { var c = k[0], n = k[1]; if (n === 0 || (c === "'" && n === 1)) { re += c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return; } if (c === 'M' && n >= 3) { re += '([A-Za-z]+)'; } else if (c === 'a') re += '(AM|PM)'; else re += '(\\d{' + (n === 1 ? '1,9' : n) + '})'; names.push(k); });
+      var m = new RegExp('^' + re + '$').exec(s); if (!m) throw new $.DateTimeParseException("Text '" + s + "' could not be parsed at index 0");
+      var y = 1970, mo = 1, d = 1, h = 0, mi = 0, se = 0, pm = null, ns = 0;
+      names.forEach(function (k, i) { var v = m[i + 1], c = k[0], n = k[1]; switch (c) { case 'y': case 'u': y = n === 2 ? 2000 + +v : +v; break; case 'M': mo = n >= 3 ? MON.findIndex(function (x) { return cap(x).slice(0, n >= 4 ? 99 : 3) === v; }) + 1 : +v; break; case 'd': d = +v; break; case 'H': h = +v; break; case 'h': h = +v % 12; break; case 'm': mi = +v; break; case 's': se = +v; break; case 'S': ns = +v.padEnd(9, '0'); break; case 'a': pm = v === 'PM'; } });
+      if (pm !== null && toks.some(function (k) { return k[0] === 'h'; })) h += pm ? 12 : 0;
+      try { var D = kind === 't' ? null : LocalDate.of(y, mo, d), T = kind === 'd' ? null : LocalTime.of(h, mi, se, ns); return kind === 'd' ? D : kind === 't' ? T : new LocalDateTime(D, T); } catch (e) { throw new $.DateTimeParseException("Text '" + s + "' could not be parsed: " + e.getMessage()); }
+    }
+    toString() { return this.p; }
+  }
+  function cap(s) { return s[0] + s.slice(1).toLowerCase(); }
+  DateTimeFormatter.$n = 'DateTimeFormatter'; DateTimeFormatter.$jn = 'java.time.format.DateTimeFormatter';
+  DateTimeFormatter.ofPattern = function (p) { var f = new DateTimeFormatter(p); f.tokens(); return f; };
+  DateTimeFormatter.ISO_LOCAL_DATE = { format: function (v) { return (v.toLocalDate ? v.toLocalDate() : v).toString(); }, parse: function (s) { return LocalDate.parse(s); } };
+  DateTimeFormatter.ISO_LOCAL_TIME = { format: function (v) { return (v.toLocalTime ? v.toLocalTime() : v).toString(); }, parse: function (s) { return LocalTime.parse(s); } };
+  DateTimeFormatter.ISO_LOCAL_DATE_TIME = { format: function (v) { return v.toString(); }, parse: function (s) { return LocalDateTime.parse(s); } };
+  DateTimeFormatter.ISO_DATE = DateTimeFormatter.ISO_LOCAL_DATE; DateTimeFormatter.ISO_DATE_TIME = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
+  $.LocalDate = LocalDate; $.LocalTime = LocalTime; $.LocalDateTime = LocalDateTime; $.Duration = Duration; $.Period = Period; $.DateTimeFormatter = DateTimeFormatter;
+  // ─── Vòng 8: java.util.concurrent — CompletableFuture + ReentrantLock/Condition/Semaphore/CountDownLatch + TimeUnit ───
+  // Luồng chạy hợp tác (rt4): mỗi luồng là một job chạy-đến-hết trong hàng đợi _tq, không treo giữa chừng được.
+  // Lệnh chặn (get/join/await/acquire/lock...) vì thế CHẠY các luồng đang chờ ngay tại chỗ (runUntil) cho tới khi điều kiện thoả.
+  // Thời gian là ẢO: khi hết luồng để chạy mà điều kiện chưa thoả thì lệnh có hạn chờ trả false/ném TimeoutException,
+  // lệnh không hạn chờ dừng bằng thông báo giới hạn thời gian (JVM thật sẽ treo). Hai luồng đá qua đá lại nhiều lần (ping-pong) cần
+  // treo/tiếp tục giữa chừng nên chưa hỗ trợ và rơi vào lỗi nói trên.
+  var _MAIN = { nm: 'main' }, _timers = [], _tseq = 0, _vnow = 0, _worker = null, MAXL = 9223372036854775807n, MINL = -9223372036854775808n;
+  function curT() { return _current || _MAIN; }
+  function chkInt() { if (_current && _current._interrupted) { _current._interrupted = false; throw new $.InterruptedException(); } }
+  function nsOf(t, u) { var n = typeof t === 'bigint' ? Number(t) : +t; return u && u.ns ? n * Number(u.ns) : n * 1e6; }
+  // JDK thật treo mãi khi bị chặn vĩnh viễn → giống vòng lặp vô hạn: dừng bằng đúng thông báo giới hạn thời gian chạy của dự án (không bịa lỗi Java).
+  function blocked() { throw new $.Halt('Vượt quá thời gian chạy cho phép (' + ($.limit / 1000) + 's)', 124); }
+  function addTimer(delay, fn) { _timers.push({ at: _vnow + delay, seq: _tseq++, fn: fn }); _timers.sort(function (a, b) { return a.at - b.at || a.seq - b.seq; }); }
+  // Chạy các luồng/timer đang chờ cho tới khi pred() đúng; limit = số ns ảo tối đa được chờ (undefined = vô hạn).
+  function runUntil(pred, limit) {
+    var end = limit === undefined ? Infinity : _vnow + limit, guard = 1000000;
+    while (!pred() && guard-- > 0) {
+      if (_tq.length) { var job = _tq.shift(); if (job) job(); }
+      else if (_timers.length && _timers[0].at <= end) { var t = _timers.shift(); if (t.at > _vnow) _vnow = t.at; t.fn(); }
+      else break;
+    }
+    var ok = pred();
+    if (!ok && limit !== undefined && end > _vnow) _vnow = end;
+    return ok;
+  }
+  ['Future', 'CompletionStage', 'Executor', 'Lock', 'Condition'].forEach(function (n) { var o = {}; o[n] = class { }; $[n] = o[n]; $[n].$n = n; });
+  function reg(C, n, pkg, ifs) { C.$n = n; C.$jn = pkg + '.' + n; if (ifs) C.$i = ifs; $[n] = C; }
+
+  // ── TimeUnit ──
+  class TimeUnit extends JObject {
+    constructor(nm, o, ns) { super(); this.nm = nm; this.o = o; this.ns = BigInt(ns); }
+    name() { return this.nm; } toString() { return this.nm; } ordinal() { return this.o; } compareTo(x) { return this.o - x.o; }
+    cv(d, div) { var r = BigInt(d) * this.ns / div; return r > MAXL ? MAXL : r < MINL ? MINL : r; }
+    toNanos(d) { return this.cv(d, 1n); } toMicros(d) { return this.cv(d, 1000n); } toMillis(d) { return this.cv(d, 1000000n); }
+    toSeconds(d) { return this.cv(d, 1000000000n); } toMinutes(d) { return this.cv(d, 60000000000n); } toHours(d) { return this.cv(d, 3600000000000n); } toDays(d) { return this.cv(d, 86400000000000n); }
+    convert(d, u) { var r = BigInt(d) * u.ns / this.ns; return r > MAXL ? MAXL : r < MINL ? MINL : r; }
+    sleep(d) { chkInt(); }
+  }
+  var TUS = [['NANOSECONDS', 1], ['MICROSECONDS', 1e3], ['MILLISECONDS', 1e6], ['SECONDS', 1e9], ['MINUTES', 6e10], ['HOURS', 3.6e12], ['DAYS', 8.64e13]].map(function (d, i) { return new TimeUnit(d[0], i, BigInt(d[1])); });
+  TUS.forEach(function (u) { TimeUnit[u.nm] = u; });
+  TimeUnit.values = function () { return $.ta(TUS.slice(), 'TimeUnit[]'); };
+  TimeUnit.valueOf = function (s) { for (var i = 0; i < TUS.length; i++) if (TUS[i].nm === s) return TUS[i]; throw new $.IllegalArgumentException('No enum constant java.util.concurrent.TimeUnit.' + s); };
+  reg(TimeUnit, 'TimeUnit', 'java.util.concurrent');
+
+  // ── ReentrantLock + Condition ──
+  class ReentrantLock extends JObject {
+    constructor(fair) { super(); this.fair = !!fair; this.owner = null; this.holds = 0; }
+    lock() { lockAcq(this, false); }
+    lockInterruptibly() { chkInt(); lockAcq(this, false); }
+    tryLock(t, u) {
+      var me = curT();
+      if (this.owner === null || this.owner === me) { lockAcq(this, false); return true; }
+      if (arguments.length >= 2) { chkInt(); return lockAcq(this, true, nsOf(t, u)); }
+      return false;
+    }
+    unlock() { if (this.owner !== curT()) throw new $.IllegalMonitorStateException(); if (--this.holds === 0) this.owner = null; }
+    newCondition() { return new Cond(this); }
+    isLocked() { return this.owner !== null; }
+    isHeldByCurrentThread() { return this.owner === curT(); }
+    getHoldCount() { return this.owner === curT() ? this.holds : 0; }
+    isFair() { return this.fair; }
+    hasQueuedThreads() { return false; } getQueueLength() { return 0; }
+    toString() { return 'java.util.concurrent.locks.ReentrantLock@' + hex(this.hashCode()) + (this.owner === null ? '[Unlocked]' : '[Locked by thread ' + (this.owner === _MAIN ? 'main' : this.owner.nm) + ']'); }
+  }
+  function lockAcq(l, timed, limit) {
+    var me = curT();
+    if (l.owner === me) { l.holds++; return true; }
+    if (l.owner !== null && !runUntil(function () { return l.owner === null; }, timed ? limit : undefined)) { if (timed) return false; blocked(); }
+    l.owner = me; l.holds = 1; return true;
+  }
+  class Cond extends JObject {
+    constructor(l) { super(); this.l = l; this.w = []; }
+    // await(): chờ không hạn; await(time, unit): trả boolean; awaitNanos(n): trả nanos còn lại (BigInt)
+    wait1(timed, limit) {
+      var l = this.l, me = curT(), w = { sig: false }, self = this;
+      if (l.owner !== me) throw new $.IllegalMonitorStateException();
+      chkInt();
+      this.w.push(w);
+      var saved = l.holds; l.owner = null; l.holds = 0;
+      var ok = runUntil(function () { return w.sig; }, timed ? limit : undefined);
+      if (!ok) { var i = self.w.indexOf(w); if (i >= 0) self.w.splice(i, 1); }
+      if (l.owner !== null) runUntil(function () { return l.owner === null; });
+      if (l.owner !== null) blocked();
+      l.owner = me; l.holds = saved;
+      if (!ok && !timed) blocked();
+      return ok;
+    }
+    signal() { if (this.l.owner !== curT()) throw new $.IllegalMonitorStateException(); var w = this.w.shift(); if (w) w.sig = true; }
+    signalAll() { if (this.l.owner !== curT()) throw new $.IllegalMonitorStateException(); var a = this.w.splice(0); for (var i = 0; i < a.length; i++) a[i].sig = true; }
+    awaitUninterruptibly() { this.wait1(false); }
+    awaitNanos(n) { var b = BigInt(n); return this.wait1(true, Number(b)) ? (b > 1n ? b - 1n : 1n) : 0n; }
+    awaitUntil(d) { var ms = d && typeof d.getTime === 'function' ? Number(d.getTime()) - Date.now() : 0; return this.wait1(true, Math.max(0, ms) * 1e6); }
+  }
+  Cond.prototype.await = function (t, u) { return arguments.length >= 2 ? this.wait1(true, nsOf(t, u)) : void this.wait1(false); };
+  Cond.prototype.await$ = Cond.prototype.await;
+  reg(ReentrantLock, 'ReentrantLock', 'java.util.concurrent.locks', [$.Lock]);
+  Cond.$n = 'ConditionObject'; Cond.$jn = 'java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject'; Cond.$i = [$.Condition]; // $.Condition giữ là interface
+
+  // ── Semaphore ──
+  class Semaphore extends JObject {
+    constructor(p, fair) { super(); this.p = Number(p); this.fair = !!fair; }
+    acq(n, timed, limit) {
+      if (n < 0) throw new $.IllegalArgumentException();
+      var s = this;
+      if (s.p < n && !runUntil(function () { return s.p >= n; }, timed ? limit : undefined)) { if (timed) return false; blocked(); }
+      s.p -= n; return true;
+    }
+    acquire(n) { chkInt(); this.acq(n === undefined ? 1 : Number(n), false); }
+    acquireUninterruptibly(n) { this.acq(n === undefined ? 1 : Number(n), false); }
+    tryAcquire(a, b, c) {
+      var k = arguments.length;
+      if (k === 0 || k === 1) { var n = k ? Number(a) : 1; if (n < 0) throw new $.IllegalArgumentException(); if (this.p >= n) { this.p -= n; return true; } return false; }
+      chkInt();
+      return k === 2 ? this.acq(1, true, nsOf(a, b)) : this.acq(Number(a), true, nsOf(b, c));
+    }
+    release(n) { n = n === undefined ? 1 : Number(n); if (n < 0) throw new $.IllegalArgumentException(); this.p += n; }
+    availablePermits() { return this.p; }
+    drainPermits() { var r = this.p; this.p = 0; return r; }
+    reducePermits(n) { n = Number(n); if (n < 0) throw new $.IllegalArgumentException(); this.p -= n; }
+    isFair() { return this.fair; } hasQueuedThreads() { return false; } getQueueLength() { return 0; }
+    toString() { return 'java.util.concurrent.Semaphore@' + hex(this.hashCode()) + '[Permits = ' + this.p + ']'; }
+  }
+  reg(Semaphore, 'Semaphore', 'java.util.concurrent');
+
+  // ── CountDownLatch ──
+  class CountDownLatch extends JObject {
+    constructor(c) { super(); c = Number(c); if (c < 0) throw new $.IllegalArgumentException('count < 0'); this.c = c; }
+    countDown() { if (this.c > 0) this.c--; }
+    getCount() { return BigInt(this.c); }
+    toString() { return 'java.util.concurrent.CountDownLatch@' + hex(this.hashCode()) + '[Count = ' + this.c + ']'; }
+  }
+  CountDownLatch.prototype.await = function (t, u) {
+    chkInt();
+    var s = this, timed = arguments.length >= 2;
+    var ok = s.c === 0 || runUntil(function () { return s.c === 0; }, timed ? nsOf(t, u) : undefined);
+    if (!ok && !timed) blocked();
+    return timed ? ok : undefined;
+  };
+  CountDownLatch.prototype.await$ = CountDownLatch.prototype.await;
+  reg(CountDownLatch, 'CountDownLatch', 'java.util.concurrent');
+
+  // ── CompletableFuture ──
+  // Kết quả lưu ở val (giá trị) / ex (Throwable). Khác biệt "thô" và "bọc": completeExceptionally/failedFuture lưu NGUYÊN ex;
+  // lỗi ném trong supplyAsync/thenApply... và lỗi lan sang bước phụ thuộc thì được bọc CompletionException (đúng JDK).
+  class CompletableFuture extends JObject {
+    constructor() { super(); this.done = false; this.val = null; this.ex = null; this.cbs = []; }
+    isDone() { return this.done; }
+    isCompletedExceptionally() { return this.done && this.ex !== null; }
+    isCancelled() { return this.done && this.ex instanceof $.CancellationException; }
+    complete(v) { return cfDone(this, v, null); }
+    completeExceptionally(t) { if (t == null) throw new $.NullPointerException(); return cfDone(this, null, t); }
+    cancel() { return cfDone(this, null, new $.CancellationException()) || this.isCancelled(); }
+    join() {
+      var s = this; if (!s.done && !runUntil(function () { return s.done; })) blocked();
+      return rpJoin(s);
+    }
+    get(t, u) {
+      chkInt();
+      var s = this, timed = arguments.length >= 2;
+      if (!s.done && !runUntil(function () { return s.done; }, timed ? nsOf(t, u) : undefined)) { if (timed) throw new $.TimeoutException(); blocked(); }
+      var x = s.ex;
+      if (x === null) return s.val;
+      if (x instanceof $.CancellationException) throw x;
+      if (x instanceof $.CompletionException && x.getCause() !== null) x = x.getCause();
+      throw new $.ExecutionException(x);
+    }
+    getNow(d) { return this.done ? rpJoin(this) : d; }
+    exceptionally(f) {
+      var s = this, d = new CompletableFuture();
+      onDone(s, function () { if (s.ex === null) cfDone(d, s.val, null); else { try { cfDone(d, f.apply(s.ex), null); } catch (e) { fail(d, e); } } });
+      return d;
+    }
+    orTimeout(t, u) { var f = this; if (!f.done) addTimer(nsOf(t, u), function () { cfDone(f, null, new $.TimeoutException()); }); return f; }
+    completeOnTimeout(v, t, u) { var f = this; if (!f.done) addTimer(nsOf(t, u), function () { cfDone(f, v, null); }); return f; }
+    toCompletableFuture() { return this; }
+    getNumberOfDependents() { return this.cbs.length; }
+    toString() { return 'java.util.concurrent.CompletableFuture@' + hex(this.hashCode()) + '[' + (this.done ? (this.ex === null ? 'Completed normally' : 'Completed exceptionally: ' + this.ex) : (this.cbs.length ? 'Not completed, ' + this.cbs.length + ' dependents' : 'Not completed')) + ']'; }
+  }
+  var CF = CompletableFuture;
+  function cfDone(f, v, ex) {
+    if (f.done) return false;
+    f.done = true; f.val = v === undefined ? null : v; f.ex = ex || null;
+    var cbs = f.cbs; f.cbs = [];
+    for (var i = 0; i < cbs.length; i++) cbs[i]();
+    return true;
+  }
+  function onDone(f, cb) { if (f.done) cb(); else f.cbs.push(cb); }
+  function wrapEx(t) { return t instanceof $.CompletionException ? t : new $.CompletionException(t); }
+  function fail(d, e) { var t = $.exc(e); if (!(t instanceof $.Throwable)) throw t; cfDone(d, null, wrapEx(t)); }
+  function rpJoin(f) { var x = f.ex; if (x === null) return f.val; if (x instanceof $.CancellationException || x instanceof $.CompletionException) throw x; throw new $.CompletionException(x); }
+  function worker() { if (!_worker) { _worker = new _ThreadX(null, 'ForkJoinPool.commonPool-worker-1'); _worker.daemon = true; } return _worker; }
+  function runIn(async, exe, task) {
+    if (!async) { task(); return; }
+    if (exe) { exe.execute($.L(task)); return; }
+    _tq.push(function () { var prev = _current; _current = worker(); try { task(); } finally { _current = prev; } });
+  }
+  // nguồn s xong → nếu lỗi thì bước phụ thuộc d lỗi theo (bọc), nếu ổn thì chạy ok(giá trị) (có thể ở luồng/executor khác)
+  function relay(s, d, ok, async, exe) {
+    onDone(s, function () {
+      if (s.ex !== null) { cfDone(d, null, wrapEx(s.ex)); return; }
+      runIn(async, exe, function () { try { ok(s.val); } catch (e) { fail(d, e); } });
+    });
+  }
+  function both(s, o, d, ok, async, exe) {
+    if (o == null) throw new $.NullPointerException();
+    onDone(s, function () { onDone(o, function () {
+      var x = s.ex !== null ? s.ex : o.ex;
+      if (x !== null) { cfDone(d, null, wrapEx(x)); return; }
+      runIn(async, exe, function () { try { ok(s.val, o.val); } catch (e) { fail(d, e); } });
+    }); });
+  }
+  function either(s, o, d, ok, async, exe) {
+    if (o == null) throw new $.NullPointerException();
+    var fired = false;
+    function h(x) { return function () {
+      if (fired) return; fired = true;
+      if (x.ex !== null) { cfDone(d, null, wrapEx(x.ex)); return; }
+      runIn(async, exe, function () { try { ok(x.val); } catch (e) { fail(d, e); } });
+    }; }
+    onDone(s, h(s)); onDone(o, h(o));
+  }
+  function defStage(name, n, impl) {
+    CF.prototype[name] = function () { var d = new CF(); impl(this, arguments, d, false, null); return d; };
+    CF.prototype[name + 'Async'] = function () { var d = new CF(), a = arguments; impl(this, a, d, true, a.length > n ? a[n] : null); return d; };
+  }
+  defStage('thenApply', 1, function (s, a, d, as, e) { relay(s, d, function (v) { cfDone(d, a[0].apply(v), null); }, as, e); });
+  defStage('thenAccept', 1, function (s, a, d, as, e) { relay(s, d, function (v) { a[0].accept(v); cfDone(d, null, null); }, as, e); });
+  defStage('thenRun', 1, function (s, a, d, as, e) { relay(s, d, function () { a[0].run(); cfDone(d, null, null); }, as, e); });
+  defStage('thenCompose', 1, function (s, a, d, as, e) {
+    relay(s, d, function (v) {
+      var r = a[0].apply(v); if (r == null) throw new $.NullPointerException();
+      onDone(r, function () { if (r.ex !== null) cfDone(d, null, wrapEx(r.ex)); else cfDone(d, r.val, null); });
+    }, as, e);
+  });
+  defStage('thenCombine', 2, function (s, a, d, as, e) { both(s, a[0], d, function (x, y) { cfDone(d, a[1].apply(x, y), null); }, as, e); });
+  defStage('thenAcceptBoth', 2, function (s, a, d, as, e) { both(s, a[0], d, function (x, y) { a[1].accept(x, y); cfDone(d, null, null); }, as, e); });
+  defStage('runAfterBoth', 2, function (s, a, d, as, e) { both(s, a[0], d, function () { a[1].run(); cfDone(d, null, null); }, as, e); });
+  defStage('applyToEither', 2, function (s, a, d, as, e) { either(s, a[0], d, function (v) { cfDone(d, a[1].apply(v), null); }, as, e); });
+  defStage('acceptEither', 2, function (s, a, d, as, e) { either(s, a[0], d, function (v) { a[1].accept(v); cfDone(d, null, null); }, as, e); });
+  defStage('runAfterEither', 2, function (s, a, d, as, e) { either(s, a[0], d, function () { a[1].run(); cfDone(d, null, null); }, as, e); });
+  defStage('handle', 1, function (s, a, d, as, e) {
+    onDone(s, function () { runIn(as, e, function () { try { cfDone(d, a[0].apply(s.ex === null ? s.val : null, s.ex), null); } catch (x) { fail(d, x); } }); });
+  });
+  defStage('whenComplete', 1, function (s, a, d, as, e) {
+    onDone(s, function () { runIn(as, e, function () {
+      var err = null;
+      try { a[0].accept(s.ex === null ? s.val : null, s.ex); } catch (x) { err = $.exc(x); if (!(err instanceof $.Throwable)) throw err; }
+      if (s.ex !== null) cfDone(d, null, wrapEx(s.ex));
+      else if (err !== null) cfDone(d, null, wrapEx(err));
+      else cfDone(d, s.val, null);
+    }); });
+  });
+  CF.supplyAsync = function (sup, exe) {
+    if (sup == null) throw new $.NullPointerException();
+    var d = new CF(); runIn(true, exe, function () { try { cfDone(d, sup.get(), null); } catch (e) { fail(d, e); } }); return d;
+  };
+  CF.runAsync = function (r, exe) {
+    if (r == null) throw new $.NullPointerException();
+    var d = new CF(); runIn(true, exe, function () { try { r.run(); cfDone(d, null, null); } catch (e) { fail(d, e); } }); return d;
+  };
+  CF.completedFuture = function (v) { var d = new CF(); cfDone(d, v, null); return d; };
+  CF.failedFuture = function (t) { if (t == null) throw new $.NullPointerException(); var d = new CF(); cfDone(d, null, t); return d; };
+  function cfArgs(a) { return a.length === 1 && Array.isArray(a[0]) ? a[0] : Array.prototype.slice.call(a); }
+  CF.allOf = function () {
+    var fs = cfArgs(arguments), d = new CF(), left = fs.length;
+    if (!left) { cfDone(d, null, null); return d; }
+    fs.forEach(function (f) { onDone(f, function () {
+      if (--left > 0) return;
+      for (var i = 0; i < fs.length; i++) if (fs[i].ex !== null) { cfDone(d, null, wrapEx(fs[i].ex)); return; }
+      cfDone(d, null, null);
+    }); });
+    return d;
+  };
+  CF.anyOf = function () {
+    var fs = cfArgs(arguments), d = new CF();
+    fs.forEach(function (f) { onDone(f, function () { if (f.ex !== null) cfDone(d, null, wrapEx(f.ex)); else cfDone(d, f.val, null); }); });
+    return d;
+  };
+  reg(CF, 'CompletableFuture', 'java.util.concurrent', [$.Future, $.CompletionStage]);
   return $;
 }
   root.JavaRuntime = { create: createJavaRuntime, source: createJavaRuntime.toString() };

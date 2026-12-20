@@ -117,7 +117,7 @@
         err('không tìm thấy biến "' + n.n + '"', n);
       }
       if (n.k === 'field') {
-        var e = ex(n); if (e.ref) err('không thể gán cho ' + n.n, n);
+        var e = fieldE(n); if (e.ref) err('không thể gán cho ' + n.n, n);
         var m = /^(.*)\.([\w$]+)$/.exec(e.c); if (!m || simple(m[1]) || /^\$th|^this/.test(m[1])) return { get: e.c, set: function (x) { return '(' + e.c + ' = ' + x + ')'; }, t: e.t };
         var tm = newTmp(); return { pre: tm + ' = ' + m[1], get: tm + '.' + m[2], set: function (x) { return '(' + tm + '.' + m[2] + ' = ' + x + ')'; }, t: e.t };
       }

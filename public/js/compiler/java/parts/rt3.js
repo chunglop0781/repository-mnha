@@ -120,7 +120,65 @@
     addExact: function (a, b) { if (typeof a === 'bigint') { var r = a + b; if (r !== BigInt.asIntN(64, r)) throw ovf('long overflow'); return r; } var s = a + b; if (s !== (s | 0)) throw ovf('integer overflow'); return s; },
     subtractExact: function (a, b) { if (typeof a === 'bigint') { var r = a - b; if (r !== BigInt.asIntN(64, r)) throw ovf('long overflow'); return r; } var s = a - b; if (s !== (s | 0)) throw ovf('integer overflow'); return s; },
     multiplyExact: function (a, b) { if (typeof a === 'bigint') { var r = a * b; if (r !== BigInt.asIntN(64, r)) throw ovf('long overflow'); return r; } var s = a * b; if (s !== (s | 0)) throw ovf('integer overflow'); return s; },
-    toIntExact: function (a) { if (a !== BigInt.asIntN(32, a)) throw ovf('integer overflow'); return Number(a); }, negateExact: function (a) { return typeof a === 'bigint' ? -a : -a | 0; }, incrementExact: function (a) { return $.Math.addExact(a, typeof a === 'bigint' ? 1n : 1); }
+    toIntExact: function (a) { if (a !== BigInt.asIntN(32, a)) throw ovf('integer overflow'); return Number(a); },
+    negateExact: function (a) { return typeof a === 'bigint' ? -a : -a | 0; },
+    incrementExact: function (a) { return $.Math.addExact(a, typeof a === 'bigint' ? 1n : 1); },
+    decrementExact: function (a) { return $.Math.subtractExact(a, typeof a === 'bigint' ? 1n : 1); },
+    ceilDiv: function (a, b) {
+      if (typeof a === 'bigint') {
+        if (b === 0n) throw ovf('/ by zero');
+        var q = a / b;
+        return (a % b !== 0n && ((a > 0n) === (b > 0n))) ? q + 1n : q;
+      }
+      if (b === 0) throw ovf('/ by zero');
+      return Math.ceil(a / b) | 0;
+    },
+    ceilMod: function (a, b) {
+      if (typeof a === 'bigint') {
+        if (b === 0n) throw ovf('/ by zero');
+        return a - $.Math.ceilDiv(a, b) * b;
+      }
+      if (b === 0) throw ovf('/ by zero');
+      return a - $.Math.ceilDiv(a, b) * b;
+    },
+    absExact: function (a) {
+      if (typeof a === 'bigint') {
+        if (a === -9223372036854775808n) throw ovf('long overflow');
+        return a < 0n ? -a : a;
+      }
+      if (a === -2147483648) throw ovf('integer overflow');
+      return a < 0 ? -a | 0 : a;
+    },
+    multiplyHigh: function (x, y) {
+      x = BigInt(x); y = BigInt(y);
+      // signed 64x64 -> high 64 bits
+      var r = x * y;
+      return BigInt.asIntN(64, r >> 64n);
+    },
+    clamp: function (v, lo, hi) {
+      if (typeof v === 'bigint' || typeof lo === 'bigint' || typeof hi === 'bigint') {
+        v = BigInt(v); lo = BigInt(lo); hi = BigInt(hi);
+        if (lo > hi) throw new $.IllegalArgumentException(String(lo) + ' > ' + String(hi));
+        return v < lo ? lo : v > hi ? hi : v;
+      }
+      v = +v; lo = +lo; hi = +hi;
+      if (lo > hi) throw new $.IllegalArgumentException(lo + ' > ' + hi);
+      return v < lo ? lo : v > hi ? hi : v;
+    },
+    getExponent: function (d) {
+      d = +d;
+      if (d !== d || Math.abs(d) === Infinity) return 1024; // Double.MAX_EXPONENT + 1 style for specials approx
+      if (d === 0) return -1023;
+      return Math.floor(Math.log2(Math.abs(d)));
+    },
+    ulp: function (x) { return Math.ulp ? Math.ulp(+x) : (function (d) { d = +d; if (d !== d || Math.abs(d) === Infinity) return d; if (d === 0) return Number.MIN_VALUE; var u = Math.pow(2, Math.floor(Math.log2(Math.abs(d))) - 52); return u; })(x); },
+    nextUp: function (x) { x = +x; if (x !== x || x === Infinity) return x; if (x === -Infinity) return -Number.MAX_VALUE; var f = new Float64Array(1); f[0] = x; var b = new BigInt64Array(f.buffer); if (x >= 0) b[0]++; else b[0]--; return f[0]; },
+    nextDown: function (x) { x = +x; if (x !== x || x === -Infinity) return x; if (x === Infinity) return Number.MAX_VALUE; var f = new Float64Array(1); f[0] = x; var b = new BigInt64Array(f.buffer); if (x > 0) b[0]--; else b[0]++; return f[0]; },
+    copySign: function (m, s) { m = +m; s = +s; return (s < 0 || (s === 0 && 1/s < 0)) ? -Math.abs(m) : Math.abs(m); },
+    scalb: function (d, scale) { return +d * Math.pow(2, scale | 0); },
+    IEEEremainder: function (x, y) { return +x % +y; }, // approximate
+    fma: function (a, b, c) { return +a * +b + +c; },
+    expm1: Math.expm1, log1p: Math.log1p
   };
   function nfe(s) { return new $.NumberFormatException(s === null ? 'Cannot parse null string: null' : 'For input string: "' + s + '"'); }
   function parseI(s, r, bits) {
@@ -193,6 +251,212 @@
     ints(n, a, b) { var r = []; for (var i = 0; i < n; i++) r.push(this.nextInt(a, b)); return new Stream(r, 'i'); }
   }
   $.Random = Random; $.ThreadLocalRandom = { current: function () { return new Random(); } };
+
+
+  // ─── java.math.RoundingMode ───
+  $.RoundingMode = {
+    UP: { name: function(){return 'UP';}, toString: function(){return 'UP';}, ordinal: function(){return 0;} },
+    DOWN: { name: function(){return 'DOWN';}, toString: function(){return 'DOWN';}, ordinal: function(){return 1;} },
+    CEILING: { name: function(){return 'CEILING';}, toString: function(){return 'CEILING';}, ordinal: function(){return 2;} },
+    FLOOR: { name: function(){return 'FLOOR';}, toString: function(){return 'FLOOR';}, ordinal: function(){return 3;} },
+    HALF_UP: { name: function(){return 'HALF_UP';}, toString: function(){return 'HALF_UP';}, ordinal: function(){return 4;} },
+    HALF_DOWN: { name: function(){return 'HALF_DOWN';}, toString: function(){return 'HALF_DOWN';}, ordinal: function(){return 5;} },
+    HALF_EVEN: { name: function(){return 'HALF_EVEN';}, toString: function(){return 'HALF_EVEN';}, ordinal: function(){return 6;} },
+    UNNECESSARY: { name: function(){return 'UNNECESSARY';}, toString: function(){return 'UNNECESSARY';}, ordinal: function(){return 7;} },
+    valueOf: function(n) {
+      var k = String(n);
+      if (this[k]) return this[k];
+      throw new $.IllegalArgumentException('No enum constant java.math.RoundingMode.' + k);
+    }
+  };
+  // ─── java.math.BigInteger / BigDecimal (subset) ───
+  function BI(v) {
+    if (v instanceof BI) return v;
+    this.v = typeof v === 'bigint' ? v : BigInt(v == null ? 0 : v);
+  }
+  BI.prototype = Object.create(JObject.prototype);
+  BI.prototype.constructor = BI;
+  BI.valueOf = function (x) { return new BI(x); };
+  BI.ZERO = new BI(0n); BI.ONE = new BI(1n); BI.TWO = new BI(2n); BI.TEN = new BI(10n);
+  BI.prototype.add = function (o) { return new BI(this.v + biV(o)); };
+  BI.prototype.subtract = function (o) { return new BI(this.v - biV(o)); };
+  BI.prototype.multiply = function (o) { return new BI(this.v * biV(o)); };
+  BI.prototype.divide = function (o) { var d = biV(o); if (d === 0n) throw ovf('/ by zero'); return new BI(this.v / d); };
+  BI.prototype.remainder = function (o) { var d = biV(o); if (d === 0n) throw ovf('/ by zero'); return new BI(this.v % d); };
+  BI.prototype.mod = function (o) { var d = biV(o); if (d <= 0n) throw new $.ArithmeticException('BigInteger: modulus not positive'); var r = this.v % d; return new BI(r < 0n ? r + d : r); };
+  BI.prototype.pow = function (e) { e = e | 0; if (e < 0) throw new $.ArithmeticException('Negative exponent'); return new BI(this.v ** BigInt(e)); };
+  BI.prototype.gcd = function (o) { var a = this.v < 0n ? -this.v : this.v, b = biV(o); if (b < 0n) b = -b; while (b) { var t = b; b = a % b; a = t; } return new BI(a); };
+  BI.prototype.abs = function () { return new BI(this.v < 0n ? -this.v : this.v); };
+  BI.prototype.negate = function () { return new BI(-this.v); };
+  BI.prototype.signum = function () { return this.v > 0n ? 1 : this.v < 0n ? -1 : 0; };
+  BI.prototype.compareTo = function (o) { var a = this.v, b = biV(o); return a < b ? -1 : a > b ? 1 : 0; };
+  BI.prototype.equals = function (o) { return o instanceof BI && this.v === o.v; };
+  BI.prototype.hashCode = function () { var x = this.v < 0n ? -this.v : this.v; return Number(BigInt.asIntN(32, x ^ (x >> 32n))); };
+  BI.prototype.toString = function (r) { return r == null ? this.v.toString() : this.v.toString(r | 0); };
+  BI.prototype.intValue = function () { return Number(BigInt.asIntN(32, this.v)); };
+  BI.prototype.longValue = function () { return BigInt.asIntN(64, this.v); };
+  BI.prototype.doubleValue = function () { return Number(this.v); };
+  BI.prototype.floatValue = function () { return Math.fround(Number(this.v)); };
+  BI.prototype.bitLength = function () { var x = this.v < 0n ? -this.v : this.v; return x === 0n ? 0 : x.toString(2).length; };
+  BI.prototype.testBit = function (n) { n = n | 0; if (n < 0) throw new $.ArithmeticException('Negative bit address'); return ((this.v >> BigInt(n)) & 1n) === 1n; };
+  BI.prototype.shiftLeft = function (n) { return new BI(this.v << BigInt(n | 0)); };
+  BI.prototype.shiftRight = function (n) { return new BI(this.v >> BigInt(n | 0)); };
+  BI.prototype.and = function (o) { return new BI(this.v & biV(o)); };
+  BI.prototype.or = function (o) { return new BI(this.v | biV(o)); };
+  BI.prototype.xor = function (o) { return new BI(this.v ^ biV(o)); };
+  BI.prototype.not = function () { return new BI(~this.v); };
+  BI.prototype.min = function (o) { return this.compareTo(o) <= 0 ? this : new BI(biV(o)); };
+  BI.prototype.max = function (o) { return this.compareTo(o) >= 0 ? this : new BI(biV(o)); };
+  BI.prototype.isProbablePrime = function () { return false; }; // stub
+  function biV(o) { if (o instanceof BI) return o.v; if (typeof o === 'bigint') return o; return BigInt(o); }
+  $.BigInteger = BI;
+
+  function BD(v, scale) {
+    if (v instanceof BD) { this.unscaled = v.unscaled; this._scale = v.scale; return; }
+    if (typeof v === 'string' || typeof v === 'number') {
+      var s = String(v).trim(), neg = s[0] === '-', body = neg ? s.slice(1) : s;
+      var dot = body.indexOf('.'), sc = 0, digits;
+      if (dot >= 0) { sc = body.length - dot - 1; digits = body.slice(0, dot) + body.slice(dot + 1); }
+      else digits = body;
+      digits = digits.replace(/^0+(?=\d)/, '') || '0';
+      this.unscaled = BigInt((neg ? '-' : '') + digits);
+      this._scale = sc;
+    } else if (typeof v === 'bigint') {
+      this.unscaled = v; this._scale = scale | 0;
+    } else {
+      this.unscaled = 0n; this._scale = 0;
+    }
+  }
+  BD.prototype = Object.create(JObject.prototype);
+  BD.prototype.constructor = BD;
+  BD.valueOf = function (v, scale) { return new BD(typeof v === 'bigint' || typeof v === 'number' ? BigInt(Math.trunc(+v)) : v, scale || 0); };
+  BD.ZERO = new BD(0n, 0); BD.ONE = new BD(1n, 0); BD.TEN = new BD(10n, 0);
+  function bdAlign(a, b) {
+    var sa = a._scale, sb = b._scale, ua = a.unscaled, ub = b.unscaled;
+    if (sa < sb) ua = ua * (10n ** BigInt(sb - sa));
+    else if (sb < sa) ub = ub * (10n ** BigInt(sa - sb));
+    return [ua, ub, Math.max(sa, sb)];
+  }
+  BD.prototype.add = function (o) { o = o instanceof BD ? o : new BD(o); var x = bdAlign(this, o); return new BD(x[0] + x[1], x[2]); };
+  BD.prototype.subtract = function (o) { o = o instanceof BD ? o : new BD(o); var x = bdAlign(this, o); return new BD(x[0] - x[1], x[2]); };
+  BD.prototype.multiply = function (o) { o = o instanceof BD ? o : new BD(o); return new BD(this.unscaled * o.unscaled, this._scale + o._scale); };
+  function bdModeName(mode) {
+    if (mode == null) return 'HALF_UP';
+    if (typeof mode === 'string') return mode;
+    if (typeof mode === 'number') {
+      return ['UP','DOWN','CEILING','FLOOR','HALF_UP','HALF_DOWN','HALF_EVEN','UNNECESSARY'][mode|0] || 'HALF_UP';
+    }
+    if (mode && typeof mode.name === 'function') return mode.name();
+    if (mode && mode.toString) return String(mode.toString());
+    return 'HALF_UP';
+  }
+  function bdRoundQuotient(num, den, modeName) {
+    // integer division of num/den with rounding; both BigInt
+    if (den < 0n) { num = -num; den = -den; }
+    var q = num / den;
+    var r = num % den;
+    if (r === 0n) return q;
+    var neg = num < 0n;
+    var ar = r < 0n ? -r : r;
+    var twice = ar * 2n;
+    var roundUp = false;
+    switch (modeName) {
+      case 'UP': roundUp = true; break;
+      case 'DOWN': roundUp = false; break;
+      case 'CEILING': roundUp = !neg; break;
+      case 'FLOOR': roundUp = neg; break;
+      case 'HALF_UP': roundUp = twice >= den; break;
+      case 'HALF_DOWN': roundUp = twice > den; break;
+      case 'HALF_EVEN':
+        if (twice > den) roundUp = true;
+        else if (twice < den) roundUp = false;
+        else roundUp = (q % 2n !== 0n); // odd → away to even
+        break;
+      case 'UNNECESSARY':
+        throw new $.ArithmeticException('Rounding necessary');
+      default: roundUp = twice >= den; break;
+    }
+    if (roundUp) q = q + (neg ? -1n : 1n);
+    return q;
+  }
+  BD.prototype.divide = function (o, scale, mode) {
+    o = o instanceof BD ? o : new BD(o);
+    if (o.unscaled === 0n) throw new $.ArithmeticException('Division by zero');
+    var modeName = bdModeName(mode);
+    if (scale === undefined) {
+      // try exact with a generous precision then strip trailing zeros
+      scale = this._scale + 16;
+      modeName = mode != null ? modeName : 'UNNECESSARY';
+      try {
+        var r = this.divide(o, scale, modeName);
+        // strip trailing zeros for exact path
+        var u = r.unscaled, sc = r._scale;
+        while (sc > 0 && u % 10n === 0n) { u /= 10n; sc--; }
+        return new BD(u, sc);
+      } catch (e) {
+        if (mode == null) throw new $.ArithmeticException('Non-terminating decimal expansion; no exact representable decimal result.');
+        throw e;
+      }
+    }
+    scale = scale | 0;
+    // (this.unscaled / 10^this.scale) / (o.unscaled / 10^o.scale) at target scale
+    // = this.unscaled * 10^(scale + o.scale) / (o.unscaled * 10^this.scale)
+    var exp = scale + o._scale - this._scale;
+    var num, den = o.unscaled;
+    if (exp >= 0) { num = this.unscaled * (10n ** BigInt(exp)); }
+    else { num = this.unscaled; den = den * (10n ** BigInt(-exp)); }
+    var q = bdRoundQuotient(num, den, modeName);
+    return new BD(q, scale);
+  };
+  BD.prototype.setScale = function (newScale, roundingMode) {
+    newScale = newScale | 0;
+    if (newScale === this._scale) return this;
+    if (newScale > this._scale) return new BD(this.unscaled * (10n ** BigInt(newScale - this._scale)), newScale);
+    var drop = this._scale - newScale;
+    var div = 10n ** BigInt(drop);
+    var modeName = bdModeName(roundingMode == null ? 'HALF_UP' : roundingMode);
+    var q = bdRoundQuotient(this.unscaled, div, modeName);
+    return new BD(q, newScale);
+  };
+  BD.prototype.round = function (mc) {
+    // MathContext-lite: {precision: int, roundingMode: ...} or just precision number
+    var prec = 0, mode = 'HALF_UP';
+    if (mc != null) {
+      if (typeof mc === 'number') prec = mc | 0;
+      else { prec = (mc.precision | 0) || 0; mode = bdModeName(mc.roundingMode); }
+    }
+    if (prec <= 0) return this;
+    var digits = (this.unscaled < 0n ? -this.unscaled : this.unscaled).toString().length;
+    var drop = digits - prec;
+    if (drop <= 0) return this;
+    return this.setScale(this._scale - drop, mode);
+  };
+  BD.prototype.abs = function () { return new BD(this.unscaled < 0n ? -this.unscaled : this.unscaled, this._scale); };
+  BD.prototype.negate = function () { return new BD(-this.unscaled, this._scale); };
+  BD.prototype.signum = function () { return this.unscaled > 0n ? 1 : this.unscaled < 0n ? -1 : 0; };
+  BD.prototype.compareTo = function (o) { o = o instanceof BD ? o : new BD(o); var x = bdAlign(this, o); return x[0] < x[1] ? -1 : x[0] > x[1] ? 1 : 0; };
+  BD.prototype.equals = function (o) { return o instanceof BD && this.unscaled === o.unscaled && this._scale === o._scale; };
+  BD.prototype.hashCode = function () { return Number(BigInt.asIntN(32, this.unscaled)) * 31 + this._scale; };
+  BD.prototype.toString = function () {
+    var neg = this.unscaled < 0n, digits = (neg ? -this.unscaled : this.unscaled).toString();
+    if (this._scale === 0) return (neg ? '-' : '') + digits;
+    if (this._scale > 0) {
+      while (digits.length <= this._scale) digits = '0' + digits;
+      var ip = digits.slice(0, digits.length - this._scale) || '0';
+      var fp = digits.slice(digits.length - this._scale);
+      return (neg ? '-' : '') + ip + '.' + fp;
+    }
+    return (neg ? '-' : '') + digits + 'e' + (-this._scale);
+  };
+  BD.prototype.doubleValue = function () { return Number(this.unscaled) / Math.pow(10, this._scale); };
+  BD.prototype.floatValue = function () { return Math.fround(this.doubleValue()); };
+  BD.prototype.intValue = function () { return this.doubleValue() | 0; };
+  BD.prototype.longValue = function () { return BigInt(Math.trunc(this.doubleValue())); };
+  BD.prototype.scale = function () { return this._scale; }; // careful: method vs field
+  BD.prototype.unscaledValue = function () { return new BI(this.unscaled); };
+  BD.prototype.precision = function () { var d = (this.unscaled < 0n ? -this.unscaled : this.unscaled).toString(); return d.length; };
+  $.BigDecimal = BD;
+
   class Atomic extends JObject {
     constructor(v) { super(); this.v = v === undefined ? (this.big ? 0n : 0) : v; }
     get() { return this.v; } set(v) { this.v = v; } intValue() { return this.v; } longValue() { return this.v; }
@@ -209,12 +473,272 @@
   $.Runtime = { getRuntime: function () { return $.Runtime.$i || ($.Runtime.$i = { availableProcessors: function () { return 4; }, totalMemory: function () { return 268435456n; }, maxMemory: function () { return 4294967296n; }, freeMemory: function () { return 201326592n; }, gc: function () { }, toString: function () { return 'java.lang.Runtime@1b6d3586'; } }); } };
   $.Thread = Thread; Thread.sleep = function () { }; Thread.currentThread = function () { return new Thread(null, 'main'); }; Thread.yield = function () { };
   $.TimeUnit = { SECONDS: { sleep: function () { } }, MILLISECONDS: { sleep: function () { } } };
+  
+
+
+  // ─── java.math.MathContext (lite) ───
+  $.MathContext = function (precision, roundingMode) {
+    this.precision = precision | 0;
+    this.roundingMode = roundingMode || $.RoundingMode.HALF_UP;
+  };
+  $.MathContext.DECIMAL32 = new $.MathContext(7, $.RoundingMode.HALF_EVEN);
+  $.MathContext.DECIMAL64 = new $.MathContext(16, $.RoundingMode.HALF_EVEN);
+  $.MathContext.DECIMAL128 = new $.MathContext(34, $.RoundingMode.HALF_EVEN);
+  $.MathContext.UNLIMITED = new $.MathContext(0, $.RoundingMode.HALF_UP);
+
+  // ─── Minimal serialization (common types) ───
+  class ByteArrayOutputStream extends JObject {
+    constructor() { super(); this.buf = []; }
+    write(b, off, len) {
+      if (typeof b === 'number') { this.buf.push(b & 0xff); return; }
+      if (b && b.$bt) { // tagged byte array
+        off = off || 0; len = len == null ? b.length - off : len;
+        for (var i = 0; i < len; i++) this.buf.push(b[off + i] & 0xff);
+        return;
+      }
+      if (Array.isArray(b) || (b && b.length != null)) {
+        off = off || 0; len = len == null ? b.length - off : len;
+        for (var i = 0; i < len; i++) this.buf.push(b[off + i] & 0xff);
+      }
+    }
+    toByteArray() {
+      var a = new Int8Array(this.buf.length);
+      for (var i = 0; i < this.buf.length; i++) a[i] = this.buf[i] > 127 ? this.buf[i] - 256 : this.buf[i];
+      if (typeof tagB === 'function') tagB(a);
+      a.$bt = true; return a;
+    }
+    size() { return this.buf.length; }
+    reset() { this.buf = []; }
+    close() { }
+    toString() { return String.fromCharCode.apply(null, this.buf); }
+  }
+  $.ByteArrayOutputStream = ByteArrayOutputStream;
+
+  class ByteArrayInputStream extends JObject {
+    constructor(buf) {
+      super();
+      this.buf = buf || [];
+      this.pos = 0;
+      this.markPos = 0;
+    }
+    read() {
+      if (this.pos >= this.buf.length) return -1;
+      var v = this.buf[this.pos++] & 0xff; return v;
+    }
+    available() { return Math.max(0, this.buf.length - this.pos); }
+    close() { }
+    mark() { this.markPos = this.pos; }
+    reset() { this.pos = this.markPos; }
+  }
+  $.ByteArrayInputStream = ByteArrayInputStream;
+
+  function serWriteUTF(out, s) {
+    s = s == null ? '' : String(s);
+    var bytes = [];
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c < 0x80) bytes.push(c);
+      else if (c < 0x800) { bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f)); }
+      else { bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f)); }
+    }
+    out.write((bytes.length >> 8) & 0xff); out.write(bytes.length & 0xff);
+    for (var j = 0; j < bytes.length; j++) out.write(bytes[j]);
+  }
+  function serReadUTF(inp) {
+    var len = ((inp.read() & 0xff) << 8) | (inp.read() & 0xff);
+    var chars = [];
+    var end = inp.pos + len;
+    while (inp.pos < end) {
+      var b = inp.read() & 0xff;
+      if (b < 0x80) chars.push(b);
+      else if ((b & 0xe0) === 0xc0) {
+        var b2 = inp.read() & 0xff;
+        chars.push(((b & 0x1f) << 6) | (b2 & 0x3f));
+      } else {
+        var b2 = inp.read() & 0xff, b3 = inp.read() & 0xff;
+        chars.push(((b & 0x0f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f));
+      }
+    }
+    return String.fromCharCode.apply(null, chars);
+  }
+
+  class ObjectOutputStream extends JObject {
+    constructor(out) {
+      super();
+      this.out = out || new ByteArrayOutputStream();
+    }
+    writeObject(o) {
+      if (o === null || o === undefined) { this.out.write(0); return; }
+      if (typeof o === 'string' || (o && o.$n === 'String')) {
+        this.out.write(1); serWriteUTF(this.out, String(o)); return;
+      }
+      if (typeof o === 'number' || typeof o === 'bigint') {
+        this.out.write(2); serWriteUTF(this.out, String(o)); return;
+      }
+      if (typeof o === 'boolean') { this.out.write(3); this.out.write(o ? 1 : 0); return; }
+      if (Array.isArray(o) || (o && o.$bt)) {
+        this.out.write(4);
+        var n = o.length | 0;
+        this.out.write((n >> 24) & 0xff); this.out.write((n >> 16) & 0xff);
+        this.out.write((n >> 8) & 0xff); this.out.write(n & 0xff);
+        for (var i = 0; i < n; i++) this.out.write(o[i] & 0xff);
+        return;
+      }
+      // generic: type name + toString (best-effort subset)
+      this.out.write(5);
+      var tn = (o.constructor && (o.constructor.$jn || o.constructor.$n)) || 'Object';
+      serWriteUTF(this.out, tn);
+      serWriteUTF(this.out, o.toString ? o.toString() : String(o));
+    }
+    writeInt(v) {
+      v = v | 0;
+      this.out.write((v >> 24) & 0xff); this.out.write((v >> 16) & 0xff);
+      this.out.write((v >> 8) & 0xff); this.out.write(v & 0xff);
+    }
+    writeUTF(s) { serWriteUTF(this.out, s); }
+    write(b) { this.out.write(b); }
+    flush() { }
+    close() { if (this.out && this.out.close) this.out.close(); }
+  }
+  $.ObjectOutputStream = ObjectOutputStream;
+
+  class ObjectInputStream extends JObject {
+    constructor(inp) {
+      super();
+      if (inp instanceof ByteArrayInputStream) this.inp = inp;
+      else if (inp && inp.buf) this.inp = inp;
+      else this.inp = new ByteArrayInputStream(inp || []);
+    }
+    readObject() {
+      var tag = this.inp.read();
+      if (tag < 0 || tag === 0) return null;
+      if (tag === 1) return serReadUTF(this.inp);
+      if (tag === 2) {
+        var s = serReadUTF(this.inp);
+        if (/^-?\d+$/.test(s)) { try { return BigInt(s); } catch (e) { return Number(s); } }
+        return Number(s);
+      }
+      if (tag === 3) return this.inp.read() !== 0;
+      if (tag === 4) {
+        var n = ((this.inp.read() & 0xff) << 24) | ((this.inp.read() & 0xff) << 16) | ((this.inp.read() & 0xff) << 8) | (this.inp.read() & 0xff);
+        var a = new Int8Array(n);
+        for (var i = 0; i < n; i++) a[i] = this.inp.read();
+        if (typeof tagB === 'function') tagB(a); a.$bt = true;
+        return a;
+      }
+      if (tag === 5) {
+        var tn = serReadUTF(this.inp), val = serReadUTF(this.inp);
+        return val;
+      }
+      return null;
+    }
+    readInt() {
+      return ((this.inp.read() & 0xff) << 24) | ((this.inp.read() & 0xff) << 16) | ((this.inp.read() & 0xff) << 8) | (this.inp.read() & 0xff);
+    }
+    readUTF() { return serReadUTF(this.inp); }
+    read() { return this.inp.read(); }
+    close() { if (this.inp && this.inp.close) this.inp.close(); }
+  }
+  $.ObjectInputStream = ObjectInputStream;
+
+  // ─── Minimal reflection: Method / Field / invoke ───
+  class JMethod extends JObject {
+    constructor(owner, name, fn, paramTypes, retType, isStatic) {
+      super();
+      this.owner = owner; this.name = name; this.fn = fn;
+      this.paramTypes = paramTypes || []; this.retType = retType;
+      this.isStatic = !!isStatic;
+    }
+    getName() { return this.name; }
+    getParameterCount() { return this.paramTypes.length; }
+    getParameterTypes() { return this.paramTypes.slice(); }
+    getReturnType() { return this.retType; }
+    invoke(obj, args) {
+      args = args || [];
+      if (Array.isArray(args) && args.length === 1 && Array.isArray(args[0])) args = args[0];
+      var fn = this.fn;
+      if (typeof fn !== 'function') throw new $.NoSuchMethodException(this.name);
+      try {
+        if (this.isStatic) return fn.apply(this.owner, args);
+        if (obj == null) throw new $.NullPointerException();
+        return fn.apply(obj, args);
+      } catch (e) {
+        if (e && e.name === 'NoSuchMethodException') throw e;
+        // unwrap
+        throw e;
+      }
+    }
+    toString() { return (this.isStatic ? 'static ' : '') + this.name; }
+  }
+  $.Method = JMethod;
+
+  class JField extends JObject {
+    constructor(owner, name, isStatic) {
+      super(); this.owner = owner; this.name = name; this.isStatic = !!isStatic;
+    }
+    getName() { return this.name; }
+    get(obj) {
+      var t = this.isStatic ? this.owner : obj;
+      if (t == null) throw new $.NullPointerException();
+      return t[this.name];
+    }
+    set(obj, val) {
+      var t = this.isStatic ? this.owner : obj;
+      if (t == null) throw new $.NullPointerException();
+      t[this.name] = val;
+    }
+    toString() { return this.name; }
+  }
+  $.Field = JField;
+
+  // Enhance ClassInfo reflection hooks if present
+  if (typeof ClassInfo !== 'undefined') {
+    ClassInfo.prototype.getMethod = function (name) {
+      var c = this.c, n = String(name);
+      if (typeof c === 'function' && typeof c[n] === 'function')
+        return new JMethod(c, n, c[n], [], null, true);
+      if (typeof c === 'function' && c.prototype && typeof c.prototype[n] === 'function')
+        return new JMethod(c, n, c.prototype[n], [], null, false);
+      throw new $.NoSuchMethodException(n);
+    };
+    ClassInfo.prototype.getDeclaredMethod = ClassInfo.prototype.getMethod;
+    ClassInfo.prototype.getField = function (name) {
+      var c = this.c, n = String(name);
+      if (typeof c === 'function' && n in c) return new JField(c, n, true);
+      if (typeof c === 'function' && c.prototype && n in c.prototype) return new JField(c.prototype, n, false);
+      throw new $.NoSuchFieldException(n);
+    };
+    ClassInfo.prototype.getDeclaredField = ClassInfo.prototype.getField;
+    ClassInfo.prototype.getMethods = function () {
+      var out = [], c = this.c, seen = Object.create(null);
+      if (typeof c === 'function') {
+        Object.getOwnPropertyNames(c).forEach(function (n) {
+          if (typeof c[n] === 'function' && !seen[n]) { seen[n] = 1; out.push(new JMethod(c, n, c[n], [], null, true)); }
+        });
+        if (c.prototype) Object.getOwnPropertyNames(c.prototype).forEach(function (n) {
+          if (n !== 'constructor' && typeof c.prototype[n] === 'function' && !seen[n]) {
+            seen[n] = 1; out.push(new JMethod(c, n, c.prototype[n], [], null, false));
+          }
+        });
+      }
+      return out;
+    };
+    ClassInfo.prototype.getDeclaredMethods = ClassInfo.prototype.getMethods;
+  }
+
+
+  // Class.forName → ClassInfo
+  $.Class = { forName: function (name) {
+    var simple = String(name).replace(/^.*\./, '');
+    if ($[simple]) return $.classOf($[simple]);
+    throw new $.ClassNotFoundException(name);
+  }};
   $.run = function (main) {
     var code = 0;
     try { main(); }
     catch (e0) {
       if (e0 instanceof Halt) { if (e0.message) { flush(); io.write(e0.message + '\n', 'err'); } code = e0.code || 0; }
-      else { var e = $.exc(e0); flush(); var s = 'Exception in thread "main" ' + e.toString() + '\n\tat Main.main(Main.java)\n'; for (var c = e.cause; c; c = c.cause) s += 'Caused by: ' + c.toString() + '\n'; io.write(s, 'err'); code = 1; }
+      else { var e = $.exc(e0); flush(); var s = 'Exception in thread "main" ' + $.formatTrace(e); io.write(s, 'err'); code = 1; }
     }
     flush(); return code;
   };
@@ -230,5 +754,4 @@
     if ($.Character && !$.Character.hashCode) $.Character.hashCode = function (c) { return Number($.ub(c)); };
     if ($.Integer && !$.Integer.hashCode) $.Integer.hashCode = function (i) { return $.ub(i) | 0; };
   })();
-  return $;
-}
+  

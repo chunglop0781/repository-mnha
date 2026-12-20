@@ -79,10 +79,6 @@
                 if (iv) r = (/SUB/.test(name) ? 'date_sub' : 'date_add') + ' ( ' + args[0] + ' , ' + iv[1] + " , '" + iv[2].toUpperCase() + "' )";
             }
             else if (name === 'TIMESTAMPDIFF' && args.length === 3) r = "timestampdiff ( '" + args[0].toUpperCase() + "' , " + args[1] + ' , ' + args[2] + ' )';
-            else if (name === 'GROUP_CONCAT' && / SEPARATOR /i.test(args[args.length - 1])) {
-                var sp = args[args.length - 1].split(/ SEPARATOR /i);
-                r = 'group_concat ( ' + args.slice(0, -1).concat(sp[0]).join(' , ') + ' , ' + sp[1] + ' )';
-            }
             else if (name === 'FORMAT' || name === 'HEX') r = 'mysql_' + name.toLowerCase() + ' ( ' + args.join(' , ') + ' )';
             else if (name === 'ISNULL' && args.length === 1) r = '( ( ' + args[0] + ' ) IS NULL )';
             else if (name === 'LAST_INSERT_ID') r = 'last_insert_rowid ( )';

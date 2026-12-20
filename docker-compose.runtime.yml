@@ -1,0 +1,58 @@
+# Optional local native runtime: real JVM + real MySQL Server.
+# Start: docker compose -f docker-compose.runtime.yml up --build
+# The MySQL port is intentionally not published to the host by default.
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-mnha_runtime}
+      MYSQL_USER: ${MYSQL_USER:-mnha_runner}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}
+    volumes:
+      - mnha_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p$${MYSQL_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [runtime]
+
+  runner:
+    build:
+      context: .
+      dockerfile: runner/Dockerfile
+    restart: unless-stopped
+    environment:
+      PORT: "8080"
+      CPP_RUNNER_KEY: ${CPP_RUNNER_KEY:?Set CPP_RUNNER_KEY (at least 16 characters)}
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-mnha_runtime}
+      MYSQL_USER: ${MYSQL_USER:-mnha_runner}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}
+      JAVA_TIMEOUT_MS: "10000"
+      MYSQL_TIMEOUT_MS: "15000"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    pids_limit: 128
+    mem_limit: 768m
+    cpus: 1.5
+    networks: [runtime]
+
+volumes:
+  mnha_mysql_data:
+
+networks:
+  runtime:
+    internal: true

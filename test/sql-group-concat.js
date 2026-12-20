@@ -1,0 +1,16 @@
+const assert = require('assert');
+global.window = global;
+const ls = new Map();
+global.localStorage = { get length(){return ls.size}, key(i){return [...ls.keys()][i]||null}, getItem(k){return ls.get(k)||null}, setItem(k,v){ls.set(k,String(v))}, removeItem(k){ls.delete(k)} };
+for (const f of ['js/compiler/core/diagnostics.js','js/compiler/sql/index.js','js/sqlDb.js','js/sqlRoutines.js','js/sqlEngines.js']) require('../public/'+f);
+let result, rows=[];
+SqlEngines.run('mysql',{source:`CREATE DATABASE IF NOT EXISTS gc_test; USE gc_test;
+CREATE TABLE IF NOT EXISTS t (id INT, g INT, name VARCHAR(20));
+DELETE FROM t; INSERT INTO t VALUES (2,1,'B'),(1,1,'A'),(3,1,'B'),(4,2,NULL);
+SELECT GROUP_CONCAT(name ORDER BY id SEPARATOR ' -> ') AS v FROM t WHERE g=1;
+SELECT GROUP_CONCAT(DISTINCT name ORDER BY name DESC SEPARATOR '|') AS v FROM t;
+SELECT GROUP_CONCAT(id, ':', name ORDER BY id SEPARATOR ';') AS v FROM t WHERE g=1;
+SELECT GROUP_CONCAT(name) AS v FROM t WHERE g=2;`,log(s,k,meta){if(meta&&meta.sql) rows.push(...meta.sql)},done(r){result=r}});
+assert.ok(result && result.ok, result && result.error);
+assert.deepStrictEqual(rows.map(r=>r.values[0][0]),['A -> B -> B','B|A','1:A;2:B;3:B',null]);
+console.log('GROUP_CONCAT OK');

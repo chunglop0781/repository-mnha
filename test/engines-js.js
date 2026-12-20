@@ -1,0 +1,20 @@
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const base = path.join(__dirname, '..', 'public', 'js');
+const context = vm.createContext({ console, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Map, Set, Promise, BigInt, parseInt, parseFloat, isNaN, Infinity, NaN });
+context.globalThis = context;
+function load(rel) { vm.runInContext(fs.readFileSync(path.join(base, rel), 'utf8'), context, { filename: rel, timeout: 5000 }); }
+load('compiler/java/runtime.js');
+load('compiler/java/compiler.js');
+load('compiler/java/index.js');
+load('engines/java.js');
+load('engines/sql.js');
+load('engines/index.js');
+if (!context.MNHAEngines || !context.MNHAEngines.java || !context.MNHAEngines.sql) throw new Error('Engine facade was not registered');
+const java = context.MNHAEngines.runJava('public class Main { public static void main(String[] args) { System.out.println("MNHA_JS_ENGINE_OK"); } }');
+if (!java.ok || !java.stdout.includes('MNHA_JS_ENGINE_OK')) throw new Error('Java JS engine smoke test failed: ' + JSON.stringify(java));
+if (context.MNHAEngines.status().java.jvm !== false) throw new Error('Java engine must not claim to be a real JVM');
+if (context.MNHAEngines.status().sql.mysqlServer !== false) throw new Error('SQL engine must not claim to be a MySQL Server');
+console.log('MNHA JS engines: PASS (Java adapter executed; SQL adapter registered; capability boundaries verified)');

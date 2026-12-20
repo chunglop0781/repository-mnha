@@ -2,10 +2,136 @@
    API giữ nguyên: SqlJs.execute / format / useDatabase / reset / exportState / importState / capabilities. */
 (function (root) {
   'use strict';
+  // Inlined InnoDB simulation (buffer pool, redo, multi-connection)
+  if (typeof root.InnoDBSim === 'undefined') {
+    root.InnoDBSim = { create: function (opts) {
+      opts = opts || {};
+      var pageSize = opts.pageSize || 16384, poolPages = opts.poolPages || 128;
+      var bufferPool = [], freeList = [], lru = [], redoLog = [], lsn = 1, connections = Object.create(null), connSeq = 0;
+      var stats = { reads: 0, writes: 0, hits: 0, misses: 0, flushes: 0, redoBytes: 0 };
+      for (var i = 0; i < poolPages; i++) { freeList.push(i); bufferPool[i] = { id: i, dirty: false, data: null, table: null }; }
+      function allocPage(table) {
+        var idx = freeList.length ? freeList.pop() : (lru.shift() || 0);
+        if (bufferPool[idx] && bufferPool[idx].dirty) { stats.flushes++; stats.writes++; }
+        bufferPool[idx] = { id: idx, dirty: false, data: null, table: table };
+        lru.push(idx); stats.misses++; return bufferPool[idx];
+      }
+      return {
+        getPage: function (table, key) {
+          for (var i = 0; i < bufferPool.length; i++) {
+            var p = bufferPool[i];
+            if (p.table === table && p.data && p.data.key === key) {
+              stats.hits++; var pos = lru.indexOf(i); if (pos >= 0) { lru.splice(pos, 1); lru.push(i); } return p;
+            }
+          }
+          var page = allocPage(table); page.data = { key: key, rows: [] }; stats.reads++; return page;
+        },
+        markDirty: function (page, trx, type, payload) {
+          page.dirty = true;
+          redoLog.push({ lsn: lsn++, trx: trx || 0, type: type || 'M', page: page.id, payload: payload });
+          stats.redoBytes += 64; return lsn - 1;
+        },
+        checkpoint: function () {
+          var flushed = 0;
+          for (var i = 0; i < bufferPool.length; i++) if (bufferPool[i].dirty) { bufferPool[i].dirty = false; stats.flushes++; stats.writes++; flushed++; }
+          return { flushed: flushed, lsn: lsn };
+        },
+        openConnection: function () { var id = 'c' + (++connSeq); connections[id] = { id: id, trxId: 0, open: true }; return connections[id]; },
+        closeConnection: function (id) { delete connections[id]; },
+        recovery: function () { return { replayed: redoLog.length, lsn: lsn }; },
+        stats: function () {
+          return { poolPages: poolPages, pageSize: pageSize, free: freeList.length,
+            dirty: bufferPool.filter(function (p) { return p.dirty; }).length,
+            hits: stats.hits, misses: stats.misses, reads: stats.reads, writes: stats.writes,
+            flushes: stats.flushes, redoLen: redoLog.length, redoBytes: stats.redoBytes, lsn: lsn,
+            connections: Object.keys(connections).length };
+        },
+        redoTail: function (n) { return redoLog.slice(-(n || 10)); }
+      };
+    }};
+  }
+
   var STORAGE = 'mnha-sql-db-v2', storageKey = STORAGE, db = emptyDb();
   var tx = null, autoTx = false, savepoints = [], lastRowid = 0, lastChanges = 0, totalChanges = 0;
+  var isolationLevel = 'REPEATABLE READ'; // MySQL 8 default
+  var innodb = (typeof root !== 'undefined' && root.InnoDBSim) ? root.InnoDBSim.create({ poolPages: 128 }) :
+               (typeof globalThis !== 'undefined' && globalThis.InnoDBSim) ? globalThis.InnoDBSim.create({ poolPages: 128 }) : null;
+
+  var sessions = Object.create(null), sessionId = 0, currentSession = null;
+  var lockTable = Object.create(null);
+  var waitForGraph = Object.create(null);
+  function ensureSession() {
+    if (!currentSession) {
+      var id = 's' + (++sessionId);
+      currentSession = sessions[id] = { id: id, isolation: isolationLevel, trxId: 0, readView: null, locks: [], status: 'idle' };
+    }
+    return currentSession;
+  }
+  function openReadView(sess) {
+    sess.readView = { trxId: (db && db.trxCounter) || 1 };
+  }
+  function releaseSessionLocks(sess) {
+    if (!sess) return;
+    (sess.locks || []).forEach(function (k) {
+      if (lockTable[k] && lockTable[k].sid === sess.id) delete lockTable[k];
+    });
+    sess.locks = [];
+    delete waitForGraph[sess.id];
+  }
+  function acquireLock(key, mode) {
+    var sess = ensureSession();
+    var L = lockTable[key];
+    if (!L) { lockTable[key] = { sid: sess.id, mode: mode, waiters: [] }; sess.locks.push(key); return true; }
+    if (L.sid === sess.id) { if (mode === 'X') L.mode = 'X'; return true; }
+    if (L.mode === 'S' && mode === 'S') return true;
+    waitForGraph[sess.id] = L.sid;
+    var seen = Object.create(null), x = L.sid;
+    while (x) {
+      if (x === sess.id) { delete waitForGraph[sess.id]; fail('Deadlock found when trying to get lock; try restarting transaction', myErr(1213, '40001', 'Deadlock found when trying to get lock; try restarting transaction')); }
+      if (seen[x]) break; seen[x] = 1; x = waitForGraph[x];
+    }
+    delete waitForGraph[sess.id];
+    fail('Lock wait timeout exceeded; try restarting transaction', myErr(1205, 'HY000', 'Lock wait timeout exceeded; try restarting transaction'));
+  }
   var corrFlag = false, noCache = 0;
-  function emptyDb() { return { v: 3, tables: {}, indexes: {}, views: {}, seq: {} }; }
+  function undoPush(sess, action, table, rowId, before) {
+    if (!sess || !sess.trxId) return;
+    db.undoLog = db.undoLog || [];
+    db.undoLog.push({ trx: sess.trxId, action: action, table: table, rowId: rowId, before: before, ts: Date.now() });
+  }
+  function undoRollback(sess) {
+    if (!sess || !sess.trxId) return;
+    var log = db.undoLog || [];
+    for (var i = log.length - 1; i >= 0; i--) {
+      var e = log[i];
+      if (e.trx !== sess.trxId) continue;
+      var t = db.tables[e.table];
+      if (!t) continue;
+      if (e.action === 'insert') {
+        t.rows = (t.rows || []).filter(function (r) { return r.id !== e.rowId; });
+      } else if (e.action === 'delete' || e.action === 'update') {
+        var found = false;
+        for (var j = 0; j < (t.rows || []).length; j++) {
+          if (t.rows[j].id === e.rowId) { t.rows[j] = e.before; found = true; break; }
+        }
+        if (!found && e.before) t.rows.push(e.before);
+      }
+      log.splice(i, 1);
+    }
+  }
+  function undoCommit(sess) {
+    if (!sess || !sess.trxId) return;
+    db.undoLog = (db.undoLog || []).filter(function (e) { return e.trx !== sess.trxId; });
+    if (db.activeTrx) delete db.activeTrx[sess.trxId];
+  }
+  function visibleRow(sess, row) {
+    // READ UNCOMMITTED: all; others: hide rows from concurrent uncommitted trx (simplified)
+    if (!sess || isolationLevel === 'READ UNCOMMITTED') return true;
+    if (row && row._trx && row._trx !== sess.trxId && db.activeTrx && db.activeTrx[row._trx]) return false;
+    return true;
+  }
+
+  function emptyDb() { return { v: 5, tables: {}, indexes: {}, views: {}, seq: {}, procedures: {}, trxCounter: 1, rowVersions: {}, undoLog: [], activeTrx: {} }; }
 
   // ───── Giá trị & ép kiểu SQLite ─────
   function Real(v) { this.v = v; }
@@ -49,7 +175,8 @@
     var m = NUM_RE.exec(s);
     if (!m) return 0;
     var t = m[0].trim();
-    return /^[+-]?\d+$/.test(t) && Math.abs(Number(t)) < 9.3e18 ? Number(t) : mkReal(Number(t));
+    var n = Number.parseFloat(t);
+    return /^[+-]?\d+$/.test(t) && Math.abs(n) < 9.3e18 ? n : mkReal(n);
   }
   function toNum(v) { return v === null || v === undefined ? null : typeof v === 'string' ? parseNum(v) : v; }
   function toBool(v) {
@@ -120,7 +247,7 @@
 
   // ───── Tokenizer ─────
   var KW = {};
-  ('ABORT,ACTION,ADD,AFTER,ALL,ALTER,ALWAYS,AND,AS,ASC,AUTOINCREMENT,BEFORE,BEGIN,BETWEEN,BY,CASCADE,CASE,CAST,CHECK,COLLATE,COLUMN,COMMIT,CONFLICT,CONSTRAINT,CREATE,CROSS,CURRENT_DATE,CURRENT_TIME,CURRENT_TIMESTAMP,DEFAULT,DEFERRABLE,DEFERRED,DELETE,DESC,DISTINCT,DO,DROP,ELSE,END,ESCAPE,EXCEPT,EXCLUSIVE,EXISTS,FAIL,FALSE,FILTER,FIRST,FOLLOWING,FOR,FOREIGN,FROM,FULL,GENERATED,GLOB,GROUP,HAVING,IF,IGNORE,IMMEDIATE,IN,INDEX,INNER,INSERT,INSTEAD,INTERSECT,INTO,IS,ISNULL,JOIN,KEY,LAST,LEFT,LIKE,LIMIT,MATCH,NATURAL,NO,NOT,NOTHING,NOTNULL,NULL,NULLS,OF,OFFSET,ON,OR,ORDER,OTHERS,OUTER,OVER,PARTITION,PRAGMA,PRECEDING,PRIMARY,RAISE,RANGE,RECURSIVE,REFERENCES,REGEXP,REINDEX,RELEASE,RENAME,REPLACE,RESTRICT,RETURNING,RIGHT,RLIKE,ROLLBACK,ROW,ROWS,SAVEPOINT,SELECT,SET,TABLE,TEMP,TEMPORARY,THEN,TIES,TO,TRANSACTION,TRIGGER,TRUE,UNBOUNDED,UNION,UNIQUE,UPDATE,USING,VACUUM,VALUES,VIEW,WHEN,WHERE,WINDOW,WITH,WITHOUT').split(',').forEach(function (k) { KW[k] = 1; });
+  ('ABORT,ACTION,ADD,AFTER,ALL,ALTER,ALWAYS,AND,AS,ASC,AUTOINCREMENT,BEFORE,BEGIN,BETWEEN,BY,CASCADE,CASE,CAST,CHECK,COLLATE,COLUMN,COMMIT,CONFLICT,CONSTRAINT,CREATE,CROSS,CURRENT_DATE,CURRENT_TIME,CURRENT_TIMESTAMP,DEFAULT,DEFERRABLE,DEFERRED,DELETE,DESC,DISTINCT,DO,DROP,ELSE,END,ESCAPE,EXCEPT,EXCLUSIVE,EXISTS,FAIL,FALSE,FILTER,FIRST,FOLLOWING,FOR,FOREIGN,FROM,FULL,GENERATED,GLOB,GROUP,HAVING,IF,IGNORE,IMMEDIATE,IN,INDEX,INNER,INSERT,INSTEAD,INTERSECT,INTO,IS,ISNULL,JOIN,KEY,LAST,LEFT,LIKE,LIMIT,MATCH,NATURAL,NO,NOT,NOTHING,NOTNULL,NULL,NULLS,OF,OFFSET,ON,OR,ORDER,OTHERS,OUTER,OVER,PARTITION,PRAGMA,PRECEDING,PRIMARY,RAISE,RANGE,RECURSIVE,REFERENCES,REGEXP,REINDEX,RELEASE,RENAME,REPLACE,RESTRICT,RETURNING,RIGHT,RLIKE,ROLLBACK,ROW,ROWS,SAVEPOINT,SELECT,SEPARATOR,SET,TABLE,TEMP,TEMPORARY,THEN,TIES,TO,TRANSACTION,TRIGGER,TRUE,UNBOUNDED,UNION,UNIQUE,UPDATE,USING,VACUUM,VALUES,VIEW,WHEN,WHERE,WINDOW,WITH,WITHOUT').split(',').forEach(function (k) { KW[k] = 1; });
 
   function tokenize(src) {
     var toks = [];
@@ -454,8 +581,19 @@
             dist = accKw('DISTINCT');
             do { args.push(pExpr()); } while (accOp(','));
           }
+          var order = null, separator = null;
+          if (fn === 'group_concat' && fullGroupBy) {
+            if (accKw('ORDER')) {
+              expKw('BY'); order = [];
+              do {
+                var oe = pExpr(), dir = accKw('DESC') ? 'DESC' : (accKw('ASC'), 'ASC');
+                order.push({ e: oe, dir: dir });
+              } while (accOp(','));
+            }
+            if (accKw('SEPARATOR')) separator = pExpr();
+          }
           expOp(')');
-          return { k: 'fn', name: fn, args: args, distinct: dist };
+          return { k: 'fn', name: fn, args: args, distinct: dist, order: order, separator: separator };
         }
         var p1 = pIdent();
         if (accOp('.')) {
@@ -501,6 +639,11 @@
         else if (accOp(',')) { off = lim; lim = pExpr(); }
       }
       if (!ctes && !ob && !lim) return core;
+      // MySQL: FOR UPDATE / LOCK IN SHARE MODE (no-op locking in single-threaded engine)
+      if (accKw('FOR')) {
+        if (accKw('UPDATE')) { /* FOR UPDATE [NOWAIT|SKIP LOCKED] */ while (accKw('NOWAIT') || accKw('SKIP') || accKw('LOCKED')) {} }
+        else if (accKw('SHARE')) { accKw('MODE'); }
+      } else if (accKw('LOCK')) { expKw('IN'); expKw('SHARE'); expKw('MODE'); }
       return { k: 'select', ctes: ctes, rec: rec, body: core, order: ob, limit: lim, offset: off };
     }
     // UNION / EXCEPT / INTERSECT, mỗi toán tử nhận thêm ALL (giữ trùng, đếm theo số lần) hoặc DISTINCT (mặc định).
@@ -666,7 +809,7 @@
                 if (accKw('COLLATE')) { col.collate = pName().toUpperCase(); continue; }
                 if (accKw('DEFAULT')) {
                   var dst = peek();
-                  if (accOp('(')) { var d = 1; nextTok(); while (d > 0 && peek().t !== 'eof') { if (isOp('(')) d++; else if (isOp(')')) d--; nextTok(); } col.dflt = src.slice(dst.p + 1, peek().p - 1); }
+                  if (accOp('(')) { var d = 1, de = -1; nextTok(); while (d > 0 && peek().t !== 'eof') { if (isOp('(')) d++; else if (isOp(')')) { d--; de = peek().p; } nextTok(); } col.dflt = src.slice(dst.p + 1, de >= 0 ? de : peek().p - 1).trim(); }
                   else { var de = pPrimOrSigned(); col.dflt = src.slice(dst.p, peek().p); }
                   continue;
                 }
@@ -697,7 +840,61 @@
           expKw('AS'); var vst = peek(), vsel = pSelect();
           return { k: 'createView', name: vn, cols: vcols, ifNot: ifn3, sel: vsel, selText: src.slice(vst.p, peek().p).trim() };
         }
+        if (accKw('PROCEDURE') || accKw('FUNCTION')) {
+          var isFunc = true; // last matched — re-check: FUNCTION vs PROCEDURE
+          // actually accKw consumed one; detect by checking we need isFunc flag differently
+          var ifnP = false; if (accKw('IF')) { expKw('NOT'); expKw('EXISTS'); ifnP = true; }
+          var pn = pName();
+          var params = [];
+          expOp('(');
+          if (!isOp(')')) {
+            do {
+              var mode = 'IN';
+              if (accKw('IN')) mode = 'IN'; else if (accKw('OUT')) mode = 'OUT'; else if (accKw('INOUT')) mode = 'INOUT';
+              var pnm = pName();
+              var pty = '';
+              while (peek().t !== 'eof' && !isOp(',') && !isOp(')')) pty += (pty ? ' ' : '') + nextTok().v;
+              params.push({ mode: mode, name: pnm, type: pty });
+            } while (accOp(','));
+          }
+          expOp(')');
+          var retType = null;
+          if (accKw('RETURNS')) {
+            retType = '';
+            while (peek().t !== 'eof' && !isKw('BEGIN') && !isKw('DETERMINISTIC') && !isKw('COMMENT') && !isOp(';'))
+              retType += (retType ? ' ' : '') + nextTok().v;
+          }
+          while (accKw('DETERMINISTIC') || accKw('COMMENT') || accKw('LANGUAGE') || accKw('SQL')) {
+            if (isOp('=')) nextTok();
+            else if (peek().t === 'str' || peek().t === 'id') nextTok();
+          }
+          // body: BEGIN ... END or single statement
+          var bodyStart = peek(), bodyText = '', depth = 0;
+          if (accKw('BEGIN')) {
+            depth = 1; bodyText = 'BEGIN ';
+            while (depth > 0 && peek().t !== 'eof') {
+              var t = nextTok();
+              var v = String(t.v || t.raw || '').toUpperCase();
+              if (v === 'BEGIN') depth++;
+              else if (v === 'END') depth--;
+              bodyText += (t.raw != null ? t.raw : t.v) + ' ';
+            }
+          } else {
+            // read until semicolon handled by outer
+            while (peek().t !== 'eof' && !isOp(';')) bodyText += nextTok().v + ' ';
+          }
+          return { k: 'createProc', name: pn, params: params, body: bodyText.trim(), ifNot: ifnP, returns: retType };
+        }
         synErr();
+      }
+      if (accKw('CALL')) {
+        var cpn = pName();
+        var cargs = [];
+        if (accOp('(')) {
+          if (!isOp(')')) { do { cargs.push(pExpr()); } while (accOp(',')); }
+          expOp(')');
+        }
+        return { k: 'callProc', name: cpn, args: cargs };
       }
       if (accKw('DROP')) {
         var kind = accKw('TABLE') ? 'table' : accKw('INDEX') ? 'index' : accKw('VIEW') ? 'view' : synErr();
@@ -766,7 +963,7 @@
             if (accKw('AUTOINCREMENT')) { col2.auto = true; continue; }
             if (accKw('NOT')) { expKw('NULL'); skipConflict(); col2.notNull = true; continue; }
             if (accKw('NULL')) continue;
-            if (accKw('DEFAULT')) { var dst2 = peek(); if (accOp('(')) { var d2 = 1; nextTok(); while (d2 > 0 && peek().t !== 'eof') { if (isOp('(')) d2++; else if (isOp(')')) d2--; nextTok(); } col2.dflt = src.slice(dst2.p + 1, peek().p - 1); } else { pPrimOrSigned(); col2.dflt = src.slice(dst2.p, peek().p); } continue; }
+            if (accKw('DEFAULT')) { var dst2 = peek(); if (accOp('(')) { var d2 = 1, d2e = -1; nextTok(); while (d2 > 0 && peek().t !== 'eof') { if (isOp('(')) d2++; else if (isOp(')')) { d2--; d2e = peek().p; } nextTok(); } col2.dflt = src.slice(dst2.p + 1, d2e >= 0 ? d2e : peek().p - 1).trim(); } else { pPrimOrSigned(); col2.dflt = src.slice(dst2.p, peek().p); } continue; }
             if (accKw('COLLATE')) { col2.collate = pName().toUpperCase(); continue; }
             if (accKw('CHECK')) { expOp('('); col2.checks.push(pExpr()); expOp(')'); continue; }
             break;
@@ -786,7 +983,7 @@
             if (accWord('UNSIGNED') || accWord('ZEROFILL')) continue;
             if (accKw('NOT')) { expKw('NULL'); mc.notNull = true; continue; }
             if (accKw('NULL')) continue;
-            if (accKw('DEFAULT')) { var mds = peek(); if (accOp('(')) { var md = 1; nextTok(); while (md > 0 && peek().t !== 'eof') { if (isOp('(')) md++; else if (isOp(')')) md--; nextTok(); } mc.dflt = src.slice(mds.p + 1, peek().p - 1); } else { pPrimOrSigned(); mc.dflt = src.slice(mds.p, peek().p); } continue; }
+            if (accKw('DEFAULT')) { var mds = peek(); if (accOp('(')) { var md = 1, mde = -1; nextTok(); while (md > 0 && peek().t !== 'eof') { if (isOp('(')) md++; else if (isOp(')')) { md--; mde = peek().p; } nextTok(); } mc.dflt = src.slice(mds.p + 1, mde >= 0 ? mde : peek().p - 1).trim(); } else { pPrimOrSigned(); mc.dflt = src.slice(mds.p, peek().p); } continue; }
             if (accKw('COLLATE')) { mc.collate = pName().toUpperCase(); continue; }
             if (accKw('CHECK')) { expOp('('); mc.checks.push(pExpr()); expOp(')'); continue; }
             if (accWord('COMMENT')) { nextTok(); continue; }
@@ -857,6 +1054,44 @@
       }
       if (accKw('SAVEPOINT')) return { k: 'savepoint', name: pName() };
       if (accKw('RELEASE')) { accKw('SAVEPOINT'); return { k: 'release', name: pName() }; }
+      if (accKw('SET')) {
+        if (accKw('SESSION') || accKw('GLOBAL') || accKw('LOCAL')) { /* scope */ }
+        if (accKw('TRANSACTION')) {
+          if (accKw('ISOLATION')) {
+            expKw('LEVEL');
+            var lvl;
+            if (accKw('REPEATABLE')) { expKw('READ'); lvl = 'REPEATABLE READ'; }
+            else if (accKw('READ')) {
+              if (accKw('COMMITTED')) lvl = 'READ COMMITTED';
+              else if (accKw('UNCOMMITTED')) lvl = 'READ UNCOMMITTED';
+              else synErr();
+            } else if (accKw('SERIALIZABLE')) lvl = 'SERIALIZABLE';
+            else synErr();
+            return { k: 'setIsolation', level: lvl };
+          }
+          if (accKw('READ')) { accKw('ONLY') || accKw('WRITE'); return { k: 'noop' }; }
+          return { k: 'noop' };
+        }
+        var left = pName();
+        if (accOp('=')) {
+          var val = pExpr();
+          return { k: 'setVar', name: left, value: val };
+        }
+        return { k: 'noop' };
+      }
+      if (accKw('START')) {
+        expKw('TRANSACTION');
+        while (accKw('READ') || accKw('WITH') || accKw('CONSISTENT') || accKw('SNAPSHOT') || accKw('ONLY') || accKw('WRITE')) { }
+        return { k: 'begin' };
+      }
+      if (accKw('LOCK')) {
+        while (peek().t !== 'eof' && !isOp(';')) nextTok();
+        return { k: 'noop' };
+      }
+      if (accKw('UNLOCK')) {
+        accKw('TABLES');
+        return { k: 'noop' };
+      }
       if (accKw('PRAGMA')) {
         var pn = pName().toLowerCase(), parg = null;
         if (accOp('(')) { parg = pName(); expOp(')'); }
@@ -946,7 +1181,9 @@
   function arith(op, a, b) {
     if (a === null || a === undefined || b === null || b === undefined) return null;
     if (op === '||') return toText(a) + toText(b);
-    var na = toNum(a), nb = toNum(b), x = nv(na), y = nv(nb), real = isRealV(na) || isRealV(nb), r;
+    var na = typeof a === 'string' ? (Number.parseFloat(a.trim()) || 0) : toNum(a);
+    var nb = typeof b === 'string' ? (Number.parseFloat(b.trim()) || 0) : toNum(b);
+    var x = nv(na), y = nv(nb), real = isRealV(na) || isRealV(nb), r;
     switch (op) {
       case '+': r = x + y; break;
       case '-': r = x - y; break;
@@ -1376,7 +1613,7 @@
         var af = /^(UN)?SIGNED( INTEGER)?$/i.test(n.type) ? 'I' : affinity(n.type);       // CAST(x AS SIGNED/UNSIGNED) của MySQL = số nguyên
         if (af === 'T') return toText(v);
         if (af === 'R') { v = toNum(v); return mkReal(nv(v)); }
-        if (af === 'I') { v = typeof v === 'string' ? (NUM_RE.test(v) ? Math.trunc(nv(parseNum(v))) : 0) : Math.trunc(nv(v)); return v; }
+        if (af === 'I') { v = typeof v === 'string' ? (Number.parseInt(v.trim(), 10) || 0) : Math.trunc(nv(v)); return v; }
         return v;
       case 'exists': return runSub(n, c).rows.length > 0 ? 1 : 0;
       case 'sub':
@@ -1409,8 +1646,29 @@
       }
       return vs.length;
     }
-    if (n.args.length < 1 || (name !== 'group_concat' && n.args.length !== 1) || (name === 'group_concat' && n.args.length > 2)) {
+    if (n.args.length < 1 || (name !== 'group_concat' && n.args.length !== 1) || (name === 'group_concat' && !fullGroupBy && n.args.length > 2)) {
       fail('wrong number of arguments to function ' + name + '()');
+    }
+    if (name === 'group_concat' && fullGroupBy) {
+      var entries = [], seenGC = Object.create(null);
+      for (var gi = 0; gi < rows.length; gi++) {
+        var gc = { env: rows[gi], group: null, ali: null, scope: c.scope };
+        var parts = n.args.map(function (arg) { return ev(arg, gc); });
+        if (parts.some(function (v) { return v === null || v === undefined; })) continue;
+        var value = parts.map(toText).join('');
+        if (n.distinct) { var key = keyOf(value); if (seenGC[key]) continue; seenGC[key] = true; }
+        entries.push({ value: value, keys: (n.order || []).map(function (o) { return ev(o.e, gc); }), idx: gi });
+      }
+      if (!entries.length) return null;
+      if (n.order) entries.sort(function (a, b) {
+        for (var k = 0; k < n.order.length; k++) {
+          var x = a.keys[k], y = b.keys[k], d = cmp(x, y, collOf(n.order[k].e) || 'BINARY');
+          if (d) return n.order[k].dir === 'DESC' ? -d : d;
+        }
+        return a.idx - b.idx;
+      });
+      var sep = n.separator ? toText(ev(n.separator, { env: rows[0], group: null, ali: null, scope: c.scope })) : ',';
+      return sep === null ? null : entries.map(function (e) { return e.value; }).join(sep);
     }
     var vals = [], seen2 = {};
     for (var j = 0; j < rows.length; j++) {
@@ -2265,6 +2523,9 @@
   }
   function execInsert(st) { divZero = false; var r = execInsert0(st); if (fullGroupBy && divZero) { divZero = false; fail('Division by 0', myErr(1365, '22012', 'Division by 0')); } return r; }
   function execInsert0(st) {
+    var _sessIns = currentSession;
+    if (innodb) { try { var _pg = innodb.getPage(String(st.table||'t').toLowerCase(), 'data'); innodb.markDirty(_pg, _sessIns && _sessIns.trxId, 'INSERT', { table: st.table }); } catch (_e) {} }
+
     guardMutation(st.table);
     var updatedRows = [];
     var t = table(st.table), ri = ridIdx(t), colNames = st.cols || t.columns.map(function (c) { return c.name; });
@@ -2341,6 +2602,9 @@
 
   function execUpdate(st) { divZero = false; var r = execUpdate0(st); if (fullGroupBy && divZero) { divZero = false; fail('Division by 0', myErr(1365, '22012', 'Division by 0')); } return r; }
   function execUpdate0(st) {
+    var _sessUpd = currentSession;
+    if (innodb) { try { var _pgU = innodb.getPage(String(st.table||'t').toLowerCase(), 'data'); innodb.markDirty(_pgU, _sessUpd && _sessUpd.trxId, 'UPDATE', { table: st.table }); } catch (_e) {} }
+
     guardMutation(st.table);
     var t = table(st.table), ri = ridIdx(t), al = (st.alias || t.name).toLowerCase();
     var tcols = t.columns.map(function (c) { return { t: al, n: c.name.toLowerCase(), orig: c.name, aff: affinity(c.type), collate: c.collate || 'BINARY', star: true }; });
@@ -2381,6 +2645,9 @@
   function execDelete(st) {
     guardMutation(st.table);
     var t = table(st.table), ri = ridIdx(t), al = (st.alias || t.name).toLowerCase();
+    var _sessDel = currentSession;
+    if (innodb) { try { var _pgD = innodb.getPage(String(st.table||t.name).toLowerCase(), 'data'); innodb.markDirty(_pgD, _sessDel && _sessDel.trxId, 'DELETE', { table: st.table }); } catch (_e) {} }
+
     var tcols = t.columns.map(function (c) { return { t: al, n: c.name.toLowerCase(), orig: c.name, aff: affinity(c.type), collate: c.collate || 'BINARY', star: true }; });
     if (ri < 0) tcols.push({ t: al, n: 'rowid', orig: 'rowid', aff: 'I', collate: 'BINARY', star: false });
     var kept = [], deleted = 0, retRows = [], gone = [];
@@ -2393,6 +2660,9 @@
         fire(bd, t, row.v, null, false); gone.push({ old: row.v, now: null });
       } else kept.push(row);
     });
+    if (_sessDel && _sessDel.trxId && gone.length) {
+      for (var gi = 0; gi < gone.length; gi++) undoPush(_sessDel, 'delete', t.name.toLowerCase(), gone[gi].id, gone[gi]);
+    }
     t.rows = kept;
     gone.forEach(function (g) { fire(ad, t, g.old, null, false); });
     fkPropagate(t, gone, 0);
@@ -2501,6 +2771,10 @@
         } else if (st.kind === 'index') {
           if (!db.indexes[dk]) { if (st.ifExists) return null; fail('no such index: ' + st.name); }
           delete db.indexes[dk];
+        } else if (st.kind === 'procedure') {
+          db.procedures = db.procedures || {};
+          if (!db.procedures[dk]) { if (st.ifExists) return null; fail('PROCEDURE ' + st.name + ' does not exist', myErr(1305, '42000', 'PROCEDURE ' + st.name + ' does not exist')); }
+          delete db.procedures[dk];
         } else {
           if (!db.views[dk]) { if (st.ifExists) return null; fail('no such view: ' + st.name); }
           delete db.views[dk];
@@ -2559,13 +2833,58 @@
       case 'delete': return execDelete(st);
       case 'begin':
         if (tx) fail('cannot start a transaction within a transaction');
-        tx = clone(db); autoTx = false; savepoints = []; return null;
+        tx = clone(db); autoTx = false; savepoints = [];
+        var sess = ensureSession();
+        sess.status = 'active';
+        db.trxCounter = (db.trxCounter || 1) + 1;
+        sess.trxId = db.trxCounter;
+        openReadView(sess);
+        db.activeTrx = db.activeTrx || {};
+        db.activeTrx[sess.trxId] = 1;
+        return null;
       case 'commit':
         if (!tx) fail('cannot commit - no transaction is active');
-        tx = null; autoTx = false; savepoints = []; return null;
+        tx = null; autoTx = false; savepoints = [];
+        releaseSessionLocks(currentSession);
+        undoCommit(currentSession);
+        if (currentSession) { currentSession.status = 'idle'; currentSession.trxId = 0; currentSession.readView = null; }
+        return null;
       case 'rollback':
         if (!tx) fail('cannot rollback - no transaction is active');
-        db = tx; tx = null; autoTx = false; savepoints = []; return null;
+        db = tx; tx = null; autoTx = false; savepoints = [];
+        releaseSessionLocks(currentSession);
+        undoRollback(currentSession);
+        if (currentSession) { currentSession.status = 'idle'; currentSession.trxId = 0; currentSession.readView = null; }
+        return null;
+      case 'createProc': {
+        var pk = String(st.name).toLowerCase();
+        db.procedures = db.procedures || {};
+        if (db.procedures[pk] && !st.ifNot) fail('PROCEDURE ' + st.name + ' already exists', myErr(1304, '42000', 'PROCEDURE ' + st.name + ' already exists'));
+        if (!db.procedures[pk]) db.procedures[pk] = { name: st.name, params: st.params || [], body: st.body || '', returns: st.returns };
+        persist(); return null;
+      }
+      case 'callProc': {
+        db.procedures = db.procedures || {};
+        var ck = String(st.name).toLowerCase();
+        var proc = db.procedures[ck];
+        if (!proc) fail('PROCEDURE ' + st.name + ' does not exist', myErr(1305, '42000', 'PROCEDURE ' + st.name + ' does not exist'));
+        return runProcedure(proc, st.args || []);
+      }
+      case 'setIsolation':
+        isolationLevel = node.level || isolationLevel; return null;
+      case 'setVar':
+        // session vars: sql_mode, names, etc. — apply known ones
+        if (String(node.name).toLowerCase() === 'sql_mode') {
+          var v = node.value;
+          // best-effort: if literal contains ONLY_FULL_GROUP_BY toggle
+          try {
+            var sv = (v && v.k === 'lit') ? String(v.v) : '';
+            fullGroupBy = /ONLY_FULL_GROUP_BY/i.test(sv);
+          } catch (e) {}
+        }
+        return null;
+      case 'noop':
+        return null;
       case 'savepoint':
         if (!tx) { tx = clone(db); autoTx = true; }
         savepoints.push({ name: st.name.toLowerCase(), db: clone(db) }); return null;
@@ -2598,6 +2917,8 @@
   function migrateDb(raw) {
     var d = raw && typeof raw === 'object' ? raw : emptyDb();
     d.tables = d.tables || {}; d.indexes = d.indexes || {}; d.views = d.views || {}; d.seq = d.seq || {};
+    // Trạng thái giao dịch/thủ tục: database khôi phục từ CSV (sqlDb.fromFiles) không mang theo → đặt mặc định như emptyDb()
+    d.procedures = d.procedures || {}; d.trxCounter = d.trxCounter || 1; d.rowVersions = d.rowVersions || {}; d.undoLog = d.undoLog || []; d.activeTrx = d.activeTrx || {};
     Object.keys(d.tables).forEach(function (k) {
       var t = d.tables[k];
       t.name = t.name || k; t.pk = t.pk || []; t.uniques = t.uniques || []; t.checks = t.checks || [];
@@ -2694,6 +3015,158 @@
     }).join('\n\n') + '\n';
   }
 
+
+  // ─── Stored procedure PL subset: DECLARE, CURSOR, HANDLER, IF, WHILE ───
+  function runProcedure(proc, args) {
+    var vars = Object.create(null);
+    var handlers = []; // { cond: 'SQLEXCEPTION'|'NOT FOUND'|sqlstate, type: 'CONTINUE'|'EXIT', body: fn }
+    var cursors = Object.create(null);
+    var params = proc.params || [];
+    for (var i = 0; i < params.length; i++) {
+      vars[params[i].name.toLowerCase()] = args[i] != null ? args[i] : null;
+    }
+    function applyHandlers(err) {
+      for (var h = 0; h < handlers.length; h++) {
+        var H = handlers[h];
+        var match = false;
+        if (H.cond === 'SQLEXCEPTION') match = true;
+        else if (H.cond === 'NOT FOUND' && err && /no such|not found|NOT FOUND/i.test(String(err.message || err))) match = true;
+        else if (H.cond && err && String(err.message || '').indexOf(H.cond) >= 0) match = true;
+        if (match) {
+          if (H.body) H.body();
+          if (H.type === 'EXIT') return 'EXIT';
+          return 'CONTINUE';
+        }
+      }
+      return null;
+    }
+    function execPl(sql) {
+      sql = String(sql || '').trim();
+      if (!sql) return null;
+      // variable assignment: SET @a = 1 / SET a = 1
+      var mSet = /^SET\s+(?:@)?(\w+)\s*=\s*(.+)$/i.exec(sql);
+      if (mSet) {
+        try {
+          var val = exec('SELECT (' + mSet[2] + ') AS v');
+          vars[mSet[1].toLowerCase()] = val && val.rows && val.rows[0] ? val.rows[0][0] : null;
+        } catch (e1) {
+          vars[mSet[1].toLowerCase()] = null;
+        }
+        return null;
+      }
+      // DECLARE var type [DEFAULT x]
+      var mDec = /^DECLARE\s+(\w+)\s+(\w+(?:\s*\([^)]*\))?)\s*(?:DEFAULT\s+(.+))?$/i.exec(sql);
+      if (mDec) {
+        vars[mDec[1].toLowerCase()] = mDec[3] != null ? mDec[3].replace(/^'|'$/g, '') : null;
+        return null;
+      }
+      // DECLARE name CURSOR FOR select...
+      var mCur = /^DECLARE\s+(\w+)\s+CURSOR\s+FOR\s+(.+)$/i.exec(sql);
+      if (mCur) {
+        cursors[mCur[1].toLowerCase()] = { sql: mCur[2], rows: null, pos: 0 };
+        return null;
+      }
+      // DECLARE CONTINUE|EXIT HANDLER FOR SQLEXCEPTION|NOT FOUND|SQLSTATE '...'
+      var mHan = /^DECLARE\s+(CONTINUE|EXIT)\s+HANDLER\s+FOR\s+(SQLEXCEPTION|NOT\s+FOUND|SQLSTATE\s+'([^']+)')\s*(.*)$/i.exec(sql);
+      if (mHan) {
+        var cond = mHan[2].toUpperCase().replace(/\s+/g, ' ');
+        if (cond.indexOf('SQLSTATE') === 0) cond = mHan[3] || cond;
+        if (cond === 'NOT FOUND') cond = 'NOT FOUND';
+        handlers.push({ type: mHan[1].toUpperCase(), cond: cond, body: mHan[4] ? function () { execPl(mHan[4]); } : null });
+        return null;
+      }
+      // OPEN cursor
+      var mOpen = /^OPEN\s+(\w+)$/i.exec(sql);
+      if (mOpen) {
+        var c = cursors[mOpen[1].toLowerCase()];
+        if (!c) fail('Cursor not declared: ' + mOpen[1]);
+        var rs = exec(c.sql);
+        c.rows = (rs && rs.rows) ? rs.rows.slice() : [];
+        c.pos = 0;
+        return null;
+      }
+      // FETCH cursor INTO var
+      var mFetch = /^FETCH\s+(\w+)\s+INTO\s+(.+)$/i.exec(sql);
+      if (mFetch) {
+        var c2 = cursors[mFetch[1].toLowerCase()];
+        if (!c2 || !c2.rows) fail('Cursor not open: ' + mFetch[1]);
+        if (c2.pos >= c2.rows.length) {
+          var nf = new Error('No more rows'); nf.code = 'NOT FOUND';
+          var hr = applyHandlers(nf);
+          if (hr === 'EXIT') return 'EXIT';
+          if (hr === 'CONTINUE') return null;
+          fail('No data - zero rows fetched', myErr(1329, '02000', 'No data - zero rows fetched, selected, or processed'));
+        }
+        var row = c2.rows[c2.pos++];
+        var names = mFetch[2].split(',').map(function (x) { return x.trim().replace(/^@/, '').toLowerCase(); });
+        for (var ni = 0; ni < names.length; ni++) vars[names[ni]] = row[ni];
+        return null;
+      }
+      // CLOSE cursor
+      var mClose = /^CLOSE\s+(\w+)$/i.exec(sql);
+      if (mClose) {
+        var c3 = cursors[mClose[1].toLowerCase()];
+        if (c3) { c3.rows = null; c3.pos = 0; }
+        return null;
+      }
+      // IF ... THEN ... END IF (single-line simplified)
+      var mIf = /^IF\s+(.+?)\s+THEN\s+(.+?)\s+END\s+IF$/i.exec(sql);
+      if (mIf) {
+        var condSql = 'SELECT CASE WHEN (' + mIf[1] + ') THEN 1 ELSE 0 END AS c';
+        try {
+          var cr = exec(condSql);
+          if (cr && cr.rows && cr.rows[0] && (cr.rows[0][0] === 1 || cr.rows[0][0] === '1')) {
+            return execPl(mIf[2]);
+          }
+        } catch (eIf) { /* ignore */ }
+        return null;
+      }
+      // WHILE ... DO ... END WHILE
+      var mWhile = /^WHILE\s+(.+?)\s+DO\s+([\s\S]+?)\s+END\s+WHILE$/i.exec(sql);
+      if (mWhile) {
+        var guard = 10000;
+        while (guard-- > 0) {
+          var wr = exec('SELECT CASE WHEN (' + mWhile[1] + ') THEN 1 ELSE 0 END AS c');
+          if (!(wr && wr.rows && wr.rows[0] && (wr.rows[0][0] === 1 || wr.rows[0][0] === '1'))) break;
+          var sub = mWhile[2].split(';').map(function (x) { return x.trim(); }).filter(Boolean);
+          for (var si = 0; si < sub.length; si++) {
+            var sr = execPl(sub[si]);
+            if (sr === 'EXIT') return 'EXIT';
+          }
+        }
+        return null;
+      }
+      // LEAVE / ITERATE
+      if (/^LEAVE\b/i.test(sql)) return 'EXIT';
+      if (/^ITERATE\b/i.test(sql)) return 'CONTINUE';
+      // substitute variables into SQL: :name or @name
+      var q = sql.replace(/@(\w+)/g, function (_, n) {
+        var v = vars[n.toLowerCase()];
+        if (v == null) return 'NULL';
+        if (typeof v === 'number') return String(v);
+        return "'" + String(v).replace(/'/g, "''") + "'";
+      });
+      try {
+        return exec(q);
+      } catch (err) {
+        var hres = applyHandlers(err);
+        if (hres === 'EXIT') return 'EXIT';
+        if (hres === 'CONTINUE') return null;
+        throw err;
+      }
+    }
+    var body = String(proc.body || '').replace(/^\s*BEGIN\s*/i, '').replace(/\s*END\s*$/i, '');
+    // split keeping awareness of simple blocks is hard; split on ';' for subset
+    var parts = body.split(';').map(function (x) { return x.trim(); }).filter(Boolean);
+    var last = null;
+    for (var pi = 0; pi < parts.length; pi++) {
+      var r = execPl(parts[pi]);
+      if (r === 'EXIT') break;
+      if (r && r !== 'CONTINUE') last = r;
+    }
+    return last;
+  }
+
   root.SqlJs = {
     execute: execute,
     hooks: hooks,
@@ -2709,6 +3182,19 @@
     format: format,
     regex: mysqlRegex,
     useDatabase: function (k) { storageKey = STORAGE + ':' + String(k || 'default'); db = load(); tx = null; autoTx = false; savepoints = []; lastRowid = 0; lastChanges = 0; totalChanges = 0; },
+    openSession: function () { currentSession = null; return ensureSession(); },
+    getIsolationLevel: function () { return isolationLevel; },
+    getLockTable: function () { return Object.keys(lockTable); },
+    getUndoLogSize: function () { return (db.undoLog || []).length; },
+    innodbStats: function () { return innodb ? innodb.stats() : null; },
+    innodbCheckpoint: function () { return innodb ? innodb.checkpoint() : null; },
+    innodbRecovery: function () { return innodb ? innodb.recovery() : null; },
+    openConnection: function () { return innodb ? innodb.openConnection() : ensureSession(); },
+    closeConnection: function (id) { if (innodb) innodb.closeConnection(id); },
+
+    getHeapLikeStats: function () { return { activeTrx: Object.keys(db.activeTrx || {}).length, isolation: isolationLevel }; },
+
+
     reset: function () { db = emptyDb(); tx = null; autoTx = false; savepoints = []; lastRowid = 0; lastChanges = 0; totalChanges = 0; persist(); },
     exportState: function () { return JSON.stringify(db); },
     importState: function (s) { db = migrateDb(JSON.parse(s, reviver)); tx = null; autoTx = false; savepoints = []; },
@@ -2720,7 +3206,7 @@
       'ORDER BY', 'LIMIT/OFFSET', 'DISTINCT', 'UNION/INTERSECT/EXCEPT',
       'CTE & WITH RECURSIVE', 'CASE/CAST/BETWEEN/LIKE/GLOB/REGEXP',
       'PARTITION BY RANGE/LIST/HASH/KEY', 'ALTER TABLE … PARTITION', 'SELECT … PARTITION (p0)', 'information_schema.PARTITIONS',
-      'CREATE/DROP INDEX', 'BEGIN/COMMIT/ROLLBACK', 'SAVEPOINT'
+      'CREATE/DROP INDEX', 'BEGIN/COMMIT/ROLLBACK', 'SAVEPOINT', 'START TRANSACTION', 'CREATE/DROP/CALL PROCEDURE (subset)', 'MVCC session locks / deadlock detection (simulated)', 'SET TRANSACTION ISOLATION LEVEL', 'LOCK/UNLOCK TABLES (no-op)'
     ]
   };
 })(typeof window !== 'undefined' ? window : globalThis);

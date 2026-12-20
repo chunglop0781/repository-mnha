@@ -116,12 +116,26 @@
       return { c: '$.Str.' + name + '(' + [o.c].concat(args).join(', ') + ')', t: rr };
     }
     // ───── static JDK ─────
-    var DBLF = Object.create(null); 'sqrt cbrt floor ceil rint pow sin cos tan asin acos atan atan2 exp log log10 sinh cosh tanh hypot toRadians toDegrees random signum expm1 log1p'.split(' ').forEach(function (k) { DBLF[k] = 1; });
+    var DBLF = Object.create(null); 'sqrt cbrt floor ceil rint pow sin cos tan asin acos atan atan2 exp log log10 sinh cosh tanh hypot toRadians toDegrees random signum expm1 log1p ulp nextUp nextDown copySign scalb IEEEremainder fma'.split(' ').forEach(function (k) { DBLF[k] = 1; });
     function evAll(items, lp) { return items.map(function (it, i) { return it.e || (it.e = ex(it.n, lp ? { jdk: true, lp: lp } : undefined)); }); }
     function mathCall(name, items, n) {
       var es = evAll(items), u = es.map(unboxE), ts = u.map(function (x) { return x.t; });
       var pt = ts.reduce(function (a, b) { return promote(a, b); }, INT);
-      if (/^(abs|max|min|floorDiv|floorMod|addExact|subtractExact|multiplyExact|negateExact|incrementExact|decrementExact)$/.test(name)) { var ap = ts.map(function (t) { return t.n; }), tt = ts.length === 1 ? promote(ts[0], INT) : pt; var mc = '$.Math.' + name + '(' + u.map(function (x) { return widen(x.c, x.t, tt); }).join(', ') + ')'; if (name === 'abs' && tt.d === 0 && tt.n === 'int') mc = '(' + mc + ' | 0)'; return { c: mc, t: tt }; }
+      if (name === 'getExponent') return { c: '$.Math.getExponent(' + widen(u[0].c, ts[0], DBL) + ')', t: INT };
+      if (name === 'multiplyHigh') return { c: '$.Math.multiplyHigh(' + u.map(function (x) { return widen(x.c, x.t, LONG); }).join(', ') + ')', t: LONG };
+      if (name === 'clamp') {
+        var fp = ts.some(function (t) { return t.n === 'double' || t.n === 'float'; });
+        if (fp) return { c: '$.Math.clamp(' + u.map(function (x) { return widen(x.c, x.t, DBL); }).join(', ') + ')', t: DBL };
+        var smallBounds = ts.length >= 3 && ts[1].n !== 'long' && ts[2].n !== 'long';
+        if (smallBounds) return { c: '$.Math.clamp(' + widen(u[0].c, ts[0], LONG) + ', ' + u[1].c + ', ' + u[2].c + ')', t: INT };
+        return { c: '$.Math.clamp(' + u.map(function (x) { return widen(x.c, x.t, LONG); }).join(', ') + ')', t: LONG };
+      }
+      if (/^(abs|max|min|floorDiv|floorMod|ceilDiv|ceilMod|absExact|addExact|subtractExact|multiplyExact|negateExact|incrementExact|decrementExact)$/.test(name)) {
+        var tt = ts.length === 1 ? promote(ts[0], INT) : pt;
+        var mc = '$.Math.' + name + '(' + u.map(function (x) { return widen(x.c, x.t, tt); }).join(', ') + ')';
+        if (name === 'abs' && tt.d === 0 && tt.n === 'int') mc = '(' + mc + ' | 0)';
+        return { c: mc, t: tt };
+      }
       if (name === 'round') { var f = ts[0].n === 'float'; return { c: '$.Math.' + (f ? 'roundF' : 'round') + '(' + widen(u[0].c, ts[0], DBL) + ')', t: f ? INT : LONG }; }
       if (name === 'toIntExact') return { c: '$.Math.toIntExact(' + widen(u[0].c, ts[0], LONG) + ')', t: INT };
       if (DBLF[name]) return { c: '$.Math.' + name + '(' + u.map(function (x) { return widen(x.c, x.t, DBL); }).join(', ') + ')', t: DBL };

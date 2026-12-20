@@ -343,10 +343,10 @@
   var BOXES = { Integer: 'int', Long: 'long', Double: 'double', Float: 'float', Short: 'short', Byte: 'byte', Character: 'char', Boolean: 'boolean' };
   var BOXOF = { int: 'Integer', long: 'Long', double: 'Double', float: 'Float', short: 'Short', byte: 'Byte', char: 'Character', boolean: 'Boolean' };
   var COLL = Object.create(null); 'List ArrayList LinkedList Set HashSet LinkedHashSet TreeSet Queue Deque ArrayDeque Stack PriorityQueue Collection Iterable Vector SortedSet NavigableSet Iterator ListIterator Optional Stream'.split(' ').forEach(function (k) { COLL[k] = 1; });
-  var MAPS = Object.create(null); 'Map HashMap TreeMap LinkedHashMap SortedMap NavigableMap ConcurrentHashMap Hashtable EnumMap'.split(' ').forEach(function (k) { MAPS[k] = 1; });
-  var JDK = Object.create(null); ('Object String StringBuilder StringBuffer StringJoiner Math Integer Long Double Float Short Byte Character Boolean Number System Arrays Collections Objects List ArrayList LinkedList Vector Stack Set HashSet LinkedHashSet TreeSet Map HashMap LinkedHashMap TreeMap Hashtable ConcurrentHashMap EnumMap Queue Deque ArrayDeque PriorityQueue Collection Iterable Iterator ListIterator Optional OptionalInt OptionalDouble OptionalLong Stream IntStream LongStream DoubleStream Collectors Scanner Random ThreadLocalRandom Thread Runtime Runnable Comparable Comparator Function BiFunction Supplier Consumer BiConsumer Predicate BiPredicate UnaryOperator BinaryOperator Callable IntBinaryOperator IntUnaryOperator IntPredicate IntFunction ToIntFunction ToDoubleFunction ToLongFunction DoubleUnaryOperator DoubleBinaryOperator IntConsumer IntSupplier BooleanSupplier DoubleSupplier Entry SimpleEntry AtomicInteger AtomicLong AtomicBoolean BufferedReader InputStreamReader TimeUnit CharSequence AutoCloseable Closeable Cloneable Serializable SortedMap NavigableMap SortedSet NavigableSet Enum Record Throwable Exception Error RuntimeException IllegalArgumentException IllegalStateException ArithmeticException NullPointerException ClassCastException IndexOutOfBoundsException ArrayIndexOutOfBoundsException StringIndexOutOfBoundsException NumberFormatException UnsupportedOperationException NegativeArraySizeException ArrayStoreException CloneNotSupportedException InterruptedException StackOverflowError OutOfMemoryError AssertionError NoSuchElementException InputMismatchException EmptyStackException ConcurrentModificationException IOException FileNotFoundException UncheckedIOException TimeoutException ExecutionException').split(' ').forEach(function (k) { JDK[k] = 1; });
-  var RT_EX = Object.create(null); ('Throwable Exception Error RuntimeException IllegalArgumentException IllegalStateException ArithmeticException NullPointerException ClassCastException IndexOutOfBoundsException ArrayIndexOutOfBoundsException StringIndexOutOfBoundsException NumberFormatException UnsupportedOperationException NegativeArraySizeException ArrayStoreException CloneNotSupportedException InterruptedException StackOverflowError OutOfMemoryError AssertionError NoSuchElementException InputMismatchException EmptyStackException ConcurrentModificationException IOException FileNotFoundException UncheckedIOException TimeoutException ExecutionException').split(' ').forEach(function (k) { RT_EX[k] = 1; });
-  var STATIC_ONLY = { Math: 1, Arrays: 1, Collections: 1, Objects: 1, Collectors: 1, System: 1, Integer: 1, Long: 1, Double: 1, Float: 1, Short: 1, Byte: 1, Character: 1, Boolean: 1, String: 1, Thread: 1, Runtime: 1, List: 1, Set: 1, Map: 1, Optional: 1, Stream: 1, IntStream: 1, LongStream: 1, DoubleStream: 1, Comparator: 1, Function: 1, ThreadLocalRandom: 1, TimeUnit: 1 };
+  var MAPS = Object.create(null); 'Map HashMap TreeMap LinkedHashMap SortedMap NavigableMap ConcurrentHashMap Hashtable EnumMap EnumSet'.split(' ').forEach(function (k) { MAPS[k] = 1; });
+  var JDK = Object.create(null); ('CompletableFuture CompletionStage Future Executor ReentrantLock Lock Condition Semaphore CountDownLatch Pattern Matcher MatchResult LocalDate LocalTime LocalDateTime Duration Period ChronoUnit DayOfWeek Month DateTimeFormatter Object String StringBuilder StringBuffer StringJoiner Math Integer Long Double Float Short Byte Character Boolean Number System Arrays Collections Objects List ArrayList LinkedList Vector Stack Set HashSet LinkedHashSet TreeSet Map HashMap LinkedHashMap TreeMap Hashtable ConcurrentHashMap EnumMap EnumSet Queue Deque ArrayDeque PriorityQueue Collection Iterable Iterator ListIterator Optional OptionalInt OptionalDouble OptionalLong Stream IntStream LongStream DoubleStream Collectors Scanner Random ThreadLocalRandom Thread Runtime Runnable Comparable Comparator Function BiFunction Supplier Consumer BiConsumer Predicate BiPredicate UnaryOperator BinaryOperator Callable IntBinaryOperator IntUnaryOperator IntPredicate IntFunction ToIntFunction ToDoubleFunction ToLongFunction DoubleUnaryOperator DoubleBinaryOperator IntConsumer IntSupplier BooleanSupplier DoubleSupplier Entry SimpleEntry AtomicInteger AtomicLong AtomicBoolean BigInteger BigDecimal RoundingMode Constructor Field Method DataInputStream DataOutputStream ByteArrayInputStream ByteArrayOutputStream ObjectInputStream ObjectOutputStream MathContext BufferedReader InputStreamReader TimeUnit CharSequence AutoCloseable Closeable Cloneable Serializable SortedMap NavigableMap SortedSet NavigableSet Enum Record Throwable Exception Error RuntimeException IllegalArgumentException IllegalStateException ArithmeticException NullPointerException ClassCastException IndexOutOfBoundsException ArrayIndexOutOfBoundsException StringIndexOutOfBoundsException NumberFormatException UnsupportedOperationException NegativeArraySizeException ArrayStoreException CloneNotSupportedException InterruptedException StackOverflowError OutOfMemoryError AssertionError NoSuchElementException InputMismatchException EmptyStackException ConcurrentModificationException IOException FileNotFoundException UncheckedIOException TimeoutException ExecutionException').split(' ').forEach(function (k) { JDK[k] = 1; });
+  var RT_EX = Object.create(null); ('CompletionException CancellationException IllegalMonitorStateException IllegalThreadStateException DateTimeException DateTimeParseException PatternSyntaxException Throwable Exception Error RuntimeException IllegalArgumentException IllegalStateException ArithmeticException NullPointerException ClassCastException IndexOutOfBoundsException ArrayIndexOutOfBoundsException StringIndexOutOfBoundsException NumberFormatException UnsupportedOperationException NegativeArraySizeException ArrayStoreException CloneNotSupportedException InterruptedException StackOverflowError OutOfMemoryError AssertionError NoSuchElementException InputMismatchException EmptyStackException ConcurrentModificationException IOException FileNotFoundException UncheckedIOException TimeoutException ExecutionException').split(' ').forEach(function (k) { RT_EX[k] = 1; });
+  var STATIC_ONLY = { Math: 1, Arrays: 1, Collections: 1, Objects: 1, Collectors: 1, System: 1, Integer: 1, Long: 1, Double: 1, Float: 1, Short: 1, Byte: 1, Character: 1, Boolean: 1, String: 1, Thread: 1, Runtime: 1, List: 1, Set: 1, Map: 1, Optional: 1, Stream: 1, IntStream: 1, LongStream: 1, DoubleStream: 1, Comparator: 1, Function: 1, ThreadLocalRandom: 1, TimeUnit: 1, EnumSet: 1, EnumMap: 1 };
   var JS_GLOBALS = { Math: 1, String: 1, Number: 1, BigInt: 1, Array: 1, Object: 1, Symbol: 1, Error: 1, Function: 1, Date: 1, JSON: 1, Map: 1, Set: 1, Promise: 1, Boolean: 1, RegExp: 1, Infinity: 1, NaN: 1, undefined: 1, Int32Array: 1, Float64Array: 1, DataView: 1, ArrayBuffer: 1, RangeError: 1, TypeError: 1, Proxy: 1, Reflect: 1, performance: 1, console: 1, window: 1, globalThis: 1 };
   var JS_RESERVED = { function: 1, var: 1, let: 1, delete: 1, in: 1, typeof: 1, with: 1, yield: 1, await: 1, export: 1, debugger: 1, arguments: 1, eval: 1, undefined: 1, NaN: 1, Infinity: 1, async: 1, of: 0, static: 1, null: 1, true: 1, false: 1, enum: 1, implements: 1, package: 1, interface: 1, protected: 1, public: 1, private: 1 };
   var NOMANGLE = { toString: 1, equals: 1, hashCode: 1, compareTo: 1, compare: 1, run: 1, apply: 1, accept: 1, test: 1, get: 1, iterator: 1, hasNext: 1, next: 1, close: 1, getMessage: 1, call: 1, main: 1, getClass: 1, size: 1, length: 1, charAt: 1 };
@@ -550,9 +550,17 @@
         var pt = i < n - 1 || !m.va ? m.params[i].type : (ats.length === n && ats[i] && ats[i].d > 0 ? m.params[n - 1].type : compT(m.params[n - 1].type));
         var s = conv(ats[i], pt); if (s < 0) return -1; sc += s;
       }
-      return sc - (m.va ? 0.5 : 0);
+      // JLS: method không varargs được ưu tiên khi cả hai đều applicable
+      return sc - (m.va ? 2.0 : 0);
     }
-    function pick(cands, ats) { var best = null, bs = -1; cands.forEach(function (m) { var s = applicable(m, ats); if (s > bs) { bs = s; best = m; } }); return best; }
+    function pick(cands, ats) {
+      var best = null, bs = -1;
+      cands.forEach(function (m) {
+        var s = applicable(m, ats);
+        if (s > bs || (s === bs && best && best.va && !m.va)) { bs = s; best = m; }
+      });
+      return best;
+    }
     // ───── chuyển đổi biểu thức ─────
     function box(e) { var t = e.t; if (!prim(t)) return e.c; if (t.n === 'double') return '$.D(' + e.c + ')'; if (t.n === 'float') return '$.D(' + e.c + ',true)'; if (t.n === 'char') return '$.C(' + e.c + ')'; return e.c; }
     function unboxE(e) { var t = e.t; if (boxed(t)) { var p = T(BOXES[t.n]); return { c: (p.n === 'double' || p.n === 'float' || p.n === 'char') ? '(' + e.c + ').v' : (e.nn ? e.c : '$.nn(' + e.c + ')'), t: p }; } return e; }
@@ -741,7 +749,7 @@
         err('không tìm thấy biến "' + n.n + '"', n);
       }
       if (n.k === 'field') {
-        var e = ex(n); if (e.ref) err('không thể gán cho ' + n.n, n);
+        var e = fieldE(n); if (e.ref) err('không thể gán cho ' + n.n, n);
         var m = /^(.*)\.([\w$]+)$/.exec(e.c); if (!m || simple(m[1]) || /^\$th|^this/.test(m[1])) return { get: e.c, set: function (x) { return '(' + e.c + ' = ' + x + ')'; }, t: e.t };
         var tm = newTmp(); return { pre: tm + ' = ' + m[1], get: tm + '.' + m[2], set: function (x) { return '(' + tm + '.' + m[2] + ' = ' + x + ')'; }, t: e.t };
       }
@@ -1037,12 +1045,26 @@
       return { c: '$.Str.' + name + '(' + [o.c].concat(args).join(', ') + ')', t: rr };
     }
     // ───── static JDK ─────
-    var DBLF = Object.create(null); 'sqrt cbrt floor ceil rint pow sin cos tan asin acos atan atan2 exp log log10 sinh cosh tanh hypot toRadians toDegrees random signum expm1 log1p'.split(' ').forEach(function (k) { DBLF[k] = 1; });
+    var DBLF = Object.create(null); 'sqrt cbrt floor ceil rint pow sin cos tan asin acos atan atan2 exp log log10 sinh cosh tanh hypot toRadians toDegrees random signum expm1 log1p ulp nextUp nextDown copySign scalb IEEEremainder fma'.split(' ').forEach(function (k) { DBLF[k] = 1; });
     function evAll(items, lp) { return items.map(function (it, i) { return it.e || (it.e = ex(it.n, lp ? { jdk: true, lp: lp } : undefined)); }); }
     function mathCall(name, items, n) {
       var es = evAll(items), u = es.map(unboxE), ts = u.map(function (x) { return x.t; });
       var pt = ts.reduce(function (a, b) { return promote(a, b); }, INT);
-      if (/^(abs|max|min|floorDiv|floorMod|addExact|subtractExact|multiplyExact|negateExact|incrementExact|decrementExact)$/.test(name)) { var ap = ts.map(function (t) { return t.n; }), tt = ts.length === 1 ? promote(ts[0], INT) : pt; var mc = '$.Math.' + name + '(' + u.map(function (x) { return widen(x.c, x.t, tt); }).join(', ') + ')'; if (name === 'abs' && tt.d === 0 && tt.n === 'int') mc = '(' + mc + ' | 0)'; return { c: mc, t: tt }; }
+      if (name === 'getExponent') return { c: '$.Math.getExponent(' + widen(u[0].c, ts[0], DBL) + ')', t: INT };
+      if (name === 'multiplyHigh') return { c: '$.Math.multiplyHigh(' + u.map(function (x) { return widen(x.c, x.t, LONG); }).join(', ') + ')', t: LONG };
+      if (name === 'clamp') {
+        var fp = ts.some(function (t) { return t.n === 'double' || t.n === 'float'; });
+        if (fp) return { c: '$.Math.clamp(' + u.map(function (x) { return widen(x.c, x.t, DBL); }).join(', ') + ')', t: DBL };
+        var smallBounds = ts.length >= 3 && ts[1].n !== 'long' && ts[2].n !== 'long';
+        if (smallBounds) return { c: '$.Math.clamp(' + widen(u[0].c, ts[0], LONG) + ', ' + u[1].c + ', ' + u[2].c + ')', t: INT };
+        return { c: '$.Math.clamp(' + u.map(function (x) { return widen(x.c, x.t, LONG); }).join(', ') + ')', t: LONG };
+      }
+      if (/^(abs|max|min|floorDiv|floorMod|ceilDiv|ceilMod|absExact|addExact|subtractExact|multiplyExact|negateExact|incrementExact|decrementExact)$/.test(name)) {
+        var tt = ts.length === 1 ? promote(ts[0], INT) : pt;
+        var mc = '$.Math.' + name + '(' + u.map(function (x) { return widen(x.c, x.t, tt); }).join(', ') + ')';
+        if (name === 'abs' && tt.d === 0 && tt.n === 'int') mc = '(' + mc + ' | 0)';
+        return { c: mc, t: tt };
+      }
       if (name === 'round') { var f = ts[0].n === 'float'; return { c: '$.Math.' + (f ? 'roundF' : 'round') + '(' + widen(u[0].c, ts[0], DBL) + ')', t: f ? INT : LONG }; }
       if (name === 'toIntExact') return { c: '$.Math.toIntExact(' + widen(u[0].c, ts[0], LONG) + ')', t: INT };
       if (DBLF[name]) return { c: '$.Math.' + name + '(' + u.map(function (x) { return widen(x.c, x.t, DBL); }).join(', ') + ')', t: DBL };
@@ -1235,7 +1257,7 @@
     function lbl(n) { return 'L$' + jsId(n); }
     function sub(s) { pushScope(); var c = stmt(s); popScope(); return c.charAt(0) === '{' && c.charAt(c.length - 1) === '}' && s.k === 'block' ? c : '{ ' + c + ' }'; }
     function loopBody(s, pre) { brk.push('loop'); var c = sub(s); brk.pop(); return '{ ' + GUARD + (pre || '') + ' ' + c + ' }'; }
-    function block(n) { pushScope(); var out = n.body.map(stmt).join('\n'); popScope(); return '{\n' + out + '\n}'; }
+    function block(n) { pushScope(); var out = n.body.map(function (s) { return '$.line(' + (s.line || 0) + ');\n' + stmt(s); }).join('\n'); popScope(); return '{\n' + out + '\n}'; }
     function declList(n) { // 'let a = x, b = y'
       return 'let ' + n.decls.map(function (d) {
         var ty = rt(d.type, cx.tps), e = d.init ? ex(d.init, ty) : null, vt = ty || (e && e.t) || DYN;
@@ -1402,7 +1424,7 @@
       if (mi.syn === 'get') return js + '() { return this._' + mi.field + '; }';
       var nd = mi.m; if (!nd || !nd.body) return '';
       var c = mkCx(inf, !!mi.static); c.tps = mi.tps || inf.tps; c.ret = mi.ret || VOID;
-      return withCx(c, function () { var ps = params(mi.params), body = block(nd.body); return (mi.static ? 'static ' : '') + js + '(' + ps + ') {\n' + prologue(c) + (mi.static && lazyCls(inf) ? inf.js + '.$ci();\n' : '') + body + '\n}'; });
+      return withCx(c, function () { var ps = params(mi.params), body = block(nd.body); return (mi.static ? 'static ' : '') + js + '(' + ps + ') {\n' + prologue(c) + (mi.static && lazyCls(inf) ? inf.js + '.$ci();\n' : '') + '$.enter(' + JSON.stringify((function (i) { var a = []; while (i) { a.unshift(i.name || i.js); i = i.outer; } return a.join('$'); })(inf)) + ', ' + JSON.stringify(mi.name) + '); try {\n' + body + '\n} catch ($trace) { throw $.trace($trace); } finally { $.leave(); }\n}'; });
     }
     function emitCtor(inf, ct) {
       var d = inf.d, c = mkCx(inf, false), sp = sup(inf); c.ret = VOID; c.isCtor = true;

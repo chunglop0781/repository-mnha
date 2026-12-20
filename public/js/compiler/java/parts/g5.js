@@ -4,7 +4,7 @@
     function lbl(n) { return 'L$' + jsId(n); }
     function sub(s) { pushScope(); var c = stmt(s); popScope(); return c.charAt(0) === '{' && c.charAt(c.length - 1) === '}' && s.k === 'block' ? c : '{ ' + c + ' }'; }
     function loopBody(s, pre) { brk.push('loop'); var c = sub(s); brk.pop(); return '{ ' + GUARD + (pre || '') + ' ' + c + ' }'; }
-    function block(n) { pushScope(); var out = n.body.map(stmt).join('\n'); popScope(); return '{\n' + out + '\n}'; }
+    function block(n) { pushScope(); var out = n.body.map(function (s) { return '$.line(' + (s.line || 0) + ');\n' + stmt(s); }).join('\n'); popScope(); return '{\n' + out + '\n}'; }
     function declList(n) { // 'let a = x, b = y'
       return 'let ' + n.decls.map(function (d) {
         var ty = rt(d.type, cx.tps), e = d.init ? ex(d.init, ty) : null, vt = ty || (e && e.t) || DYN;

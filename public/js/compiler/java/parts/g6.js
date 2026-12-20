@@ -9,7 +9,7 @@
       if (mi.syn === 'get') return js + '() { return this._' + mi.field + '; }';
       var nd = mi.m; if (!nd || !nd.body) return '';
       var c = mkCx(inf, !!mi.static); c.tps = mi.tps || inf.tps; c.ret = mi.ret || VOID;
-      return withCx(c, function () { var ps = params(mi.params), body = block(nd.body); return (mi.static ? 'static ' : '') + js + '(' + ps + ') {\n' + prologue(c) + (mi.static && lazyCls(inf) ? inf.js + '.$ci();\n' : '') + body + '\n}'; });
+      return withCx(c, function () { var ps = params(mi.params), body = block(nd.body); return (mi.static ? 'static ' : '') + js + '(' + ps + ') {\n' + prologue(c) + (mi.static && lazyCls(inf) ? inf.js + '.$ci();\n' : '') + '$.enter(' + JSON.stringify((function (i) { var a = []; while (i) { a.unshift(i.name || i.js); i = i.outer; } return a.join('$'); })(inf)) + ', ' + JSON.stringify(mi.name) + '); try {\n' + body + '\n} catch ($trace) { throw $.trace($trace); } finally { $.leave(); }\n}'; });
     }
     function emitCtor(inf, ct) {
       var d = inf.d, c = mkCx(inf, false), sp = sup(inf); c.ret = VOID; c.isCtor = true;

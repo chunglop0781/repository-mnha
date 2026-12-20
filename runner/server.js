@@ -9,6 +9,7 @@
 const http = require('http');
 const crypto = require('crypto');
 const { CppSession } = require('../services/code/cppRunner');
+const { runJava, runMySQL } = require('./javaSqlRunner');
 const { LIMITS } = require('../config/codeConfig');
 
 const KEY = process.env.CPP_RUNNER_KEY || '';
@@ -33,11 +34,21 @@ function send(res, status, obj) { const b = JSON.stringify(obj); res.writeHead(s
 const server = http.createServer(async (req, res) => {
     try {
         const url = new URL(req.url, 'http://x');
-        if (url.pathname === '/health') return send(res, 200, { ok: true, active: active(), srcFiles: true })      // srcFiles: runner đã biết nhận header #include (bản cũ không có cờ này);
+        if (url.pathname === '/health') return send(res, 200, { ok: true, active: active(), srcFiles: true, runtimes: { java: !!process.env.JAVA_COMPILER, mysql: !!process.env.MYSQL_HOST } })      // srcFiles: runner đã biết nhận header #include (bản cũ không có cờ này);
         if (!safeEq(req.headers['x-runner-key'] || '', KEY)) return send(res, 401, { error: 'Sai khoá runner' });
         const uid = String(req.headers['x-uid'] || '');
         if (!uid) return send(res, 400, { error: 'Thiếu x-uid' });
 
+        if (req.method === 'POST' && url.pathname === '/java/run') {
+            const b = await readBody(req);
+            const result = await runJava({ code: b.code, fileName: b.fileName, stdin: b.stdin });
+            return send(res, result.ok ? 200 : 422, result);
+        }
+        if (req.method === 'POST' && url.pathname === '/sql/run') {
+            const b = await readBody(req);
+            const result = await runMySQL({ sql: b.sql });
+            return send(res, result.ok ? 200 : 422, result);
+        }
         if (req.method === 'POST' && url.pathname === '/run') {
             const b = await readBody(req);
             if (active(uid) >= LIMITS.MAX_SESSIONS_PER_USER) return send(res, 429, { error: 'Bạn đang chạy quá nhiều chương trình cùng lúc — hãy dừng bớt.' });

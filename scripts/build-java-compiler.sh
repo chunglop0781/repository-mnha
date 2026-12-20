@@ -1,1 +1,1 @@
-cd "$(dirname "$0")/../public/js/compiler/java/parts" && cat c1.js c2.js g1.js g2.js g3.js g4.js g5.js g6.js > ../compiler.js && cat rt0.js rt1.js rt2.js rt3.js rt9.js > ../runtime.js && node --check ../compiler.js && node --check ../runtime.js
+cd "$(dirname "$0")/../public/js/compiler/java/parts" && cat c1.js c2.js g1.js g2.js g3.js g4.js g5.js g6.js > ../compiler.js && cat rt0.js rt1.js rt2.js rt3.js rt4.js rt5.js rt6.js rt7.js rt8.js rt9.js > ../runtime.js && node --check ../compiler.js && node --check ../runtime.js
