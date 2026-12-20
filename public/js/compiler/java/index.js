@@ -33,7 +33,7 @@
   /* Chạy trực tiếp (Node/test): trả về { out, error, js }. */
   function runLocal(source, stdin) {
     var out = '', errText = '', inputs = (stdin || []).slice(), r = translate(source), error = null;
-    var $ = root.JavaRuntime.create({ write: function (t, k) { if (k === 'err') errText += t; else out += t; }, read: function () { return inputs.length ? inputs.shift() : null; }, timeLimitMs: (root.JAVA_TIME_LIMIT_MS || 20000) });
+    var $ = root.JavaRuntime.create({ write: function (t, k) { if (k === 'err') errText += t; else out += t; }, read: function () { return inputs.length ? inputs.shift() : null; }, timeLimitMs: (root.JAVA_TIME_LIMIT_MS || 60000) });
     try { (new Function('$', r.js))($); } catch (e) { error = (e && e.message) || String(e); }
     return { out: out, error: error, stderr: errText, js: r.js };
   }

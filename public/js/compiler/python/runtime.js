@@ -527,7 +527,7 @@
     };
     // bộ đếm bước + giới hạn thời gian
     // Không tính thời gian chờ người dùng nhập (prompt) vào giới hạn; dừng ngay khi bộ nhớ trình duyệt gần cạn → báo tràn bộ nhớ.
-    var ticks = 0, t0 = Date.now(), timeLimit = io.timeLimitMs || 20000, rawRead = io.read;
+    var ticks = 0, t0 = Date.now(), timeLimit = io.timeLimitMs || 60000, rawRead = io.read;
     if (rawRead) io.read = function (q) { var s = Date.now(); try { return rawRead(q); } finally { t0 += Date.now() - s; } };
     function heapNear() { try { var pm = typeof performance !== 'undefined' && performance.memory; return !!(pm && pm.jsHeapSizeLimit && pm.usedJSHeapSize > pm.jsHeapSizeLimit * 0.8); } catch (e) { return false; } }
     $.tick = function () {

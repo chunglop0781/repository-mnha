@@ -3,7 +3,7 @@ function createJavaRuntime(io) {
   'use strict';
   io = io || {};
   var $ = {}, idc = 0, startT = Date.now();
-  $.q = 1000000; $.limit = io.timeLimitMs || 20000;
+  $.q = 1000000; $.limit = io.timeLimitMs || 60000;
   function Halt(msg, code) { this.message = msg || ''; this.code = code || 0; }
   $.Halt = Halt; $.isHalt = function (e) { return e instanceof Halt; };
   // Không tính thời gian chờ nhập (prompt) vào giới hạn; bộ nhớ trình duyệt gần cạn → dừng ngay, báo tràn bộ nhớ.

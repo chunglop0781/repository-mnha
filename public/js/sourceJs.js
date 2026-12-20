@@ -110,7 +110,7 @@
       window.addEventListener('message',jrecv);
       var jp=JSON.stringify(js).replace(/</g,'\\u003c'), jtk=JSON.stringify(jtoken), jrt=root.JavaRuntime.source.replace(/<\/script/gi,'<\\/script');
       jf.srcdoc='<script>const T='+jtk+';function send(type,text,kind,error){parent.postMessage({token:T,type:type,text:String(text),kind:kind,error:error||""},"*")}'
-        +'const createJavaRuntime='+jrt+';const $=createJavaRuntime({write:(t,k)=>send("log",t,k),read:(q)=>{const v=window.prompt(q||"Nhập dữ liệu");return v===null?null:v;},timeLimitMs:20000});'
+        +'const createJavaRuntime='+jrt+';const $=createJavaRuntime({write:(t,k)=>send("log",t,k),read:(q)=>{const v=window.prompt(q||"Nhập dữ liệu");return v===null?null:v;},timeLimitMs:60000});'
         +'let code=0;try{code=(new Function("$",'+jp+'))($)}catch(e){send("log",(e&&e.stack)||String(e),"err");code=1}send("done","","",code?"Exit code "+code:"")</script>';
       return;
     }
@@ -121,7 +121,7 @@
       window.addEventListener('message',precv);
       var pp=JSON.stringify(js).replace(/</g,'\\u003c'), ptk=JSON.stringify(ptoken), prt=root.PyRuntime.source.replace(/<\/script/gi,'<\\/script');
       pf.srcdoc='<script>const T='+ptk+';function send(type,text,kind){parent.postMessage({token:T,type:type,text:String(text),kind:kind,error:kind==="fatal"?String(text):""},"*")}'
-        +'const createPyRuntime='+prt+';const $=createPyRuntime({write:(t,k)=>send("log",t,k),read:(q)=>{const v=window.prompt(q||"Nhập dữ liệu");return v===null?null:v;},timeLimitMs:20000});'
+        +'const createPyRuntime='+prt+';const $=createPyRuntime({write:(t,k)=>send("log",t,k),read:(q)=>{const v=window.prompt(q||"Nhập dữ liệu");return v===null?null:v;},timeLimitMs:60000});'
         +'try{(new Function("$",'+pp+'))($);send("done","")}catch(e){let m;try{m=$.isHalt(e)?e.message:$.isExc(e)?"Traceback (most recent call last):\\n  dòng "+$.ln+"\\n"+$.excText(e):(e&&e.stack)||String(e)}catch(_){m=String(e&&e.message||e)}parent.postMessage({token:T,type:"log",text:m+"\\n",kind:"err"},"*");parent.postMessage({token:T,type:"done",text:"",error:m.split("\\n").pop()},"*")}</script>';
       return;
     }

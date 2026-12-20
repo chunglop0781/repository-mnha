@@ -235,13 +235,20 @@
             runSourceJsNow();
         }).catch(function (e) { setRunning(false); info.innerHTML = '<span class="bad">Không khôi phục được database: ' + esc(e.message) + ' — chưa chạy để khỏi mất dữ liệu.</span>'; });
     }
+    // Lỗi xảy ra TRƯỚC khi chạy (lỗi biên dịch, bị chặn tràn bộ nhớ...) cũng phải vào lịch sử như mọi lần chạy khác.
+    function saveFailedRun(source, message, consoleText) {
+        var el = $('sv'); if (!el) { info.insertAdjacentHTML('beforeend', ' <span id="sv">Đang lưu lịch sử...</span>'); el = $('sv'); }
+        return api('POST', '/code/' + P.lang + '/client-result', { file: P.file, dir: P.dir, source: String(source || '').slice(0, 200 * 1024), console: String(consoleText == null ? message : consoleText).slice(0, 1024 * 1024), error: String(message || 'Có lỗi khi chạy').slice(0, 2000), durationMs: 0, exitCode: 1 })
+            .then(function (x) { var e = $('sv'); if (e) e.textContent = 'Đã lưu: ' + x.saved; loadHistory(); })
+            .catch(function (er) { var e = $('sv'); if (e) e.textContent = 'Lưu lịch sử lỗi: ' + er.message; });
+    }
     function runSourceJsNow() {
         termOut.textContent = ''; $('outFiles').innerHTML = ''; setRunning(true); info.textContent = 'Đang dịch mã nguồn sang JavaScript và chạy...';
         var source = text(); if (source !== saved) save().catch(function () {});
         var intermediate = null;
         if (P.lang === 'java' || P.lang === 'python') {
             try { intermediate = SourceJs.compileIntermediate(P.lang, source, { dir: P.dir || '', file: P.file || '' }); }
-            catch (e) { termOut.textContent = e.message; setRunning(false); info.innerHTML = '<span class="bad">Lỗi biên dịch.</span>'; return; }
+            catch (e) { termOut.textContent = e.message; setRunning(false); info.innerHTML = '<span class="bad">Lỗi biên dịch.</span>'; saveFailedRun(source, e.message, e.message); return; }
             var panels = '';
             if (intermediate.warnings && intermediate.warnings.length) panels += '<details open><summary>Cảnh báo tương thích (' + intermediate.warnings.length + ')</summary><pre data-output-warnings></pre></details>';
             $('outFiles').innerHTML = panels;
@@ -273,6 +280,7 @@
         termOut.textContent = ''; $('outFiles').innerHTML = '';
         var sp = document.createElement('span'); sp.className = 't-err'; sp.textContent = window.MemScan.message(r) + '\n'; termOut.appendChild(sp);
         info.innerHTML = '<span class="bad">Tràn bộ nhớ — dòng ' + r.line + ' (không chạy code)</span>';
+        var mm = window.MemScan.message(r); saveFailedRun(text(), mm, mm + '\n');
         return true;
     }
     function run() {

@@ -9,7 +9,7 @@
   /* Chạy trực tiếp (Node/test): trả về { out, error }. */
   function runLocal(source, stdin) {
     var out = '', inputs = (stdin || []).slice(), r = translate(source), error = null;
-    var $ = root.PyRuntime.create({ write: function (t) { out += t; }, read: function () { return inputs.length ? inputs.shift() : null; }, timeLimitMs: (root.PY_TIME_LIMIT_MS || 20000) });
+    var $ = root.PyRuntime.create({ write: function (t) { out += t; }, read: function () { return inputs.length ? inputs.shift() : null; }, timeLimitMs: (root.PY_TIME_LIMIT_MS || 60000) });
     try { (new Function('$', r.js))($); } catch (e) { error = $.isHalt(e) ? e.message : $.isExc(e) ? $.excText(e) : (e && e.message) || String(e); }
     return { out: out, error: error, js: r.js };
   }
