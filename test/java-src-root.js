@@ -20,3 +20,8 @@ assert.throws(() => tr(src('hoclaptrinhjava'), R.relDir(dir, '')), /does not mat
 tr(src(''), R.relDir(root, root));                                         // ở gốc, không package → OK
 assert.throws(() => tr(src('hoclaptrinhjava'), R.relDir(root, root)), /does not match the expected package ""/);  // ở gốc mà còn package → lỗi
 console.log('java-src-root: PASS');
+const st = (code, d) => J.translate(code, { dir: d, file: 'HocLapTrinh.java', strictPackage: true });
+assert.throws(() => st(src(''), R.relDir(dir, root)), /missing package declaration[\s\S]*package hoclaptrinhjava;/);   // đã chọn root, thiếu package → lỗi
+st(src('hoclaptrinhjava'), R.relDir(dir, root)); st(src(''), '');                                                   // đủ package / file ở gốc → OK
+tr(src(''), R.relDir(dir, ''));                                                                                      // chưa chọn root → như cũ
+console.log('java-src-root strict: PASS');

@@ -22,7 +22,8 @@
     function expectedPackage(dir, srcRoot) { return relDir(dir, srcRoot).split('/').filter(Boolean).join('.'); }
     function currentRoot(dir) { return rootFor(dir); }
     function chosenRel(dir) { return relDir(dir, rootFor(dir)); }
-    var api = { norm: norm, isUnder: isUnder, rootFor: rootFor, relDir: relDir, expectedPackage: expectedPackage, currentRoot: currentRoot, chosenRel: chosenRel, readRoots: readRoots };
+    function explicit(dir) { return rootFor(dir) !== ''; }          // đã chọn Source Root → kiểm tra package nghiêm như javac/java thật
+    var api = { norm: norm, isUnder: isUnder, rootFor: rootFor, relDir: relDir, expectedPackage: expectedPackage, currentRoot: currentRoot, chosenRel: chosenRel, explicit: explicit, readRoots: readRoots };
     root.JavaSrcRoot = api;
     if (typeof document === 'undefined') return;
 
@@ -42,7 +43,7 @@
     function refreshLabel() { var r = rootFor(dir); if (tabRoot) tabRoot.textContent = 'Source Root (' + (r || 'gốc') + ')'; }
     function segs() { return dir ? dir.split('/') : []; }
     function draw() {
-        var cur = rootFor(dir), exp = expectedPackage(dir, cur), declared = pkgInCode();
+        var cur = rootFor(dir), explicitRoot = cur !== '', exp = expectedPackage(dir, cur), declared = pkgInCode();
         listEl.textContent = '';
         var acc = '', chain = [{ path: '', name: '(gốc thư mục Java)' }];
         segs().forEach(function (s) { acc = acc ? acc + '/' + s : s; chain.push({ path: acc, name: s }); });
@@ -59,10 +60,11 @@
         sumEl.textContent = '';
         sumEl.appendChild(el('div', 'dbp-name', 'File này: ' + (dir ? dir + '/' : '') + (P.file || '')));
         sumEl.appendChild(el('div', 'dbp-sub', exp ? 'Cần có dòng:  package ' + exp + ';' : 'File nằm ở Source Root → KHÔNG khai báo package (xoá dòng package nếu có).'));
-        var ok = declared === exp;
         statEl.className = 'dbp-note';
-        statEl.textContent = 'Trong code hiện tại: ' + (declared ? 'package ' + declared + ';' : '(không có dòng package)') + (ok ? '  ✔ khớp' : '  ✘ không khớp — sẽ báo lỗi khi chạy');
-        statEl.style.color = ok ? '#4ade80' : '#f87171';
+        var shown = 'Trong code hiện tại: ' + (declared ? 'package ' + declared + ';' : '(không có dòng package)');
+        if (declared === exp) { statEl.textContent = shown + '  ✔ khớp'; statEl.style.color = '#4ade80'; }
+        else if (!declared && !explicitRoot) { statEl.textContent = shown + '  ⚠ chưa chọn Source Root nên chưa bắt lỗi; chọn gốc để kiểm tra nghiêm như java thật'; statEl.style.color = '#fbbf24'; }
+        else { statEl.textContent = shown + '  ✘ không khớp — sẽ báo lỗi khi chạy'; statEl.style.color = '#f87171'; }
     }
     function build() {
         if (built) return; built = true; panel.textContent = '';

@@ -248,7 +248,7 @@
         var source = text(); if (source !== saved) save().catch(function () {});
         var intermediate = null;
         if (P.lang === 'java' || P.lang === 'python') {
-            try { intermediate = SourceJs.compileIntermediate(P.lang, source, { dir: P.lang === 'java' && window.JavaSrcRoot ? JavaSrcRoot.chosenRel(P.dir) : (P.dir || ''), file: P.file || '' }); }
+            try { intermediate = SourceJs.compileIntermediate(P.lang, source, { dir: P.lang === 'java' && window.JavaSrcRoot ? JavaSrcRoot.chosenRel(P.dir) : (P.dir || ''), file: P.file || '', strictPackage: P.lang === 'java' && !!window.JavaSrcRoot && JavaSrcRoot.explicit(P.dir) }); }
             catch (e) { termOut.textContent = e.message; setRunning(false); info.innerHTML = '<span class="bad">Lỗi biên dịch.</span>'; saveFailedRun(source, e.message, e.message); return; }
             var panels = '';
             if (intermediate.warnings && intermediate.warnings.length) panels += '<details open><summary>Cảnh báo tương thích (' + intermediate.warnings.length + ')</summary><pre data-output-warnings></pre></details>';
