@@ -4,10 +4,30 @@
   function translate(source, context) {
     if (!root.JavaCompiler || !root.JavaRuntime) throw new Error('Java compiler/runtime chưa được nạp');
     var text = String(source), warnings = [];
-    var dir = context && context.dir ? String(context.dir).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '') : '';
-    var packageMatch = /^\s*package\s+([\w.]+)\s*;/m.exec(text);
-    if (dir) { var expected = dir.split('/').filter(Boolean).join('.'); if (!packageMatch) warnings.push('Java package: project đang mở theo thư mục “' + dir + '” nhưng chưa khai báo package ' + expected + '; web vẫn chạy được, nhưng khi mở cả thư mục bằng VS Code cần package khớp cấu trúc thư mục.'); else if (packageMatch[1] !== expected) warnings.push('Java package không khớp thư mục: đang là ' + packageMatch[1] + ', dự kiến ' + expected + '. Web vẫn chạy do bỏ package khi transpile; sửa package trước khi build cả project trong VS Code.'); }
-    var r = root.JavaCompiler.compile(text);
+    /* Kiểm tra kiểu javac: gom HẾT lỗi, in dạng Tên.java:dòng: error: ... + dòng code + dấu ^, cuối cùng "N errors". */
+    var errs = [], fname = context && context.file ? String(context.file).split('/').pop() : '', lines = text.split('\n');
+    function blankOut(t) { return t.replace(/\/\*[\s\S]*?\*\//g, function (m) { return m.replace(/[^\n]/g, ' '); }).replace(/\/\/[^\n]*/g, function (m) { return m.replace(/./g, ' '); }).replace(/"(?:\\.|[^"\\\n])*"/g, function (m) { return m.replace(/./g, ' '); }); }
+    function addErr(index, len, msg, src) { var up = src.slice(0, index), ln = up.split('\n').length, col = index - (up.lastIndexOf('\n') + 1); errs.push({ line: ln, msg: msg, col: col }); }
+    function fmt(e) { var code = (lines[e.line - 1] || '').replace(/\r$/, ''); return (fname || 'Main.java') + ':' + e.line + ': error: ' + e.msg + '\n' + code + '\n' + new Array(Math.max(e.col, 0) + 1).join(' ') + '^'; }
+    if (context && context.dir !== undefined) {
+      var dir = String(context.dir || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''), expected = dir.split('/').filter(Boolean).join('.'), blank = blankOut(text), re = /^[ \t]*package\s+([^;\n]*?)\s*;/gm, pm;
+      while ((pm = re.exec(blank))) {
+        var declared = pm[1].replace(/\s+/g, ''), at = pm.index + pm[0].indexOf(pm[1]);
+        if (!/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/.test(declared)) addErr(at, 0, '<identifier> expected', blank);
+        else if (declared !== expected) addErr(at, 0, 'The declared package "' + declared + '" does not match the expected package "' + expected + '"', blank);
+      }
+    }
+    if (/\.java$/i.test(fname)) {
+      var base = fname.replace(/\.java$/i, ''), bl = blankOut(text), depth = 0, tre = /[{}]|\bpublic\s+(?:(?:final|abstract|sealed|strictfp|static)\s+)*(class|interface|enum|record)\s+([A-Za-z_$][\w$]*)/g, tm;
+      while ((tm = tre.exec(bl))) {
+        if (tm[0] === '{') depth++; else if (tm[0] === '}') depth--;
+        else if (depth === 0 && tm[2] !== base) addErr(tm.index + tm[0].lastIndexOf(tm[2]), 0, (tm[1] === 'record' ? 'class' : tm[1]) + ' ' + tm[2] + ' is public, should be declared in a file named ' + tm[2] + '.java', bl);
+      }
+    }
+    var r = null;
+    try { r = root.JavaCompiler.compile(text); }
+    catch (e) { var m = /^Java:\s*dòng\s*(\d+):\s*([\s\S]*)$/.exec(e && e.message || ''); errs.push(m ? { line: +m[1], msg: m[2], col: Math.max(0, ((lines[+m[1] - 1] || '').search(/\S/))) } : { line: 1, msg: (e && e.message) || String(e), col: 0 }); }
+    if (errs.length) { errs.sort(function (x, y) { return x.line - y.line; }); throw new Error(errs.map(fmt).join('\n') + '\n' + errs.length + (errs.length === 1 ? ' error' : ' errors')); }
     return { js: r.js, ts: '', warnings: warnings.concat(r.warnings || []), native: 'java', hasMain: r.hasMain };
   }
   /* Chạy trực tiếp (Node/test): trả về { out, error, js }. */

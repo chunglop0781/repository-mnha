@@ -14,8 +14,12 @@ require('../public/js/compiler/python/index.js');
 const java = JavaJs.translate('public class Main { public static void main(String[] args) { int n = 4; System.out.println(n * 2); } }');
 assert.strictEqual(JavaJs.runLocal('public class Main { public static void main(String[] args) { int n = 4; System.out.println(n * 2); } }').out, '8\n');
 const javaOop = JavaJs.translate('public class Person { private String name; public Person(String name) { this.name = name; } public String getName() { return this.name; } } public class Main { public static void main(String[] args) { Person p = new Person(\"Mai\"); System.out.println(p.getName()); } }');
-assert(JavaJs.translate('public class Main {}', { dir: 'com/example' }).warnings.some(w => w.includes('package')));
+assert.strictEqual(JavaJs.translate('public class Main {}', { dir: 'com/example' }).warnings.length, 0);   // không khai báo package → bình thường
 assert.strictEqual(JavaJs.translate('package com.example; public class Main {}', { dir: 'com/example' }).warnings.length, 0);
+assert.throws(() => JavaJs.translate('package meow;\nclass A {}', { dir: 'test', file: 'test1.java' }), /test1\.java:1: error: The declared package "meow" does not match the expected package "test"\npackage meow;\n        \^\n1 error/);
+assert.throws(() => JavaJs.translate('package com.example; public class Main {}', { dir: '' }), /does not match the expected package ""/);
+assert.throws(() => JavaJs.translate('package 1abc; public class Main {}', { dir: 'x' }), /identifier. expected/);
+assert.strictEqual(JavaJs.translate('// package meow;\npublic class Main {}', { dir: 'test' }).warnings.length, 0);
 assert.strictEqual(JavaJs.runLocal('public class Person { private String name; public Person(String name) { this.name = name; } public String getName() { return this.name; } }\npublic class Main { public static void main(String[] a) { System.out.println(new Person("Mai").getName()); } }').out, 'Mai\n');
 const javaCompiled = SourceJs.compileIntermediate('java', 'public class Main { public static void main(String[] args) { System.out.println(7); } }');
 assert(javaCompiled.js.includes('Main.main'));
@@ -56,3 +60,5 @@ SqlJs.execute('DELETE FROM students WHERE id = 12;');
 SqlJs.execute('SAVEPOINT sp1; INSERT INTO students VALUES (11, \"Binh\", 6); ROLLBACK TO sp1; RELEASE sp1;');
 assert.strictEqual(SqlJs.execute('SELECT COUNT(*) FROM students')[0].values[0][0], 1);
 console.log('compiler-runners: OK (Java/Python subset, offline SQL subset)');
+
+assert.throws(() => JavaJs.translate('package meow;\npublic class Main {}', { dir: 'test', file: 'test1.java' }), /package "test"[\s\S]*test1\.java:2: error: class Main is public, should be declared in a file named Main\.java[\s\S]*2 errors$/);
