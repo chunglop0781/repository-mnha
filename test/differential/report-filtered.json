@@ -1,0 +1,11 @@
+[
+  {
+    "lang": "cpp",
+    "name": "thread",
+    "result": "PASS",
+    "expected": "7\n",
+    "actual": "7\n",
+    "status": "finished",
+    "error": ""
+  }
+]

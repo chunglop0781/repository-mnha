@@ -103,7 +103,7 @@
      rồi chạy lại từ đầu với các dòng đã nhập (kết quả đã hiện thì bỏ qua, chỉ in phần mới).
      opts.needInput({ prompt }, supply): supply(dòng) hoặc supply(null) = EOF. Không có needInput → hộp thoại prompt như cũ.
      Trả về { stop() }, và run() ghi lại các dòng đã nhập vào h.inputs. */
-  function nativeRun(kind, js, opts, log, done) {
+  function nativeRun(kind, js, opts, log, done, asyncPython) {
     var start = performance.now(), inputs = [], eof = false, shown = 0, waitMs = 0, waitAt = 0, fr = null, recv = null, over = false, interactive = typeof opts.needInput === 'function';
     var rt = kind === 'java' ? root.JavaRuntime.source : root.PyRuntime.source, rtq = rt.replace(/<\/script/gi, '<\\/script'), jp = JSON.stringify(js).replace(/</g, '\\u003c');
     var handle = { inputs: inputs, stop: function () { if (over) return; cleanup(); over = true; done(false, 'Đã dừng bởi người dùng.'); } };
@@ -117,6 +117,8 @@
         return head + 'const createJavaRuntime=' + rtq + ';const $=createJavaRuntime({write:(t,k)=>send("log",t,k),read:rd,timeLimitMs:60000});'
           + 'let code=0;try{code=(new Function("$",' + jp + '))($)}catch(e){if(!NEED)send("log",(e&&e.stack)||String(e),"err");code=1}'
           + 'if(NEED)send("need",NEED.q);else send("done","","",code?"Exit code "+code:"")</script>';
+      if (asyncPython) return head + 'const createPyRuntime=' + rtq + ';const $=createPyRuntime({write:(t,k)=>send("log",t,k),read:rd,timeLimitMs:60000});'
+        + '(async()=>{try{const A=Object.getPrototypeOf(async function(){}).constructor;await(new A("$",' + jp + '))($);if(NEED)send("need",NEED.q);else send("done","")}catch(e){if(NEED)send("need",NEED.q);else{let m=$.isExc(e)?$.excText(e):(e&&e.stack)||String(e);send("log",m+"\\n","err");send("done","","",m.split("\\n").pop())}}})()</script>';
       return head + 'const createPyRuntime=' + rtq + ';const $=createPyRuntime({write:(t,k)=>send("log",t,k),read:rd,timeLimitMs:60000});'
         + 'try{(new Function("$",' + jp + '))($);if(NEED)send("need",NEED.q);else send("done","")}catch(e){if(NEED)send("need",NEED.q);else{let m;try{m=$.isHalt(e)?e.message:$.isExc(e)?"Traceback (most recent call last):\\n  dòng "+$.ln+"\\n"+$.excText(e):(e&&e.stack)||String(e)}catch(_){m=String(e&&e.message||e)}send("log",m+"\\n","err");send("done","","",m.split("\\n").pop())}}</script>';
     }
@@ -151,7 +153,7 @@
     function done(ok,err){opts.done({ok:ok,error:err||null,durationMs:opts.durationMs!=null?opts.durationMs:performance.now()-start});}
     if(lang==='sql') { runSql(src, log, function (r) { done(r.ok, r.error); }); return; }
     var result, js; try { result = compileIntermediate(lang, src); js = result.compiled ? result.compiled.js : result.js; } catch(e){log(e.message+'\n','err');done(false,e.message);return;}
-    if (result && (result.native === 'java' || result.native === 'python')) return nativeRun(result.native, js, opts, log, done);
+    if (result && (result.native === 'java' || result.native === 'python')) return nativeRun(result.native, js, opts, log, done, result.async);
     js='let __mnhaSteps=0;const __mnhaMem=()=>{try{const p=performance.memory;return !!(p&&p.jsHeapSizeLimit&&p.usedJSHeapSize>p.jsHeapSizeLimit*0.8)}catch(e){return false}};\n'+js.replace(/\b(for|while)\s*\([^{}]*\)\s*\{/g, function(m){return m+' if (++__mnhaSteps > 1000000) throw new Error(\"Vuot qua 1.000.000 buoc lap\"); if ((__mnhaSteps&0x3fff)===0&&__mnhaMem()) throw new Error(\"TRAN BO NHO — bo nho tang qua muc, da dung chay code\");';});
     var frame=document.createElement('iframe'); frame.setAttribute('sandbox','allow-scripts allow-modals'); frame.style.display='none'; document.body.appendChild(frame);
     var token='mnha-'+Date.now()+'-'+Math.random().toString(36).slice(2);

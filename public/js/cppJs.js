@@ -441,7 +441,7 @@
     // 3. BỘ PHÂN TÍCH CÚ PHÁP (PARSER → AST)
     // =========================================================================
     var BASE_TYPES = new Set(['void', 'bool', 'char', 'short', 'int', 'long', 'float', 'double', 'auto', 'string', 'size_t']);
-    var STL_TYPES = new Set(['thread', 'jthread', 'mutex', 'recursive_mutex', 'lock_guard', 'unique_lock', 'scoped_lock', 'atomic', 'vector', 'pair', 'map', 'unordered_map', 'set', 'unordered_set', 'stack', 'queue', 'deque', 'ifstream', 'ofstream', 'stringstream', 'istringstream', 'ostringstream', 'priority_queue', 'multiset', 'multimap', 'unordered_multiset', 'list', 'tuple', 'bitset', 'function']);
+    var STL_TYPES = new Set(['thread', 'jthread', 'mutex', 'recursive_mutex', 'lock_guard', 'unique_lock', 'scoped_lock', 'atomic', 'vector', 'pair', 'map', 'unordered_map', 'set', 'unordered_set', 'stack', 'queue', 'deque', 'ifstream', 'ofstream', 'stringstream', 'istringstream', 'ostringstream', 'priority_queue', 'multiset', 'multimap', 'unordered_multiset', 'list', 'tuple', 'bitset', 'function', 'optional', 'unique_ptr', 'shared_ptr']);
 
     function parse(tokens) {
         var pos = 0;
@@ -614,6 +614,15 @@
                 if (peek().val === 'typedef' && (peek(1).val === 'struct' || peek(1).val === 'class') && peek(2).type === 'id') structNames.add(peek(2).val);
                 if (match('kw', 'typedef')) {
                     var ty2 = parseType();
+                    if (isFuncPtrDeclAhead()) {
+                        var fpd = parseFuncPtrDecl(ty2);
+                        if (fpd.name) {
+                            typedefs[fpd.name] = 'func_ptr';
+                            typedefArgs[fpd.name] = null;
+                        }
+                        expect('op', ';');
+                        continue;
+                    }
                     var alias2 = expect('id').val;
                     typedefs[alias2] = ty2.base;
                     if (ty2.templateArgs) typedefArgs[alias2] = ty2.templateArgs; else delete typedefArgs[alias2];
@@ -631,6 +640,7 @@
                 items.push(parseTopDeclOrFunc());
             }
             dropTpl();
+            while (hoistedStructs.length) items.unshift(hoistedStructs.pop());
             return { type: 'program', items: items };
         }
 
@@ -698,6 +708,12 @@
                     continue;
                 }
                 var ty = parseType();
+                if (isFuncPtrDeclAhead()) {
+                    var smFpDecls = parseVarDeclsAfterType(ty);
+                    expect('op', ';');
+                    smFpDecls.forEach(function (fd) { fields.push({ varType: fd.varType, name: fd.name, dims: fd.dims, init: fd.init, type: fd.varType }); });
+                    continue;
+                }
                 var mName = parseFuncName();
                 if (peek().val === '(') {
                     var mParams = parseParams();
@@ -742,12 +758,75 @@
             return { type: 'struct', name: name, base: baseName, fields: fields, methods: methods, trailingVars: trailingVars, line: line, isClass: isCls };
         }
 
+        // Hỗ trợ cú pháp con trỏ hàm C/C++: int (*fp)(int, int), int (*ops[])(int, int), int (*)(int)
+        function skipParenGroup() {
+            var d = 0;
+            while (peek().type !== 'eof') {
+                if (peek().val === '(') d++;
+                else if (peek().val === ')') { d--; next(); if (d === 0) break; continue; }
+                next();
+            }
+        }
+        function isFuncPtrDeclAhead() {
+            var saved = pos;
+            if (!match('op', '(')) return false;
+            var stars = 0;
+            while (match('op', '*')) stars++;
+            if (stars === 0) { pos = saved; return false; }
+            if (peek().type === 'id') next();
+            if (match('op', '(')) {
+                var pd = 1;
+                while (peek().type !== 'eof' && pd > 0) {
+                    var pt = next();
+                    if (pt.val === '(') pd++;
+                    else if (pt.val === ')') pd--;
+                }
+            }
+            while (match('op', '[')) {
+                var bd = 1;
+                while (peek().type !== 'eof' && bd > 0) {
+                    var bt = next();
+                    if (bt.val === '[') bd++;
+                    else if (bt.val === ']') bd--;
+                }
+            }
+            if (!match('op', ')')) { pos = saved; return false; }
+            var ok = peek().val === '(';
+            pos = saved;
+            return ok;
+        }
+        function parseFuncPtrDecl(retTy) {
+            expect('op', '(');
+            var stars = 0;
+            while (match('op', '*')) stars++;
+            var name = peek().type === 'id' ? next().val : null;
+            var dims = [];
+            while (match('op', '[')) {
+                dims.push(peek().val === ']' ? null : parseExpr());
+                expect('op', ']');
+            }
+            expect('op', ')');
+            var params = parseParams();
+            return {
+                name: name,
+                dims: dims,
+                varType: { base: 'func_ptr', retType: retTy, params: params, ptr: Math.max(0, stars - 1), templateArgs: null, isRef: false, isConst: false }
+            };
+        }
+
         function parseParams() {
             expect('op', '(');
             var params = [];
             while (peek().val !== ')' && peek().type !== 'eof') {
                 if (peek().val === 'void' && peek(1).val === ')') { next(); break; }
                 var ty = parseType();
+                if (isFuncPtrDeclAhead()) {
+                    var fpp = parseFuncPtrDecl(ty);
+                    var fpDef = match('op', '=') ? parseAssign() : null;
+                    params.push({ type: fpp.varType, name: fpp.name || ('_arg' + params.length), isArr: fpp.dims.length > 0, defVal: fpDef });
+                    if (!match('op', ',')) break;
+                    continue;
+                }
                 var pName = peek().type === 'id' ? next().val : ('_arg' + params.length);
                 var isArr = false;
                 while (match('op', '[')) {
@@ -778,6 +857,27 @@
         function parseTopDeclOrFunc() {
             var line = peek().line;
             var ty = parseType();
+            if (isFuncPtrDeclAhead()) {
+                // Kiểm tra hàm trả về con trỏ hàm: int (*get_op(int k))(int, int) { ... }
+                var saveFP = pos;
+                match('op', '(');
+                var fStars = 0; while (match('op', '*')) fStars++;
+                var fName = peek().type === 'id' ? next().val : null;
+                if (fName && peek().val === '(') {
+                    var innerParams = parseParams();
+                    if (match('op', ')') && peek().val === '(') {
+                        var retParams = parseParams();
+                        var retFpTy = { base: 'func_ptr', retType: ty, params: retParams, ptr: Math.max(0, fStars - 1), templateArgs: null, isRef: false, isConst: false };
+                        if (match('op', ';')) return { type: 'func_decl', name: fName, retType: retFpTy, params: innerParams, line: line };
+                        var fBody = parseBlock();
+                        return { type: 'func', name: fName, retType: retFpTy, params: innerParams, body: fBody, line: line };
+                    }
+                }
+                pos = saveFP;
+                var topFpDecls = parseVarDeclsAfterType(ty);
+                expect('op', ';');
+                return { type: 'vardecl', decls: topFpDecls, line: line };
+            }
             var name = parseFuncName();
             if (peek().val === '(' && (peek(1).val === ')' || isTypeStart(pos + 1))) {      // hàm; còn `atomic<int> c(0);` / `vector<int> v(5);` ở ngoài hàm là biến toàn cục
                 var params = parseParams();
@@ -795,6 +895,15 @@
         function parseVarDeclsAfterType(ty) {
             var decls = [], ty0 = ty;
             while (true) {
+                if (isFuncPtrDeclAhead()) {
+                    var fpInfo = parseFuncPtrDecl(ty0);
+                    var fpInit = null;
+                    if (match('op', '=')) fpInit = peek().val === '{' ? parseInitList() : parseAssign();
+                    else if (peek().val === '{' && !fpInfo.dims.length) fpInit = parseInitList();
+                    decls.push({ varType: fpInfo.varType, name: fpInfo.name, dims: fpInfo.dims, init: fpInit });
+                    if (!match('op', ',')) break;
+                    continue;
+                }
                 if (decls.length > 0) {                          // char x[100], *q = x, *p;  → mỗi biến có số dấu * riêng
                     var stars = 0;
                     while (match('op', '*')) stars++;
@@ -825,7 +934,10 @@
             expect('op', '{');
             var items = [];
             while (peek().val !== '}' && peek().type !== 'eof') {
-                items.push(peek().val === '{' ? parseInitList() : parseAssign());
+                if (peek().val === '.') {
+                    var dot = peek(); pos++; var field = expect('id').val; expect('op', '=');
+                    items.push({ type: 'designated_init', field: field, value: peek().val === '{' ? parseInitList() : parseAssign(), line: dot.line });
+                } else items.push(peek().val === '{' ? parseInitList() : parseAssign());
                 if (!match('op', ',')) break;
             }
             expect('op', '}');
@@ -843,9 +955,17 @@
             return { type: 'block', stmts: stmts, line: line };
         }
 
+        var hoistedStructs = [];          // struct/class khai báo TRONG hàm: đăng ký toàn cục lúc chạy (cùng tên → dùng chung)
         function parseStmt() {
             var t = peek(), line = t.line;
             if (match('op', ';')) return { type: 'empty', line: line };
+            if (t.type === 'kw' && (t.val === 'struct' || t.val === 'class') && (peek(1).val === '{' || (peek(1).type === 'id' && (peek(2).val === '{' || peek(2).val === ':')))) {
+                var lsNode = parseStruct(), lsVars = lsNode.trailingVars || [];
+                lsNode.trailingVars = [];
+                hoistedStructs.push(lsNode);
+                while (extraFuncs.length) hoistedStructs.push(extraFuncs.shift());
+                return lsVars.length ? { type: 'vardecl', decls: lsVars, line: line } : { type: 'empty', line: line };
+            }
             if (t.val === '{') return parseBlock();
             if (t.type === 'id' && peek(1).type === 'op' && peek(1).val === ':') {            // nhãn goto:  B1: câu_lệnh
                 next(); next();
@@ -1157,6 +1277,10 @@
                     id = expect('id').val;
                 }
                 if ((id === 'this_thread' || id === 'chrono') && peek().val === '::' && peek(1).type === 'id') { next(); id = id + '_' + next().val; }      // this_thread::sleep_for(...), chrono::milliseconds(n)
+                if ((id === 'make_unique' || id === 'make_shared') && peek().val === '<') {
+                    next(); parseType(); expect('op', '>');
+                    return { type: 'id', val: id, line: t.line, col: t.col };
+                }
                 if (id === 'get' && peek().val === '<' && peek(1).type === 'num' && peek(2).val === '>') {
                     next(); var gIdx = next().val; next();
                     expect('op', '(');
@@ -1391,6 +1515,8 @@
         }
 
         function toNum(v) {
+            if (v && v.__stl === 'optional') return v.engaged ? 1 : 0;
+            if (v && (v.__stl === 'unique_ptr' || v.__stl === 'shared_ptr')) return v.box ? 1 : 0;
             if (v && (v.__cppType === 'char' || v.__cppType === 'double')) return v.val;
             if (typeof v === 'boolean') return v ? 1 : 0;
             if (typeof v === 'number') return v;
@@ -1518,6 +1644,7 @@
             if (isIntType(ty)) return wrapInt(val, intInfo(b));
             if (b === 'float' || b === 'double' || b === 'long double') return { __cppType: 'double', val: toNum(val) };
             if (b === 'string') return strGrow(String(val));
+            if (b === 'optional' && !(val && val.__stl === 'optional')) return { __stl: 'optional', engaged: val !== null && val !== undefined, value: val, et: (ty.templateArgs || [])[0] };
             if (b === 'bitset' && ty.templateArgs && ty.templateArgs[0] && !(val && val.__stl)) return makeBitset(Number(ty.templateArgs[0].val), val);
             if (Array.isArray(val) && (structs[b] || b === 'pair' || b === 'vector')) return coerceElem(ty, val);
             return val;
@@ -1529,6 +1656,7 @@
             if (v.__stl === 'map') { var cm = Object.assign({}, v); cm.data = new Map(Array.from(v.data.entries()).map(function (e) { return [e[0], cloneVal(e[1])]; })); cm.orig = new Map(v.orig); cm.ver = 0; cm.cache = null; return cm; }
             if (v.__stl === 'set') { var cs = Object.assign({}, v); cs.data = new Map(v.data); cs.cnt = new Map(v.cnt); cs.ver = 0; cs.cache = null; return cs; }
             if (v.__stl === 'vector' || v.__stl === 'stack' || v.__stl === 'queue' || v.__stl === 'deque' || v.__stl === 'pq') { var c = {}; Object.keys(v).forEach(function (k) { c[k] = k === 'data' ? v.data.map(cloneVal) : v[k]; }); return c; }
+            if (v.__stl === 'optional') return { __stl: 'optional', engaged: v.engaged, value: cloneVal(v.value), et: v.et };
             if (v.__stl === 'pair') return { __stl: 'pair', first: cloneVal(v.first), second: cloneVal(v.second) };
             if (v.__stl === 'bitset') return { __stl: 'bitset', n: v.n, v: v.v };
             if (v.__struct) { var f = {}; Object.keys(v.fields).forEach(function (k) { f[k] = cloneVal(v.fields[k]); }); return { __struct: v.__struct, fields: f }; }
@@ -1806,14 +1934,20 @@
                 var t = d[i]; d[i] = d[big]; d[big] = t; i = big;
             }
         }
-        // ---------- std::thread: chạy tuần tự ngay lúc tạo (1 luồng, kết quả hợp lệ với mọi thứ tự lên lịch của g++) ----------
+        // ---------- std::thread: quản lý handle luồng thật (join/detach/joinable/get_id/hardware_concurrency) ----------
+        var _cppThreadSeq = 1;
+        function _getWorkers() {
+            return (typeof window !== 'undefined' && window.CppWorkers) || (typeof require === 'function' ? (function(){ try { return require('./cppWorkers.js'); } catch(_) { return null; } })() : null);
+        }
         async function startThread(argVals, argNodes, env) {
             var f = argVals[0];
+            var tid = _cppThreadSeq++;
+            var done = null;
             if (f && (f.__lambda || f.__fn)) {
                 var nodes = (argNodes || []).slice(1).map(function (n) { return n && n.type === 'call' && n.callee && n.callee.type === 'id' && (n.callee.val === 'ref' || n.callee.val === 'cref') && n.args.length === 1 ? n.args[0] : n; });
-                await callFnVal(f, argVals.slice(1), nodes, env);
+                done = Promise.resolve().then(function () { return callFnVal(f, argVals.slice(1), nodes, env); });
             }
-            return { __stl: 'thread' };
+            return { __stl: 'thread', id: tid, joinable: true, promise: done, detached: false };
         }
         // ---------- tạo đối tượng ----------
         function hasCtor(name) {           // lớp này hoặc lớp cha có constructor
@@ -1843,6 +1977,8 @@
         }
         async function makeObj(ty, cArgs, argNodes, env) {
             var b = ty.base, ta = ty.templateArgs || [], a0 = cArgs[0];
+            if (b === 'unique_ptr' || b === 'shared_ptr') { var sp = defaultVal(ty, []); if (a0 && a0.__ptr) sp.box = a0; return sp; }
+            if (b === 'optional') { var opt = defaultVal(ty, []); if (cArgs.length) { opt.engaged = true; opt.value = a0; } return opt; }
             if (b === 'mutex') return { __stl: 'mutex' };
             if (b === 'thread') return startThread(cArgs, argNodes || [], env);
             if (structs[b]) return constructObj(b, cArgs, argNodes, env);
@@ -1874,6 +2010,8 @@
                 else if (a0 && a0.__cmp) pq.mode = a0.__cmp === 'desc' ? 'min' : 'max';
                 return pq;
             }
+            if (b === 'unique_ptr' || b === 'shared_ptr') return { __stl: b, box: null, et: ta[0] };
+            if (b === 'optional') return { __stl: 'optional', engaged: false, value: null, et: ta[0] };
             if (b === 'bitset') return makeBitset(Number(ta[0].val), a0);
             if (b === 'tuple') return cArgs.length ? cArgs.slice() : defaultVal(ty, []);
             if (b === 'pair') { var pr = defaultVal(ty, []); if (cArgs.length >= 2) { pr.first = a0; pr.second = cArgs[1]; } return pr; }
@@ -1897,8 +2035,22 @@
             if (b === 'set' || b === 'unordered_set' || b === 'multiset') { var st = defaultVal(ty, []); list.forEach(function (e) { setAdd(st, e); }); return st; }
             if (b === 'map' || b === 'unordered_map' || b === 'multimap') { var mp = defaultVal(ty, []); list.forEach(function (e) { var pe = pfOf(e); if (pe) mapPut(mp, pe[0], coerceElem(ta[1], pe[1])); }); return mp; }
             if (b === 'priority_queue') { var pq = await makeObj(ty, [], [], env); for (var i = 0; i < list.length; i++) await pqPush(pq, list[i], env); return pq; }
+            if (b === 'optional') { var opt = defaultVal(ty, []); if (list.length) { opt.engaged = true; opt.value = list[0]; } return opt; }
             if (b === 'pair') return coerceElem(ty, list);
-            if (structs[b]) return coerceElem(ty, list);
+            if (structs[b]) {
+                if (list.some(function (x) { return x && x.__designated; })) {
+                    var obj = instantiateStruct(b, []), fields = structs[b].fields, next = 0;
+                    for (var j = 0; j < list.length; j++) {
+                        var item = list[j], index = next;
+                        if (item && item.__designated) index = fields.findIndex(function (f) { return f.name === item.field; });
+                        if (index < 0 || index >= fields.length) throw new Error('Invalid designated initializer');
+                        obj.fields[fields[index].name] = item && item.__designated ? item.value : item;
+                        next = index + 1;
+                    }
+                    return obj;
+                }
+                return coerceElem(ty, list);
+            }
             if (b === 'string' && list.length === 1) return String(list[0]);
             return list.length === 1 ? castVal(list[0], ty) : list;
         }
@@ -1936,10 +2088,12 @@
             if (b === 'priority_queue') return { __stl: 'pq', data: [], cmp: ta[2] && structs[ta[2].base] ? instantiateStruct(ta[2].base, []) : null, mode: ta[2] && ta[2].base === 'greater' ? 'min' : 'max', cmpTy: ta[2], et: ta[0] };
             if (b === 'map' || b === 'unordered_map' || b === 'multimap') return { __stl: 'map', kt: ta[0], ordered: b !== 'unordered_map', multi: b === 'multimap', desc: !!(ta[2] && ta[2].base === 'greater'), data: new Map(), orig: new Map(), vt: ta[1], ver: 0, cache: null };
             if (b === 'set' || b === 'unordered_set' || b === 'multiset' || b === 'unordered_multiset') return { __stl: 'set', et: ta[0], ordered: b === 'set' || b === 'multiset', multi: b === 'multiset' || b === 'unordered_multiset', desc: !!(ta[1] && ta[1].base === 'greater'), data: new Map(), cnt: new Map(), ver: 0, cache: null };
+            if (b === 'optional') return { __stl: 'optional', engaged: false, value: null, et: ta[0] };
             if (b === 'bitset') return makeBitset(ta[0] && ta[0].val ? Number(ta[0].val) : 0, 0);
             if (b === 'tuple') return ta.map(function (q) { return defaultVal(q, []); });
             if (b === 'pair') return { __stl: 'pair', first: ta[0] ? defaultVal(ta[0], []) : 0, second: ta[1] ? defaultVal(ta[1], []) : 0 };
             if (b === 'ifstream' || b === 'ofstream' || b === 'stringstream' || b === 'istringstream' || b === 'ostringstream') return { __stl: b, buf: '', pos: 0, file: '' };
+            if (b === 'optional') { var opt = defaultVal(ty, []); if (cArgs.length) { opt.engaged = true; opt.value = a0; } return opt; }
             if (b === 'mutex') return { __stl: 'mutex' };
             if (b === 'thread') return { __stl: 'thread' };
             if (structs[b]) return instantiateStruct(b, []);
@@ -2209,6 +2363,7 @@
                         return lv.get();
                     }
                     if (node.op === '&') {
+                        if (node.expr.type === 'id' && funcs[node.expr.val] && !(function(e,k){while(e){if(e.vars&&Object.prototype.hasOwnProperty.call(e.vars,k))return true;e=e.parent;}return false;})(env, node.expr.val)) return { __fn: node.expr.val };
                         var tn = node.expr;
                         if (tn.type === 'id' || tn.type === 'index' || tn.type === 'member') {
                             var plv2 = await evalLValue(tn, env);
@@ -2220,7 +2375,7 @@
                         }
                         return evalExpr(node.expr, env);
                     }
-                    if (node.op === '*') return derefVal(await evalExpr(node.expr, env));
+                    if (node.op === '*') { var dv = await evalExpr(node.expr, env); if (dv && (dv.__fn || dv.__lambda)) return dv; if (dv && dv.__stl === 'optional') return dv.value; if (dv && (dv.__stl === 'unique_ptr' || dv.__stl === 'shared_ptr')) return dv.box ? derefVal(dv.box) : 0; return derefVal(dv); }
                     var uv = await evalExpr(node.expr, env);
                     if (uv && uv.__struct) {
                         var um = structs[uv.__struct].methods.filter(function (x) { return x.name === 'operator' + node.op && x.params.length === 0; })[0];
@@ -2394,6 +2549,7 @@
                 }
                 case 'member': {
                     var targetObj = await evalExpr(node.obj, env);
+                    if (targetObj && (targetObj.__stl === 'unique_ptr' || targetObj.__stl === 'shared_ptr')) targetObj = targetObj.box;
                     if (targetObj && targetObj.__ptr) targetObj = targetObj.lv.get();
                     if (isIt(targetObj) && node.prop !== 'base') targetObj = itDeref(targetObj);
                     if (Array.isArray(targetObj) && (node.prop === 'first' || node.prop === 'second')) return targetObj[node.prop === 'first' ? 0 : 1];
@@ -2428,6 +2584,7 @@
                 }
                 case 'call':
                     return evalCall(node, env);
+                case 'designated_init': return { __designated: true, field: node.field, value: await evalExpr(node.value, env) };
                 case 'init_list': {
                     var list = [];
                     for (var ii = 0; ii < node.items.length; ii++) list.push(await evalExpr(node.items[ii], env));
@@ -2563,8 +2720,38 @@
                 for (var i = 0; i < node.args.length; i++) mArgs.push(await evalExpr(node.args[i], env));
                 if (isIt(mObj)) { var itBase = itDeref(mObj); if (itBase !== undefined && itBase !== null) mObj = itBase; }     // it->method(): iterator trỏ tới phần tử (struct/string/...) → gọi phương thức trên phần tử
 
+                if (mObj && (mObj.__stl === 'unique_ptr' || mObj.__stl === 'shared_ptr')) {
+                    if (mName === 'get') return mObj.box || 0;
+                    if (mName === 'reset') { mObj.box = mArgs[0] || null; return 0; }
+                    if (mName === 'release' && mObj.__stl === 'unique_ptr') { var released = mObj.box; mObj.box = null; return released || 0; }
+                }
+                if (mObj && mObj.__stl === 'optional') {
+                    if (mName === 'has_value') return mObj.engaged;
+                    if (mName === 'reset') { mObj.engaged = false; mObj.value = null; return 0; }
+                    if (mName === 'value_or') return mObj.engaged ? mObj.value : mArgs[0];
+                    if (mName === 'value') { if (!mObj.engaged) cppThrow('bad_optional_access', 'bad optional access'); return mObj.value; }
+                    if (mName === 'emplace') { mObj.engaged = true; mObj.value = mArgs.length ? mArgs[0] : defaultVal(mObj.et, []); return mObj.value; }
+                }
                 if (mObj && mObj.__exc && mName === 'what') return mObj.msg;
-                if (mObj && (mObj.__stl === 'thread' || mObj.__stl === 'mutex')) return mName === 'try_lock' ? true : 0;      // join/detach/lock/unlock... (chạy 1 luồng nên không cần chờ)
+                if (mObj && mObj.__stl === 'thread') {
+                    if (mName === 'join') { if (mObj.promise) await mObj.promise; mObj.joinable = false; return 0; }
+                    if (mName === 'detach') { mObj.detached = true; mObj.joinable = false; return 0; }
+                    if (mName === 'joinable') return !!mObj.joinable;
+                    if (mName === 'get_id') return mObj.id || 0;
+                    if (mName === 'hardware_concurrency') { var _wk = _getWorkers(); return _wk ? _wk.hardwareConcurrency() : 4; }
+                    return 0;
+                }
+                if (mObj && mObj.__stl === 'mutex') {
+                    if (mName === 'lock') {
+                        if (!mObj._locked) { mObj._locked = true; return 0; }
+                        mObj._waiters = mObj._waiters || [];
+                        await new Promise(function (resolve) { mObj._waiters.push(resolve); });
+                        mObj._locked = true; return 0;
+                    }
+                    if (mName === 'try_lock') { if (mObj._locked) return false; mObj._locked = true; return true; }
+                    if (mName === 'unlock') { mObj._locked = false; if (mObj._waiters && mObj._waiters.length) mObj._waiters.shift()(); return 0; }
+                    return 0;
+                }
                 if (mObj && mObj.__stl === 'vector' && mObj.et && mObj.et.base === 'thread' && mName === 'emplace_back') { mObj.data.push(await startThread(mArgs, node.args, env)); return 0; }
                 if ((typeof mObj === 'number' || typeof mObj === 'bigint' || typeof mObj === 'boolean') && /^(load|store|fetch_add|fetch_sub|exchange)$/.test(mName)) {   // atomic<T>
                     var atl = await evalLValue(node.callee.obj, env), atOld = atl.get();
@@ -2657,10 +2844,15 @@
                         if (wRoot) return mObj.fields.__what !== undefined ? mObj.fields.__what : 'std::' + wRoot;
                     }
                 }
+                // Gọi con trỏ hàm lưu trong trường struct: obj.op(a, b)
+                var _fpMem = mObj && typeof mObj === 'object' ? (mObj.fields && mObj.fields[mName] ? mObj.fields[mName] : mObj[mName]) : null;
+                if (_fpMem && (_fpMem.__fn || _fpMem.__lambda)) {
+                    return callFnVal(_fpMem, mArgs, node.args, env);
+                }
                 throw noMember(node, mObj, mName, node.callee.obj);
             }
 
-            if (node.callee.type === 'lambda' || node.callee.type === 'call') {
+            if (node.callee.type === 'lambda' || node.callee.type === 'call' || node.callee.type === 'index' || node.callee.type === 'unary') {
                 var lamV = await evalExpr(node.callee, env), lamArgs = [];
                 for (var lai = 0; lai < node.args.length; lai++) lamArgs.push(await evalExpr(node.args[lai], env));
                 if (lamV && (lamV.__lambda || lamV.__fn)) return callFnVal(lamV, lamArgs, node.args, env);
@@ -2679,6 +2871,11 @@
             if ((fnName === 'thread' || fnName === 'jthread') && !structs[fnName] && !funcs[fnName]) {
                 var thA = []; for (var thi = 0; thi < node.args.length; thi++) thA.push(await evalExpr(node.args[thi], env));
                 return startThread(thA, node.args, env);
+            }
+            if (fnName === 'make_unique' || fnName === 'make_shared') {
+                var ma = []; for (var mi = 0; mi < node.args.length; mi++) ma.push(await evalExpr(node.args[mi], env));
+                var box = { v: ma.length ? ma[0] : 0 };
+                return { __stl: fnName === 'make_unique' ? 'unique_ptr' : 'shared_ptr', box: { __ptr: true, lv: makeLValue(function () { return box.v; }, function (v) { box.v = v; }) } };
             }
             if (fnName === 'std' && node.callee.val) fnName = node.callee.val;
 
@@ -3349,6 +3546,38 @@
                     for (var ui = un.l; ui < un.r; ui++) if (!uo.length || cmpVals(uo[uo.length - 1], un.arr[ui]) !== 0) uo.push(un.arr[ui]);
                     for (var uj = 0; uj < uo.length; uj++) un.arr[un.l + uj] = uo[uj];
                     return { __iter: un.arr, idx: un.l + uo.length };
+                }
+                case 'is_sorted': case 'is_sorted_until': {
+                    var ss = getRange(args[0], args[1]), sl = makeLess(args[2], env), si = ss.l;
+                    if (si < ss.r) {
+                        for (si++; si < ss.r; si++) {
+                            if (await sl(ss.arr[si], ss.arr[si - 1])) break;
+                        }
+                    }
+                    return fn === 'is_sorted' ? si === ss.r : { __iter: ss.arr, idx: si };
+                }
+                case 'adjacent_find': {
+                    var ad = getRange(args[0], args[1]), ap = args[2];
+                    for (var ai = ad.l; ai + 1 < ad.r; ai++) {
+                        var av = ap ? await callFnVal(ap, [ad.arr[ai], ad.arr[ai + 1]], [], env) : cmpVals(ad.arr[ai], ad.arr[ai + 1]) === 0;
+                        if (toNum(av)) return { __iter: ad.arr, idx: ai };
+                    }
+                    return { __iter: ad.arr, idx: ad.r };
+                }
+                case 'find_if_not': {
+                    var nf = getRange(args[0], args[1]);
+                    for (var ni = nf.l; ni < nf.r; ni++) {
+                        if (!toNum(await callFnVal(args[2], [nf.arr[ni]], [], env)))
+                            return { __iter: nf.arr, idx: ni };
+                    }
+                    return { __iter: nf.arr, idx: nf.r };
+                }
+                case 'remove': {
+                    var rm = getRange(args[0], args[1]), rw = rm.l;
+                    for (var ri2 = rm.l; ri2 < rm.r; ri2++) {
+                        if (cmpVals(rm.arr[ri2], args[2]) !== 0) rm.arr[rw++] = rm.arr[ri2];
+                    }
+                    return { __iter: rm.arr, idx: rw };
                 }
                 case 'count': case 'find': {
                     var cf = getRange(args[0], args[1]), cn = 0;
@@ -4181,6 +4410,11 @@
                 (opts.files || []).forEach(function (f) { fileMap[f.name] = f.content; });
                 ctx.fileMap = fileMap;
                 var prep = preprocess(opts.code, fileMap);
+                var _cppTpl = (typeof window !== 'undefined' && window.CppTemplates) || (typeof require === 'function' ? (function(){ try { return require('./cppTemplates.js'); } catch(_) { return null; } })() : null);
+                if (_cppTpl && typeof _cppTpl.preprocess === 'function') {
+                    var _tplRes = _cppTpl.preprocess(prep.code);
+                    if (_tplRes && _tplRes.changed) prep.code = _tplRes.code;
+                }
                 ctx.lineMap = prep.map; ctx.prepLines = prep.code.split('\n');
                 var tokens = stripSpecifiers(tokenize(prep.code));
                 var ast = parse(tokens);

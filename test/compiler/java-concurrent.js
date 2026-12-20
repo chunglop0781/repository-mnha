@@ -1,6 +1,6 @@
 // Ca KHÔNG so được với JDK thật (JDK sẽ treo): lệnh chặn mãi phải báo Error rõ ràng (stderr); lock/luồng lồng nhau; thời gian ảo.
 require('./harness.js');
-const HANG = 'Vượt quá thời gian chạy cho phép (20s)'; // JDK thật treo → dự án báo giống vòng lặp vô hạn
+const HANG = 'Vượt quá thời gian chạy cho phép (60s)'; // JDK thật treo → dự án báo giống vòng lặp vô hạn
 let pass = 0, fail = 0;
 function T(name, src, out, err) { // out = stdout mong đợi; err = chuỗi phải có trong stderr (undefined = stderr phải rỗng)
   const r = JavaJs.runLocal(src, []);

@@ -151,14 +151,73 @@
         case 'with': out.push(this.parseWith()); return;
         case 'def': out.push(this.parseDef([])); return;
         case 'class': out.push(this.parseClass([])); return;
-        case 'async': throw this.err('SyntaxError: async/await chưa được hỗ trợ trong trình biên dịch Python này', t);
+        case 'async': { this.next(); if (this.isKw('def')) { var f = this.parseDef([]); f.async = true; out.push(f); return; } if (this.isKw('for') || this.isKw('with')) { var a = this.isKw('for') ? this.parseFor() : this.parseWith(); a.async = true; out.push(a); return; } throw this.unexpected(); }
       }
     }
     if (t.type === 'OP' && t.value === '@') { out.push(this.parseDecorated()); return; }
-    if (t.type === 'NAME' && t.value === 'match' && this.looksLikeMatch()) throw this.err('SyntaxError: câu lệnh match/case chưa được hỗ trợ', t);
+    if (t.type === 'NAME' && t.value === 'match' && this.looksLikeMatch()) { out.push(this.parseMatch()); return; }
     this.parseSimpleLine(out);
   };
   P.looksLikeMatch = function () { var j = this.i + 1, t = this.toks[j]; if (!t || t.type === 'NEWLINE' || (t.type === 'OP' && /^[=.,)\]:+\-*\/%<>!]/.test(t.value) && t.value !== '(' && t.value !== '[' && t.value !== '{' && t.value !== '-')) return false; var k = j, depth = 0; while (k < this.toks.length && this.toks[k].type !== 'NEWLINE') { var x = this.toks[k]; if (x.type === 'OP' && '([{'.indexOf(x.value) >= 0) depth++; if (x.type === 'OP' && ')]}'.indexOf(x.value) >= 0) depth--; k++; } var last = this.toks[k - 1]; return last && last.type === 'OP' && last.value === ':' && this.toks[k + 1] && this.toks[k + 1].type === 'INDENT'; };
+  // Structural patterns: literals, captures, nested sequences, and one starred capture.
+  P.parsePattern = function () {
+    var t = this.peek();
+    if (this.isOp('[') || this.isOp('(')) {
+      var end = this.next().value === '[' ? ']' : ')', parts = [], star = false;
+      while (!this.isOp(end)) {
+        if (this.acceptOp('*')) {
+          if (star) throw this.err('SyntaxError: multiple starred names in sequence pattern', t);
+          star = true; var name = this.expectName(); parts.push({kind:'star', name:name});
+        } else parts.push(this.parsePattern());
+        if (!this.acceptOp(',')) break;
+      }
+      this.expectOp(end); return {kind:'seq', parts:parts};
+    }
+    if (this.acceptOp('{')) {
+      var entries = [], rest = null;
+      while (!this.isOp('}')) {
+        if (this.acceptOp('**')) { rest = this.expectName(); this.acceptOp(','); break; }
+        var key = this.parseFactor(); this.expectOp(':');
+        entries.push({key:key, pattern:this.parsePattern()});
+        if (!this.acceptOp(',')) break;
+      }
+      this.expectOp('}'); return {kind:'map', entries:entries, rest:rest};
+    }
+    if (t.type === 'NAME') {
+      this.next();
+      if (this.acceptOp('(')) {
+        var positional = [], keywords = [];
+        while (!this.isOp(')')) {
+          var a = this.peek(), b = this.toks[this.i+1];
+          if (a.type === 'NAME' && b && b.value === '=') {
+            var name = this.next().value; this.next(); keywords.push({name:name, pattern:this.parsePattern()});
+          } else positional.push(this.parsePattern());
+          if (!this.acceptOp(',')) break;
+        }
+        this.expectOp(')'); return {kind:'class', cls:{type:'Name',id:t.value}, positional:positional, keywords:keywords};
+      }
+      return {kind:t.value === '_' ? 'any' : 'capture', name:t.value};
+    }
+    if (t.type === 'NUM' || t.type === 'STR' || (t.type === 'KW' && ['True','False','None'].indexOf(t.value) >= 0) || this.isOp('-'))
+      return {kind:'literal', value:this.parseFactor()};
+    throw this.err('SyntaxError: pattern chưa được hỗ trợ', t);
+  };
+  P.parseMatch = function () {
+    var t = this.next(), subject = this.parseNamedTest(), cases = [];
+    this.expectOp(':');
+    if (this.peek().type !== 'NEWLINE') throw this.unexpected();
+    this.next(); if (this.peek().type !== 'INDENT') throw this.unexpected(); this.next();
+    while (this.peek().type !== 'DEDENT' && this.peek().type !== 'EOF') {
+      if (this.peek().type === 'NEWLINE') { this.next(); continue; }
+      var ct = this.peek(); if (ct.type !== 'NAME' || ct.value !== 'case') throw this.unexpected();
+      this.next(); var patterns = [this.parsePattern()];
+      while (this.acceptOp('|')) patterns.push(this.parsePattern());
+      var guard = null; if (this.acceptKw('if')) guard = this.parseNamedTest();
+      this.expectOp(':'); cases.push({patterns:patterns, guard:guard, body:this.parseBlock()});
+    }
+    if (this.peek().type === 'DEDENT') this.next();
+    return this.node('Match', t, {subject:subject, cases:cases});
+  };
   P.parseSimpleLine = function (out) {
     out.push(this.parseSimple());
     while (this.acceptOp(';')) { if (this.peek().type === 'NEWLINE') break; out.push(this.parseSimple()); }
@@ -290,7 +349,7 @@
     while (this.isOp('@')) { this.next(); decs.push(this.parseNamedTest()); if (this.peek().type !== 'NEWLINE') throw this.unexpected(); this.next(); }
     if (this.isKw('def')) return this.parseDef(decs);
     if (this.isKw('class')) return this.parseClass(decs);
-    if (this.isKw('async')) throw this.err('SyntaxError: async/await chưa được hỗ trợ', this.peek());
+    if (this.isKw('async')) { this.next(); var f = this.parseDef(decs); f.async = true; return f; }
     throw this.unexpected();
   };
   P.parseParams = function (end, lambda) {
@@ -392,7 +451,7 @@
   };
   P.parsePower = function () {
     var t = this.peek();
-    if (this.isKw('await')) throw this.err('SyntaxError: async/await chưa được hỗ trợ', t);
+    if (this.acceptKw('await')) return this.node('Await', t, { value: this.parsePrimary() });
     var base = this.parsePrimary();
     if (this.isOp('**')) { this.next(); return this.node('BinOp', t, { op: '**', left: base, right: this.parseFactor() }); }
     return base;
@@ -526,11 +585,18 @@
     var t = this.peek(), parts = [], isF = false;
     while (this.peek().type === 'STR') {
       var s = this.next(), pf = s.prefix;
-      if (pf.indexOf('b') >= 0) throw CE('SyntaxError: bytes literal chưa được hỗ trợ', s.line, s.col);
+      if (pf.indexOf('b') >= 0) {
+        if (isF || parts.length && !parts[0].$bytes) throw CE('SyntaxError: cannot mix bytes and nonbytes literals', s.line, s.col);
+        if (/[^\x00-\x7f]/.test(s.value)) throw CE('SyntaxError: bytes can only contain ASCII literal characters', s.line, s.col);
+        var bv = unescape(s.value, pf.indexOf('r') >= 0, s.line, s.col);
+        parts.push({$bytes: Array.from(bv, function(c){return c.charCodeAt(0) & 255;})}); continue;
+      }
+      if (parts.length && parts[0].$bytes) throw CE('SyntaxError: cannot mix bytes and nonbytes literals', s.line, s.col);
       var raw = pf.indexOf('r') >= 0;
       if (pf.indexOf('f') >= 0) { isF = true; this.parseFString(s.value, raw, s, parts); }
       else parts.push(unescape(s.value, raw, s.line, s.col));
     }
+    if (parts.length && parts[0].$bytes) return this.node('Bytes', t, {value: [].concat.apply([], parts.map(function(p){return p.$bytes;}))});
     if (!isF) return this.node('Str', t, { value: parts.join('') });
     // gộp literal liền kề
     var merged = [];
@@ -586,9 +652,9 @@
     else if (t.type === 'Starred') targetNames(t.value, out);
   }
   var CHILD_KEYS = {
-    Expr: ['value'], Assign: ['targets', 'value'], AugAssign: ['target', 'value'], AnnAssign: ['target', 'value'], Return: ['value'], If: ['test', 'body', 'orelse'], While: ['test', 'body', 'orelse'], For: ['target', 'iter', 'body', 'orelse'],
+    Match: ['subject', 'cases'], Expr: ['value'], Assign: ['targets', 'value'], AugAssign: ['target', 'value'], AnnAssign: ['target', 'value'], Return: ['value'], If: ['test', 'body', 'orelse'], While: ['test', 'body', 'orelse'], For: ['target', 'iter', 'body', 'orelse'],
     Try: ['body', 'handlers', 'orelse', 'finalbody'], With: ['items', 'body'], Raise: ['exc', 'cause'], Assert: ['test', 'msg'], Delete: ['targets'],
-    BinOp: ['left', 'right'], UnaryOp: ['operand'], BoolOp: ['values'], Compare: ['left', 'comparators'], Call: ['func', 'args', 'keywords'], Attribute: ['value'], Subscript: ['value', 'slice'], Slice: ['lower', 'upper', 'step'],
+    Await: ['value'], BinOp: ['left', 'right'], UnaryOp: ['operand'], BoolOp: ['values'], Compare: ['left', 'comparators'], Call: ['func', 'args', 'keywords'], Attribute: ['value'], Subscript: ['value', 'slice'], Slice: ['lower', 'upper', 'step'],
     IfExp: ['test', 'body', 'orelse'], List: ['elts'], Tuple: ['elts'], Set: ['elts'], Dict: ['keys', 'values'], Starred: ['value'], Yield: ['value'], YieldFrom: ['value'], NamedExpr: ['target', 'value'], FStr: ['parts'],
     ListComp: ['elt', 'generators'], SetComp: ['elt', 'generators'], GeneratorExp: ['elt', 'generators'], DictComp: ['key', 'value', 'generators']
   };
@@ -617,6 +683,9 @@
         case 'Try': n.handlers.forEach(function (h) { if (h.name) scope.vars.add(h.name); }); break;
         case 'Import': n.names.forEach(function (a) { scope.vars.add(a.asname || a.name.split('.')[0]); }); break;
         case 'ImportFrom': n.names.forEach(function (a) { if (a.name !== '*') scope.vars.add(a.asname || a.name); }); break;
+        case 'Match':
+          function captures(p) { if (p.kind === 'capture' || (p.kind === 'star' && p.name !== '_')) scope.vars.add(p.name); if (p.parts) p.parts.forEach(captures); if (p.entries) p.entries.forEach(function(e){ captures(e.pattern); }); if (p.rest) scope.vars.add(p.rest); if (p.positional) p.positional.forEach(captures); if (p.keywords) p.keywords.forEach(function(e){ captures(e.pattern); }); }
+          n.cases.forEach(function(c) { c.patterns.forEach(captures); }); break;
         case 'FunctionDef': case 'ClassDef': scope.vars.add(n.name); break;
         case 'NamedExpr': scope.vars.add(n.target.id); break;
         case 'Delete': n.targets.forEach(function (t) { var o5 = []; targetNames(t, o5); o5.forEach(function (x) { scope.vars.add(x); }); }); break;
@@ -629,7 +698,10 @@
     scope.nonlocals.forEach(function (x) { scope.vars.delete(x); });
   }
   // ───────────────────────── sinh mã ─────────────────────────
-  function Gen(builtinNames) {
+  function Gen(builtinNames, opts) {
+    this.asyncioTopAwait = !!(opts && opts.asyncioTopAwait);
+    this.asyncioAliases = (opts && opts.asyncioAliases) || new Set();
+    this.asyncioRunAliases = (opts && opts.asyncioRunAliases) || new Set();
     this.builtins = new Set(builtinNames || []); this.scope = null; this.out = []; this.ind = 0; this.consts = []; this.constMap = {}; this.uid = 0;
     this.loopStack = []; this.excStack = []; this.moduleScope = null; this.warnings = [];
   }
@@ -742,6 +814,33 @@
         if (this.scope.kind === 'class') throw this.err("SyntaxError: 'return' bên ngoài hàm", n);
         this.lineMark(n); this.emit('return ' + (n.value ? this.expr(n.value) : 'null') + ';'); return;
       }
+      case 'Match': {
+        this.lineMark(n);
+        var subject = this.fresh('match'), done = this.fresh('matched'), self = this;
+        this.emit('{ const ' + subject + ' = ' + this.expr(n.subject) + '; let ' + done + ' = false;');
+        this.ind++;
+        n.cases.forEach(function (c) {
+          var bindings = self.fresh('bindings');
+          function descriptor(p) {
+            if (p.kind === 'literal') return '{kind:"literal",value:' + self.expr(p.value) + '}';
+            if (p.kind === 'seq') return '{kind:"seq",parts:[' + p.parts.map(descriptor).join(',') + ']}';
+            if (p.kind === 'map') return '{kind:"map",rest:' + JSON.stringify(p.rest) + ',entries:[' + p.entries.map(function(e){return '{key:' + self.expr(e.key) + ',pattern:' + descriptor(e.pattern) + '}';}).join(',') + ']}';
+            if (p.kind === 'class') return '{kind:"class",cls:' + self.expr(p.cls) + ',positional:[' + p.positional.map(descriptor).join(',') + '],keywords:[' + p.keywords.map(function(e){return '{name:' + JSON.stringify(e.name) + ',pattern:' + descriptor(e.pattern) + '}';}).join(',') + ']}';
+            return JSON.stringify(p);
+          }
+          var names = [];
+          function collect(p) { if ((p.kind === 'capture' || p.kind === 'star') && p.name !== '_') { if (names.indexOf(p.name) < 0) names.push(p.name); } if (p.parts) p.parts.forEach(collect); if (p.entries) p.entries.forEach(function(e){collect(e.pattern);}); if (p.rest && names.indexOf(p.rest)<0) names.push(p.rest); if (p.positional) p.positional.forEach(collect); if (p.keywords) p.keywords.forEach(function(e){collect(e.pattern);}); }
+          c.patterns.forEach(collect);
+          self.emit('if (!' + done + ') {'); self.ind++;
+          self.emit('const ' + bindings + ' = $.matchPattern(' + subject + ', [' + c.patterns.map(descriptor).join(',') + ']);');
+          self.emit('if (' + bindings + ' !== null) {'); self.ind++;
+          names.forEach(function(name) { self.emit(self.targetName({id:name}) + ' = ' + bindings + '[' + JSON.stringify(name) + '];'); });
+          self.emit('if (' + (c.guard ? self.cond(c.guard) : 'true') + ') {'); self.ind++;
+          self.emit(done + ' = true;'); self.body(c.body); self.ind--; self.emit('}');
+          self.ind--; self.emit('}'); self.ind--; self.emit('}');
+        });
+        this.ind--; this.emit('}'); return;
+      }
       case 'If': {
         this.lineMark(n); this.emit('if (' + this.cond(n.test) + ') {'); this.body(n.body);
         var o = n.orelse;
@@ -803,7 +902,8 @@
     this.lineMark(n);
     var ctx = this.loopBegin(); ctx.hasElse = n.orelse.length > 0;
     if (ctx.hasElse) { ctx.flag = this.fresh('brk'); this.emit('let ' + ctx.flag + ' = false;'); }
-    var it = n.iter, isRange = it.type === 'Call' && it.func.type === 'Name' && it.func.id === 'range' && !this.isBound('range') && !it.keywords.length && it.args.length >= 1 && it.args.length <= 3 && !it.args.some(function (a) { return a.type === 'Starred'; }) && n.target.type === 'Name';
+    if (n.async && !this.scope.isAsync) throw this.err("SyntaxError: 'async for' outside async function", n);
+    var it = n.iter, isRange = !n.async && it.type === 'Call' && it.func.type === 'Name' && it.func.id === 'range' && !this.isBound('range') && !it.keywords.length && it.args.length >= 1 && it.args.length <= 3 && !it.args.some(function (a) { return a.type === 'Starred'; }) && n.target.type === 'Name';
     if (isRange) {
       var r = this.fresh('r'), i = this.fresh('i'), args = it.args.map(this.expr, this);
       this.emit('{ const ' + r + ' = $.rng(' + args.join(', ') + ');');
@@ -812,7 +912,7 @@
       this.body(n.body); this.emit('} }');
     } else {
       var v = this.fresh('e');
-      this.emit('for (const ' + v + ' of $.it(' + this.expr(it) + ')) {');
+      this.emit(n.async ? 'for await (const ' + v + ' of $.ait(' + this.expr(it) + ')) {' : 'for (const ' + v + ' of $.it(' + this.expr(it) + ')) {');
       this.ind++; this.emit('$.tick();'); this.assignTo(n.target, v, n); this.ind--;
       this.body(n.body); this.emit('}');
     }
@@ -851,16 +951,21 @@
     if (hasFin) { this.ind--; this.emit('} finally {'); this.body(n.finalbody); this.emit('}'); }
   };
   G.withStmt = function (n) {
+    if (n.async && !this.scope.isAsync) throw this.err("SyntaxError: 'async with' outside async function", n);
     var self = this, depth = 0;
     n.items.forEach(function (it) {
       var w = self.fresh('w'), err = self.fresh('err');
-      self.emit('{ const ' + w + ' = ' + self.expr(it.expr) + '; const ' + w + 'v = $.cm(' + w + ', "__enter__"); let ' + err + ' = false;'); self.ind++;
+      self.emit('{ const ' + w + ' = ' + self.expr(it.expr) + '; const ' + w + 'v = ' + (n.async ? 'await ' : '') + '$.cm(' + w + ', ' + JSON.stringify(n.async ? '__aenter__' : '__enter__') + '); let ' + err + ' = false;'); self.ind++;
       if (it.vars) self.assignTo(it.vars, w + 'v', n);
       self.emit('try {'); self.ind++; it.$w = w; it.$err = err; depth++;
     });
     n.body.forEach(function (s) { self.stmt(s); });
     for (var i = n.items.length - 1; i >= 0; i--) {
       var it = n.items[i], ev = self.fresh('x');
+      if (n.async) {
+        self.ind--; self.emit('} catch (' + ev + '$raw) { ' + it.$err + ' = true; const ' + ev + ' = $.exc(' + ev + '$raw); if ($.isHalt(' + ev + ') || !$.t(await $.cm(' + it.$w + ', "__aexit__", ' + ev + '.$cls, ' + ev + ', null))) throw ' + ev + '; } finally { if (!' + it.$err + ') await $.cm(' + it.$w + ', "__aexit__", null, null, null); }');
+        self.ind--; self.emit('}'); continue;
+      }
       self.ind--; self.emit('} catch (' + ev + '$raw) { ' + it.$err + ' = true; const ' + ev + ' = $.exc(' + ev + '$raw); if ($.isHalt(' + ev + ') || !$.t($.cm(' + it.$w + ', "__exit__", ' + ev + '.$cls, ' + ev + ', null))) throw ' + ev + '; } finally { if (!' + it.$err + ') $.cm(' + it.$w + ', "__exit__", null, null, null); }');
       self.ind--; self.emit('}');
     }
@@ -904,6 +1009,7 @@
       else pro.push('if (!(' + JSON.stringify(p.name) + ' in $K)) throw $.mkexc("TypeError", ' + JSON.stringify((name || '<lambda>') + "() missing required keyword-only argument: '" + p.name + "'") + '); let ' + jn + ' = $K[' + JSON.stringify(p.name) + '];');
     });
     if (args.kwarg) pro.push('let ' + jsName(args.kwarg) + ' = $.kwDict($K, ' + JSON.stringify(args.kwonly.map(function (p) { return p.name; })) + ');');
+    scope.isAsync = !!node.async;
     var bodyLines;
     if (isLambda) { this.emit('return ' + this.expr(bodyStmts) + ';'); }
     else { bodyStmts.forEach(function (s) { self.stmt(s); }); }
@@ -913,7 +1019,7 @@
     this.scope = saveScope; this.out = saveOut; this.ind = saveInd; this.loopStack = saveLoops; this.excStack = saveExc;
     var star = scope.isGen ? '*' : '';
     /* Tên nội bộ khác tên biến Python: tránh function-expression che biến ngoài, để gọi đệ quy đi qua decorator (lru_cache, memoize tự viết...) */
-    var lines = ['function' + star + ' ' + (fname ? fname + '$fn' : '') + '(' + jsParams.join(', ') + ') {'];
+    var lines = [(node.async ? 'async ' : '') + 'function' + star + ' ' + (fname ? fname + '$fn' : '') + '(' + jsParams.join(', ') + ') {'];
     pro.forEach(function (l) { lines.push('  ' + l); });
     if (locals.length) lines.push('  let ' + locals.join(', ') + ';');
     bodyLines.forEach(function (l) { lines.push(l); });
@@ -976,11 +1082,13 @@
   };
   G.expr = function (e) {
     switch (e.type) {
+      case 'Await': if (!this.scope.isAsync) throw this.err("SyntaxError: 'await' outside async function", e); return '(await ' + this.expr(e.value) + ')';
       case 'Name': {
         if (e.id === '__name__' && !this.isBoundOther('__name__')) return '__name__';
         return this.resolve(e.id, e);
       }
       case 'Num': return this.numLit(e);
+      case 'Bytes': return '$.bytesLit(' + JSON.stringify(e.value) + ')';
       case 'Str': return JSON.stringify(e.value).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
       case 'FStr': return this.fstring(e.parts);
       case 'Const': return e.value === 'True' ? 'true' : e.value === 'False' ? 'false' : e.value === 'None' ? 'null' : '$.B.Ellipsis';
@@ -1076,14 +1184,26 @@
       e.keywords.filter(function (k) { return k.arg === null; }).forEach(function (k) { js = '$.kwMerge(' + js + ', ' + self.expr(k.value) + ')'; });
       return js;
     };
+    var needTopAwait = false;
+    if (this.asyncioTopAwait && this.scope.kind === 'module') {
+      if (f.type === 'Attribute' && f.attr === 'run' && f.value.type === 'Name' && this.asyncioAliases.has(f.value.id)) needTopAwait = true;
+      else if (f.type === 'Attribute' && f.attr === 'run_until_complete') needTopAwait = true;
+      else if (f.type === 'Name' && this.asyncioRunAliases.has(f.id)) needTopAwait = true;
+    }
     if (f.type === 'Attribute') {
       var o = this.expr(f.value);
-      if (!hasStar && !e.keywords.length) return '$.cm(' + o + ', ' + JSON.stringify(f.attr) + (e.args.length ? ', ' + e.args.map(this.expr, this).join(', ') : '') + ')';
-      return '$.cmx(' + o + ', ' + JSON.stringify(f.attr) + ', ' + posJs() + ', ' + kwJs() + ')';
+      var isRunCall = needTopAwait && f.attr === 'run' && e.args.length === 1 && !hasStar && !e.keywords.length;
+      var callExpr = isRunCall ? ('$.asyncioRun(() => ' + this.expr(e.args[0]) + ')')
+        : (!hasStar && !e.keywords.length) ? ('$.cm(' + o + ', ' + JSON.stringify(f.attr) + (e.args.length ? ', ' + e.args.map(this.expr, this).join(', ') : '') + ')')
+        : ('$.cmx(' + o + ', ' + JSON.stringify(f.attr) + ', ' + posJs() + ', ' + kwJs() + ')');
+      return needTopAwait ? '(await ' + callExpr + ')' : callExpr;
     }
     var fj = this.expr(f);
-    if (hasStar || e.keywords.length) return '$.callx(' + fj + ', ' + posJs() + ', ' + kwJs() + ')';
-    return fj + '(' + e.args.map(this.expr, this).join(', ') + ')';
+    var isRunCall2 = needTopAwait && f.type === 'Name' && this.asyncioRunAliases.has(f.id) && e.args.length === 1 && !hasStar && !e.keywords.length;
+    var callExpr2 = isRunCall2 ? ('$.asyncioRun(() => ' + this.expr(e.args[0]) + ')')
+      : (hasStar || e.keywords.length) ? ('$.callx(' + fj + ', ' + posJs() + ', ' + kwJs() + ')')
+      : (fj + '(' + e.args.map(this.expr, this).join(', ') + ')');
+    return needTopAwait ? '(await ' + callExpr2 + ')' : callExpr2;
   };
   G.comprehension = function (e, kind) {
     var scope = new Scope('comp', this.scope), self = this;
@@ -1124,9 +1244,20 @@
   function compile(source) {
     var toks = tokenize(source), body = new Parser(toks).parseModule();
     var names = root.PyRuntime ? root.PyRuntime.BUILTIN_NAMES : [];
-    var g = new Gen(names);
+    var asyncUsed = false, asyncioAliases = new Set(), asyncioRunAliases = new Set();
+    walkAll(body, function(n) {
+      if (n.async || n.type === 'Await') asyncUsed = true;
+      if (n.type === 'Import' && n.names) n.names.forEach(function (a) {
+        if (a.name === 'asyncio') { asyncUsed = true; asyncioAliases.add(a.asname || 'asyncio'); }
+      });
+      if (n.type === 'ImportFrom' && n.module === 'asyncio' && n.names) {
+        asyncUsed = true;
+        n.names.forEach(function (a) { if (a.name === 'run') asyncioRunAliases.add(a.asname || 'run'); });
+      }
+    });
+    var g = new Gen(names, { asyncioTopAwait: asyncUsed, asyncioAliases: asyncioAliases, asyncioRunAliases: asyncioRunAliases });
     var js = g.module(body);
-    return { js: js, warnings: g.warnings };
+    return { js: js, warnings: g.warnings, async: asyncUsed };
   }
   root.PyCompiler = { compile: compile, tokenize: tokenize, Parser: Parser };
 })(typeof window !== 'undefined' ? window : globalThis);

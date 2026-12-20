@@ -86,6 +86,8 @@ block content
         script(src="/code/emu8086/engine.js")
         script(src="/js/emuTools.js")
     if cppMode === "browser"
+        script(src="/js/cppTemplates.js")
+        script(src="/js/cppWorkers.js")
         script(src="/js/cppJs.js")
     if ["java", "python", "sql"].includes(lang.key)
         script(src="/js/compiler/core/diagnostics.js")

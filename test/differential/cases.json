@@ -1,0 +1,452 @@
+[
+ {
+  "lang": "c",
+  "name": "arithmetic",
+  "src": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#define SQUARE(x) ((x)*(x))\nint fact(int n){return n<2?1:n*fact(n-1);}\nint main(void){int a=17,b=5; printf(\"%d %d %d\\n\",a/b,a%b,a*b); return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "c",
+  "name": "arrays",
+  "src": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#define SQUARE(x) ((x)*(x))\nint fact(int n){return n<2?1:n*fact(n-1);}\nint main(void){int a[4]={4,1,3,2}; int s=0; for(int i=0;i<4;i++) s+=a[i]; printf(\"%d\\n\",s); return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "c",
+  "name": "pointer",
+  "src": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#define SQUARE(x) ((x)*(x))\nint fact(int n){return n<2?1:n*fact(n-1);}\nint main(void){int x=7; int *p=&x; *p+=3; printf(\"%d\\n\",x); return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "c",
+  "name": "struct",
+  "src": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#define SQUARE(x) ((x)*(x))\nint fact(int n){return n<2?1:n*fact(n-1);}\nint main(void){struct P {int x; int y;}; struct P p={2,3}; printf(\"%d\\n\",p.x+p.y); return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "c",
+  "name": "switch",
+  "src": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#define SQUARE(x) ((x)*(x))\nint fact(int n){return n<2?1:n*fact(n-1);}\nint main(void){int x=2; switch(x){case 2: puts(\"yes\"); break; default: puts(\"no\");} return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "c",
+  "name": "recursion",
+  "src": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#define SQUARE(x) ((x)*(x))\nint fact(int n){return n<2?1:n*fact(n-1);}\nint main(void){printf(\"%d\\n\", fact(6)); return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "c",
+  "name": "strings",
+  "src": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#define SQUARE(x) ((x)*(x))\nint fact(int n){return n<2?1:n*fact(n-1);}\nint main(void){char s[20]=\"hello\"; printf(\"%zu\\n\",strlen(s)); return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "c",
+  "name": "allocation",
+  "src": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#define SQUARE(x) ((x)*(x))\nint fact(int n){return n<2?1:n*fact(n-1);}\nint main(void){int *p=malloc(3*sizeof(int)); p[0]=9; printf(\"%d\\n\",p[0]); free(p); return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "c",
+  "name": "macro",
+  "src": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#define SQUARE(x) ((x)*(x))\nint fact(int n){return n<2?1:n*fact(n-1);}\nint main(void){printf(\"%d\\n\", SQUARE(4)); return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "c",
+  "name": "input",
+  "src": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#define SQUARE(x) ((x)*(x))\nint fact(int n){return n<2?1:n*fact(n-1);}\nint main(void){int a,b; scanf(\"%d%d\",&a,&b); printf(\"%d\\n\",a+b); return 0;}\n",
+  "stdin": "3 4\n"
+ },
+ {
+  "lang": "cpp",
+  "name": "vector",
+  "src": "#include <bits/stdc++.h>\nusing namespace std;\nclass A {int x; public: A(int v=1):x(v){} virtual int get(){return x;} virtual ~A(){} }; class B:public A {public: int get() override{return 9;} }; template<class T> T twice(T x){return x+x;}\nint main(){vector<int> v={3,1,2}; sort(v.begin(),v.end()); for(int x:v) cout<<x; cout<<\"\\n\"; return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "map",
+  "src": "#include <bits/stdc++.h>\nusing namespace std;\nclass A {int x; public: A(int v=1):x(v){} virtual int get(){return x;} virtual ~A(){} }; class B:public A {public: int get() override{return 9;} }; template<class T> T twice(T x){return x+x;}\nint main(){map<string,int> m; m[\"a\"]=2; m[\"b\"]=3; cout<<m[\"a\"]+m[\"b\"]<<\"\\n\"; return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "lambda",
+  "src": "#include <bits/stdc++.h>\nusing namespace std;\nclass A {int x; public: A(int v=1):x(v){} virtual int get(){return x;} virtual ~A(){} }; class B:public A {public: int get() override{return 9;} }; template<class T> T twice(T x){return x+x;}\nint main(){int n=3; auto f=[n](int x){return x*n;}; cout<<f(4)<<\"\\n\"; return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "class",
+  "src": "#include <bits/stdc++.h>\nusing namespace std;\nclass A {int x; public: A(int v=1):x(v){} virtual int get(){return x;} virtual ~A(){} }; class B:public A {public: int get() override{return 9;} }; template<class T> T twice(T x){return x+x;}\nint main(){A a(7); cout<<a.get()<<\"\\n\"; return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "inheritance",
+  "src": "#include <bits/stdc++.h>\nusing namespace std;\nclass A {int x; public: A(int v=1):x(v){} virtual int get(){return x;} virtual ~A(){} }; class B:public A {public: int get() override{return 9;} }; template<class T> T twice(T x){return x+x;}\nint main(){B b; A* a=&b; cout<<a->get()<<\"\\n\"; return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "exception",
+  "src": "#include <bits/stdc++.h>\nusing namespace std;\nclass A {int x; public: A(int v=1):x(v){} virtual int get(){return x;} virtual ~A(){} }; class B:public A {public: int get() override{return 9;} }; template<class T> T twice(T x){return x+x;}\nint main(){try { throw runtime_error(\"bad\"); } catch(const exception& e){cout<<e.what()<<\"\\n\";} return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "set",
+  "src": "#include <bits/stdc++.h>\nusing namespace std;\nclass A {int x; public: A(int v=1):x(v){} virtual int get(){return x;} virtual ~A(){} }; class B:public A {public: int get() override{return 9;} }; template<class T> T twice(T x){return x+x;}\nint main(){set<int> s={3,1,3}; for(int x:s) cout<<x; cout<<\"\\n\"; return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "string",
+  "src": "#include <bits/stdc++.h>\nusing namespace std;\nclass A {int x; public: A(int v=1):x(v){} virtual int get(){return x;} virtual ~A(){} }; class B:public A {public: int get() override{return 9;} }; template<class T> T twice(T x){return x+x;}\nint main(){string s=\"hello\"; cout<<s.substr(1,3)<<\"\\n\"; return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "template",
+  "src": "#include <bits/stdc++.h>\nusing namespace std;\nclass A {int x; public: A(int v=1):x(v){} virtual int get(){return x;} virtual ~A(){} }; class B:public A {public: int get() override{return 9;} }; template<class T> T twice(T x){return x+x;}\nint main(){cout<<twice(5)<<\"\\n\"; return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "pair",
+  "src": "#include <bits/stdc++.h>\nusing namespace std;\nclass A {int x; public: A(int v=1):x(v){} virtual int get(){return x;} virtual ~A(){} }; class B:public A {public: int get() override{return 9;} }; template<class T> T twice(T x){return x+x;}\nint main(){pair<int,int> p={2,3}; cout<<p.first+p.second<<\"\\n\"; return 0;}\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "arithmetic",
+  "src": "print(17//5,17%5,17*5)\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "list",
+  "src": "a=[3,1,2]; a.sort(); print(a)\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "dict",
+  "src": "d={\"a\":2,\"b\":3}; print(d[\"a\"]+d[\"b\"])\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "closure",
+  "src": "def f(x):\n    def g(y): return x+y\n    return g\nprint(f(3)(4))\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "generator",
+  "src": "def f():\n    yield 1\n    yield 2\nprint(list(f()))\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "class",
+  "src": "class A:\n    def __init__(self,x): self.x=x\n    def f(self): return self.x\nprint(A(7).f())\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "exception",
+  "src": "try:\n    1/0\nexcept ZeroDivisionError:\n    print(\"caught\")\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "comprehension",
+  "src": "print([x*x for x in range(5)])\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "bigint",
+  "src": "print(2**100)\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "fstring",
+  "src": "x=7\nprint(f\"value={x:03d}\")\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "slice",
+  "src": "print(\"abcdef\"[1:4])\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "input",
+  "src": "a=int(input()); print(a+1)\n",
+  "stdin": "6\n"
+ },
+ {
+  "lang": "python",
+  "name": "match",
+  "src": "match 2:\n    case 2: print(\"yes\")\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "bytes",
+  "src": "print(bytes([65,66]))\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "async",
+  "src": "import asyncio\nasync def f(): return 7\nprint(asyncio.run(f()))\n",
+  "stdin": ""
+ },
+ {
+  "lang": "c",
+  "name": "designated",
+  "src": "#include <stdio.h>\nstruct P{int x,y;}; int main(void){struct P p={.y=4,.x=2};printf(\"%d\\n\",p.x+p.y);}",
+  "stdin": ""
+ },
+ {
+  "lang": "c",
+  "name": "function-pointer",
+  "src": "#include <stdio.h>\nint f(int x){return x+1;} int main(void){int (*p)(int)=f;printf(\"%d\\n\",p(4));}",
+  "stdin": ""
+ },
+ {
+  "lang": "c",
+  "name": "typedef",
+  "src": "#include <stdio.h>\ntypedef struct {int x;} P; int main(void){P p={7};printf(\"%d\\n\",p.x);}",
+  "stdin": ""
+ },
+ {
+  "lang": "c",
+  "name": "bitwise",
+  "src": "#include <stdio.h>\nint main(void){unsigned x=13;printf(\"%u %u\\n\",x&3u,x>>1);}",
+  "stdin": ""
+ },
+ {
+  "lang": "c",
+  "name": "goto",
+  "src": "#include <stdio.h>\nint main(void){int x=0; again: if(++x<3)goto again;printf(\"%d\\n\",x);}",
+  "stdin": ""
+ },
+ {
+  "lang": "c",
+  "name": "math",
+  "src": "#include <stdio.h>\n#include <math.h>\nint main(void){printf(\"%.1f\\n\",sqrt(9.0));}",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "structured-binding",
+  "src": "#include <map>\n#include <iostream>\nint main(){std::map<int,int> m{{1,2}};for(auto [k,v]:m)std::cout<<k+v<<\"\\n\";}",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "smart-pointer",
+  "src": "#include <memory>\n#include <iostream>\nint main(){auto p=std::make_unique<int>(7);std::cout<<*p<<\"\\n\";}",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "optional",
+  "src": "#include <optional>\n#include <iostream>\nint main(){std::optional<int> x=7;std::cout<<x.value()<<\"\\n\";}",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "numeric",
+  "src": "#include <numeric>\n#include <vector>\n#include <iostream>\nint main(){std::vector<int> v{1,2,3};std::cout<<std::accumulate(v.begin(),v.end(),0)<<\"\\n\";}",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "deque",
+  "src": "#include <deque>\n#include <iostream>\nint main(){std::deque<int> d{2};d.push_front(1);std::cout<<d.front()<<d.back()<<\"\\n\";}",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "thread",
+  "src": "#include <thread>\n#include <iostream>\nint main(){int x=0;std::thread t([&]{x=7;});t.join();std::cout<<x<<\"\\n\";}",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "tuple",
+  "src": "a,b=(2,3)\nprint(a+b)\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "set",
+  "src": "print(sorted({3,1,2,3}))\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "default-args",
+  "src": "def f(x,y=4): return x+y\nprint(f(3))\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "kwargs",
+  "src": "def f(**kw): return kw[\"x\"]\nprint(f(x=8))\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "inheritance",
+  "src": "class A:\n    def f(self): return 2\nclass B(A):\n    def f(self): return super().f()+1\nprint(B().f())\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "itertools",
+  "src": "import itertools\nprint(list(itertools.accumulate([1,2,3])))\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "json",
+  "src": "import json\nprint(json.loads(\"[1,2]\"))\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "negative-floor",
+  "src": "print(-7//3,-7%3)\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "unpack",
+  "src": "a,*b=[1,2,3]\nprint(a,b)\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "finally",
+  "src": "try:\n    print(\"a\")\nfinally:\n    print(\"b\")\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "unicode",
+  "src": "print(len(\"xin chào\"))\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "regex",
+  "src": "import re\nprint(re.findall(\"[0-9]+\",\"a12b3\"))\n",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "optional-lifecycle",
+  "src": "#include <optional>\n#include <iostream>\nint main(){std::optional<int> x;std::cout<<x.has_value()<<\" \"<<x.value_or(9)<<\"\\n\";x.emplace(4);std::cout<<x.value()<<\"\\n\";x.reset();std::cout<<x.has_value()<<\"\\n\";}",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "shared-ptr",
+  "src": "#include <memory>\n#include <iostream>\nint main(){auto p=std::make_shared<int>(9);std::cout<<*p<<\"\\n\";}",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "regex-flags",
+  "src": "import re\nprint(re.findall(\"[a-z]+\", \"Ab CD\", re.I))\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "regex-sub",
+  "src": "import re\nprint(re.sub(\"[0-9]+\", \"X\", \"a12b3\"))\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "bytes-literal",
+  "src": "a=b\"Hello\\x00\\n\"\nprint(a, len(a), a[0], a[1:], a.hex())\nprint(a == b\"Hello\\x00\\n\", bool(b\"\"))\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "bytes-construction",
+  "src": "print(bytes([65,66]), bytes.fromhex(\"41 42\").decode())\nprint(bytes(3).hex(), bytes(\"abc\", \"utf-8\"))\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "bytes-methods",
+  "src": "a=b\"abcabc\"\nprint(a.find(b\"bc\"), a.rfind(b\"bc\"), a.startswith(b\"ab\"), a.endswith(b\"bc\"))\nprint(a+b\"!\")\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "match-alternatives",
+  "src": "x=3\nmatch x:\n    case 1 | 3: print(\"hit\")\n    case _: print(\"miss\")\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "match-guard",
+  "src": "x=2\nmatch x:\n    case 2 if False: print(\"bad\")\n    case 2: print(\"ok\")\n    case _: print(\"bad\")\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "match-string",
+  "src": "x=\"abc\"\nmatch x:\n    case \"abc\": print(\"yes\")\n    case _: print(\"no\")\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "match-sequence",
+  "src": "x = [1, 2, 3, 4]\nmatch x:\n    case [1, *middle, 4] if len(middle) == 2:\n        print(middle)\n    case _:\n        print(\"no\")\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "match-nested",
+  "src": "x = [1, [2, 3]]\nmatch x:\n    case [a, [b, c]]:\n        print(a, b, c)\n    case _:\n        print(\"no\")\n",
+  "stdin": ""
+ },
+ {
+  "lang": "c",
+  "name": "designated-struct",
+  "src": "#include <stdio.h>\nstruct P { int x; int y; int z; };\nint main(void) { struct P p = {.z=7, .x=2}; printf(\"%d %d %d\\n\", p.x,p.y,p.z); }\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "match-mapping",
+  "src": "d = {\"x\": 3, \"y\": 4}\nmatch d:\n    case {\"x\": x, **rest}:\n        print(x, rest)\n    case _:\n        print(\"no\")\n",
+  "stdin": ""
+ },
+ {
+  "lang": "python",
+  "name": "match-class",
+  "src": "class Point:\n    __match_args__ = (\"x\", \"y\")\n    def __init__(self, x, y):\n        self.x = x\n        self.y = y\nmatch Point(2, 3):\n    case Point(x, y=3):\n        print(x)\n    case _:\n        print(\"no\")\n",
+  "stdin": ""
+ },
+ {
+  "lang": "cpp",
+  "name": "local-struct-method",
+  "src": "#include <iostream>\nint main(){ struct P { int x; int y; int s(){ return x+y; } } p = {2,3}; struct Q { int v; }; Q q = {7}; std::cout << p.s() << \" \" << q.v << \"\\n\"; return 0; }\n",
+  "stdin": ""
+ }
+]

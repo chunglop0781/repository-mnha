@@ -76,7 +76,7 @@
       ['OverflowError', 'ArithmeticError'], ['AssertionError', 'Exception'], ['AttributeError', 'Exception'], ['EOFError', 'Exception'],
       ['ImportError', 'Exception'], ['ModuleNotFoundError', 'ImportError'], ['LookupError', 'Exception'], ['IndexError', 'LookupError'],
       ['KeyError', 'LookupError'], ['NameError', 'Exception'], ['UnboundLocalError', 'NameError'], ['OSError', 'Exception'],
-      ['RuntimeError', 'Exception'], ['RecursionError', 'RuntimeError'], ['NotImplementedError', 'RuntimeError'], ['StopIteration', 'Exception'],
+      ['RuntimeError', 'Exception'], ['RecursionError', 'RuntimeError'], ['NotImplementedError', 'RuntimeError'], ['StopIteration', 'Exception'], ['StopAsyncIteration', 'Exception'],
       ['SyntaxError', 'Exception'], ['TypeError', 'Exception'], ['ValueError', 'Exception'], ['UnicodeError', 'ValueError'],
       ['KeyboardInterrupt', 'BaseException'], ['SystemExit', 'BaseException'], ['GeneratorExit', 'BaseException'], ['MemoryError', 'Exception']
     ];
@@ -414,6 +414,57 @@
       if (a instanceof Range && b instanceof Range) return a.len === b.len && (a.len === 0 || (a.start === b.start && a.step === b.step));
       return false;
     }
+    // Match into a fresh binding map; failed alternatives never leak captures.
+    $.matchPattern = function(subject, alternatives) {
+      function match(v, p, out) {
+        if (p.kind === 'any') return true;
+        if (p.kind === 'literal') return eq(v, p.value);
+        if (p.kind === 'capture') { out[p.name] = v; return true; }
+        if (p.kind === 'map') {
+          if (!(v instanceof Dict)) return false;
+          var used = new Set();
+          for (var m = 0; m < p.entries.length; m++) {
+            var entry = p.entries[m], key = hk(entry.key), pair = v.m.get(key);
+            if (!pair || !match(pair[1], entry.pattern, out)) return false;
+            used.add(key);
+          }
+          if (p.rest) { var rest = new Dict(); v.m.forEach(function(pair,k){ if (!used.has(k)) rest.set(pair[0],pair[1]); }); out[p.rest] = rest; }
+          return true;
+        }
+        if (p.kind === 'class') {
+          if (!isinstance(v, p.cls)) return false;
+          var attrs = [], args = p.positional;
+          if (args.length) {
+            var ma = findAttr(p.cls, '__match_args__');
+            if (ma === undefined) ma = [];
+            if (!(ma instanceof Tup)) throw mkexc('TypeError', '__match_args__ must be a tuple');
+            if (args.length > ma.length) throw mkexc('TypeError', p.cls.$name + ' accepts ' + ma.length + ' positional sub-patterns');
+            for (var j = 0; j < args.length; j++) attrs.push({name:ma[j], pattern:args[j]});
+          }
+          attrs = attrs.concat(p.keywords);
+          var seen = new Set();
+          for (var j = 0; j < attrs.length; j++) {
+            var a = attrs[j];
+            if (typeof a.name !== 'string' || seen.has(a.name)) throw mkexc('TypeError', 'invalid or duplicate class pattern attribute');
+            seen.add(a.name);
+            var val; try { val = $.ga(v,a.name); } catch(e) { if (isinstance(e, classes.AttributeError)) return false; throw e; }
+            if (!match(val,a.pattern,out)) return false;
+          }
+          return true;
+        }
+        if (p.kind !== 'seq' || !Array.isArray(v) || v instanceof DictView) return false;
+        var parts = p.parts, star = parts.findIndex(function(x) { return x.kind === 'star'; });
+        if (star < 0 && v.length !== parts.length || star >= 0 && v.length < parts.length - 1) return false;
+        for (var i = 0; i < parts.length; i++) {
+          var part = parts[i];
+          if (i === star) { if (part.name !== '_') out[part.name] = Array.prototype.slice.call(v, i, v.length - (parts.length - i - 1)); }
+          else { var j = star >= 0 && i > star ? v.length - (parts.length - i) : i; if (!match(v[j], part, out)) return false; }
+        }
+        return true;
+      }
+      for (var i = 0; i < alternatives.length; i++) { var out = Object.create(null); if (match(subject, alternatives[i], out)) return out; }
+      return null;
+    };
     $.eq = eq; $.ne = function (a, b) { return !eq(a, b); };
     function cmpErr(sym, a, b) { return mkexc('TypeError', "'" + sym + "' not supported between instances of '" + tname(a) + "' and '" + tname(b) + "'"); }
     function cmp3(a, b, sym, name, rname) { // trả -1/0/1 hoặc ném lỗi
@@ -687,6 +738,15 @@
       if (typeof o === 'object' && o !== null && typeof o.next === 'function') return genM;
       return null;
     }
+    // Adapt Python async iterator protocol and native JS async iterables.
+    $.ait = async function* (obj) {
+      if (obj != null && typeof obj[Symbol.asyncIterator] === 'function') { yield* obj; return; }
+      var it = $.cm(obj, '__aiter__');
+      while (true) {
+        try { yield await $.cm(it, '__anext__'); }
+        catch (e) { if (e && e.$cls && e.$cls.$name === 'StopAsyncIteration') return; throw e; }
+      }
+    };
     $.cm = function (o, name) {
       var n = arguments.length - 2, args = new Array(n + 1), i;
       for (i = 0; i < n; i++) args[i + 1] = arguments[i + 2];
@@ -1028,7 +1088,7 @@
       var prompt = p === undefined ? '' : str(p);
       var v = io.read(prompt);
       if (v === null || v === undefined) throw mkexc('EOFError', 'EOF when reading a line');
-      io.write(prompt + v + '\n'); return v;
+      if (io.echoInput !== false) io.write(prompt + v + '\n'); else io.write(prompt); return v;
     });
     defb('len', function (x) {
       if (typeof x === 'string' || Array.isArray(x)) return x.length;
@@ -1149,7 +1209,57 @@
     mkb('set', function (x) { return x === undefined ? new PySet(false) : $.set(iterToArray(x)); });
     mkb('frozenset', function (x) { var s = new PySet(true); if (x !== undefined) iterToArray(x).forEach(function (v) { s.add(v); }); return s; });
     mkb('range', function (a, b, c) { var r = $.rng(a, b, c); return new Range(r[0], r[1], r[2]); });
-    mkb('bytes', function () { throw mkexc('NotImplementedError', 'bytes chưa được hỗ trợ'); });
+    // Immutable bytes: stored separately from list so indexing, repr and type remain distinct.
+    function makeBytes(values) {
+      var o = new PyObj(classes.bytes); o.$d.data = values.slice(); return o;
+    }
+    function byteValue(v) {
+      if (!isIntLike(v)) throw mkexc('TypeError', "'" + tname(v) + "' object cannot be interpreted as an integer");
+      var n = Number(v); if (n < 0 || n > 255) throw mkexc('ValueError', 'bytes must be in range(0, 256)'); return n;
+    }
+    var bytesCls = mkb('bytes', function (x, encoding, errors) {
+      if (x === undefined) return makeBytes([]);
+      if (x && x.$cls === bytesCls) return x;
+      if (typeof x === 'string') {
+        if (encoding === undefined) throw mkexc('TypeError', 'string argument without an encoding');
+        return makeBytes(encodeBytes(x, encoding, errors));
+      }
+      if (isIntLike(x)) { var n = Number(x); if (n < 0) throw mkexc('ValueError', 'negative count'); if (n > 10000000) throw mkexc('MemoryError'); return makeBytes(Array(n).fill(0)); }
+      return makeBytes(iterToArray(x).map(byteValue));
+    });
+    $.bytesLit = function (a) { return makeBytes(a); };
+    function encodeBytes(s, encoding, errors) {
+      var enc = String(encoding).toLowerCase().replace(/[-_]/g, '');
+      if (enc === 'utf8') return Array.from(new TextEncoder().encode(s));
+      if (enc === 'ascii' || enc === 'latin1' || enc === 'iso88591') {
+        var limit = enc === 'ascii' ? 127 : 255;
+        return Array.from(s, function(c) { var n = c.codePointAt(0); if (n > limit) throw mkexc('UnicodeEncodeError', 'character out of range'); return n; });
+      }
+      throw mkexc('LookupError', 'unknown encoding: ' + encoding);
+    }
+    function bytesRepr(a) {
+      var quote = a.indexOf(39) >= 0 && a.indexOf(34) < 0 ? '"' : "'", out = 'b' + quote;
+      a.forEach(function(n) { var c = String.fromCharCode(n); if (c === quote || c === '\\') out += '\\' + c; else if (n === 10) out += '\\n'; else if (n === 13) out += '\\r'; else if (n === 9) out += '\\t'; else if (n < 32 || n >= 127) out += '\\x' + n.toString(16).padStart(2,'0'); else out += c; });
+      return out + quote;
+    }
+    bytesCls.$ns.__repr__ = function(o) { return bytesRepr(o.$d.data); };
+    bytesCls.$ns.__len__ = function(o) { return o.$d.data.length; };
+    bytesCls.$ns.__iter__ = function(o) { return o.$d.data[Symbol.iterator](); };
+    bytesCls.$ns.__getitem__ = function(o,k) { var a=o.$d.data; return k instanceof Slice ? makeBytes(sliceIdx(k,a.length).map(function(i){return a[i];})) : a[idxNorm(k,a.length,'index out of range')]; };
+    bytesCls.$ns.__eq__ = function(o,b) { return b && b.$cls === bytesCls && o.$d.data.length === b.$d.data.length && o.$d.data.every(function(v,i){return v===b.$d.data[i];}); };
+    bytesCls.$ns.__bool__ = function(o) { return o.$d.data.length !== 0; };
+    bytesCls.$ns.__contains__ = function(o,v) { if (isIntLike(v)) return o.$d.data.indexOf(byteValue(v)) >= 0; if (v && v.$cls === bytesCls) { var a=o.$d.data,b=v.$d.data; return a.some(function(_,i){return b.every(function(n,j){return a[i+j]===n;});}) || b.length===0; } throw mkexc('TypeError','a bytes-like object is required'); };
+    bytesCls.$ns.__add__ = function(o,b) { if(!b || b.$cls !== bytesCls) return NotImpl; return makeBytes(o.$d.data.concat(b.$d.data)); };
+    function bytePattern(v) { if(v && v.$cls === bytesCls) return v.$d.data; if(isIntLike(v)) return [byteValue(v)]; throw mkexc('TypeError','argument should be integer or bytes-like object'); }
+    function byteFind(a,b,start,end,reverse) { var n=a.length, lo=start===undefined?0:Number(start), hi=end===undefined?n:Number(end); if(lo<0) lo=Math.max(0,n+lo); if(hi<0) hi=Math.max(0,n+hi); hi=Math.min(n,hi); for(var i=reverse?hi-b.length:lo; reverse?i>=lo:i+b.length<=hi; i+=reverse?-1:1) { if(i>=0 && b.every(function(v,j){return a[i+j]===v;})) return i; } return -1; }
+    bytesCls.$ns.find = function(o,v,start,end) { return byteFind(o.$d.data,bytePattern(v),start,end,false); };
+    bytesCls.$ns.rfind = function(o,v,start,end) { return byteFind(o.$d.data,bytePattern(v),start,end,true); };
+    bytesCls.$ns.index = function(o,v,start,end) { var i=bytesCls.$ns.find(o,v,start,end); if(i<0) throw mkexc('ValueError','subsection not found'); return i; };
+    bytesCls.$ns.startswith = function(o,v,start,end) { var a=o.$d.data,b=bytePattern(v), n=a.length, i=start===undefined?0:Number(start), e=end===undefined?n:Number(end); if(i<0)i=Math.max(0,n+i); if(e<0)e=Math.max(0,n+e); return i<=n && i+b.length<=e && b.every(function(x,j){return a[i+j]===x;}); };
+    bytesCls.$ns.endswith = function(o,v,start,end) { var a=o.$d.data,b=bytePattern(v),n=a.length,i=start===undefined?0:Number(start),e=end===undefined?n:Number(end); if(i<0)i=Math.max(0,n+i); if(e<0)e=Math.max(0,n+e); e=Math.min(n,e); return i<=n && e-b.length>=i && b.every(function(x,j){return a[e-b.length+j]===x;}); };
+    bytesCls.$ns.hex = function(o, sep, group) { var a=o.$d.data.map(function(n){return n.toString(16).padStart(2,'0');}); if(sep===undefined) return a.join(''); if(typeof sep!=='string'||sep.length!==1) throw mkexc('ValueError','sep must be length 1'); var g=group===undefined?1:Number(group); if(!g) return a.join(''); var n=Math.abs(g), out=''; a.forEach(function(v,i){if(i && (g>0?(a.length-i)%n===0:i%n===0)) out+=sep; out+=v;}); return out; };
+    bytesCls.$ns.decode = function(o, encoding, errors) { var enc=encoding===undefined?'utf8':String(encoding).toLowerCase().replace(/[-_]/g,''); var a=o.$d.data; if(enc==='utf8') { try { return new TextDecoder('utf-8',{fatal:errors!=='replace'&&errors!=='ignore',ignoreBOM:true}).decode(Uint8Array.from(a)); } catch(e){throw mkexc('UnicodeDecodeError','invalid UTF-8');} } if(enc==='ascii'||enc==='latin1'||enc==='iso88591') { if(enc==='ascii'&&a.some(function(n){return n>127;})&&errors!=='replace'&&errors!=='ignore') throw mkexc('UnicodeDecodeError','ordinal not in range(128)'); return a.map(function(n){return n>127&&enc==='ascii'?(errors==='ignore'?'':'\ufffd'):String.fromCharCode(n);}).join(''); } throw mkexc('LookupError','unknown encoding: '+encoding); };
+    bytesCls.$ns.fromhex = new StaticMethod(function(s) { if(typeof s!=='string') throw mkexc('TypeError','fromhex() argument must be str'); var a=[], i=0; while(i<s.length){if(/[ \t\n\r\v\f]/.test(s[i])){i++;continue;} var pair=s.slice(i,i+2); if(!/^[0-9a-fA-F]{2}$/.test(pair)) throw mkexc('ValueError','non-hexadecimal number found in fromhex() arg at position '+i); a.push(parseInt(pair,16)); i+=2;} return makeBytes(a); });
     Object.keys(classes).forEach(function (k) { if (excDefs.some(function (d) { return d[0] === k; })) B[k] = classes[k]; });
     // str.maketrans / dict.fromkeys như thuộc tính lớp
     classes.dict.$ns.fromkeys = new StaticMethod(function (it, v) { return dictM.fromkeys(null, it, v); });
@@ -1212,11 +1322,54 @@
     });
     var stderrObj = { $ismod: true, __name__: 'stderr', $isStderr: true, write: fnb('write', function (s) { io.write(String(s), 'err'); return null; }), flush: fnb('flush', function () { return null; }) };
     var stdoutObj = { $ismod: true, __name__: 'stdout', write: fnb('write', function (s) { io.write(String(s)); return null; }), flush: fnb('flush', function () { return null; }) };
-    var stdinObj = { $ismod: true, __name__: 'stdin', readline: fnb('readline', function () { var v = io.read(''); if (v === null || v === undefined) return ''; io.write(v + '\n'); return v + '\n'; }), read: fnb('read', function () { var v = io.read(''); return v === null || v === undefined ? '' : v; }), readlines: fnb('readlines', function () { var out = [], v; while ((v = io.read('')) !== null && v !== undefined) out.push(v + '\n'); return out; }) };
+    var stdinObj = { $ismod: true, __name__: 'stdin', readline: fnb('readline', function () { var v = io.read(''); if (v === null || v === undefined) return ''; if (io.echoInput !== false) io.write(v + '\n'); return v + '\n'; }), read: fnb('read', function () { var v = io.read(''); return v === null || v === undefined ? '' : v; }), readlines: fnb('readlines', function () { var out = [], v; while ((v = io.read('')) !== null && v !== undefined) out.push(v + '\n'); return out; }) };
     stdinObj[Symbol.iterator] = function () { var done = false; return { next: function () { if (done) return { done: true }; var v = io.read(''); if (v === null || v === undefined) { done = true; return { done: true }; } return { done: false, value: v + '\n' }; } }; };
     mod('sys', { argv: ['main.py'], stdout: stdoutObj, stderr: stderrObj, stdin: stdinObj, maxsize: 9223372036854775807n, version: '3.12 (mnha-compat)', platform: 'browser', exit: fnb('exit', function (c) { throw mkexc('SystemExit', c === undefined ? undefined : c); }), setrecursionlimit: fnb('setrecursionlimit', function () { return null; }), getrecursionlimit: fnb('getrecursionlimit', function () { return 1000; }), modules: new Dict() });
     var tStart = Date.now();
     mod('time', { time: fnb('time', function () { return new Float(Date.now() / 1000); }), perf_counter: fnb('perf_counter', function () { return new Float((typeof performance !== 'undefined' ? performance.now() : Date.now() - tStart) / 1000); }), monotonic: fnb('monotonic', function () { return new Float(Date.now() / 1000); }), sleep: fnb('sleep', function (s) { var end = Date.now() + Math.min(toNum(s), 2) * 1000; while (Date.now() < end) { } return null; }), process_time: fnb('process_time', function () { return new Float((Date.now() - tStart) / 1000); }) });
+    // Browser RegExp-backed subset of Python re. Unsupported Python regex syntax
+    // is not guaranteed to have CPython semantics (notably Unicode and lookbehind).
+    function reMake(pattern, flags) {
+      var f = Number(flags || 0), source = String(pattern), opts = 'g';
+      if (f & 2) opts += 'i';
+      if (f & 8) opts += 'm';
+      if (f & 16) opts += 's';
+      try { return new RegExp(source, opts); }
+      catch (e) { throw mkexc('ValueError', 'invalid regular expression: ' + e.message); }
+    }
+    function reFind(pattern, text, flags) {
+      var rx = reMake(pattern, flags), s = String(text), m, out = [];
+      while ((m = rx.exec(s)) !== null) {
+        out.push(m.length === 1 ? m[0] : m.length === 2 ? (m[1] || '') : mkTup(m.slice(1).map(function (v) { return v || ''; })));
+        if (m[0] === '') rx.lastIndex++;
+      }
+      return out;
+    }
+    function reReplace(pattern, repl, text, count, flags) {
+      var rx = reMake(pattern, flags), n = 0, limit = Number(count || 0);
+      return String(text).replace(rx, function () {
+        var a = Array.prototype.slice.call(arguments), match = a[0];
+        if (limit && n >= limit) return match;
+        n++;
+        return String(repl).replace(/\\(?:g<(\d+)>|(\d+))/g, function (_, g, h) { return a[Number(g || h)] || ''; });
+      });
+    }
+    mod('re', {
+      IGNORECASE: 2, I: 2, MULTILINE: 8, M: 8, DOTALL: 16, S: 16,
+      findall: fnb('findall', reFind),
+      sub: fnb('sub', reReplace),
+      escape: fnb('escape', function (s) { return String(s).replace(/[\\\^$.*+?()[\]{}|]/g, '\\$&'); }),
+      split: fnb('split', function (pattern, text, maxsplit, flags) {
+        var rx = reMake(pattern, flags), s = String(text), out = [], last = 0, m, n = 0;
+        while ((!maxsplit || n < Number(maxsplit)) && (m = rx.exec(s)) !== null) {
+          out.push(s.slice(last, m.index));
+          for (var i = 1; i < m.length; i++) out.push(m[i] === undefined ? null : m[i]);
+          last = m.index + m[0].length; n++;
+          if (!m[0]) rx.lastIndex++;
+        }
+        out.push(s.slice(last)); return out;
+      })
+    });
     mod('string', { ascii_lowercase: 'abcdefghijklmnopqrstuvwxyz', ascii_uppercase: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', ascii_letters: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ', digits: '0123456789', hexdigits: '0123456789abcdefABCDEF', octdigits: '01234567', punctuation: '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~', whitespace: ' \t\n\r\x0b\x0c', printable: '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~ \t\n\r\x0b\x0c' });
     mod('copy', { copy: fnb('copy', function (x) { return shallowCopy(x); }), deepcopy: fnb('deepcopy', function (x) { return deepCopy(x, new Map()); }) });
     function shallowCopy(x) { if (x instanceof Tup) return x; if (Array.isArray(x)) return x.slice(); if (x instanceof Dict) return dictM.copy(x); if (x instanceof PySet) return setM.copy(x); if (x !== null && x !== undefined && x.$cls !== undefined) { var o = new PyObj(x.$cls); for (var k in x.$d) o.$d[k] = x.$d[k]; return o; } return x; }
@@ -1343,6 +1496,645 @@
     $.enumFinish = function (cls) { var members = []; Object.keys(cls.$ns).forEach(function (k) { var v = cls.$ns[k]; if (k[0] !== '_' && typeof v !== 'function' && !(v instanceof Property) && !(v instanceof StaticMethod) && !(v instanceof ClassMethod)) { var o = new PyObj(cls); o.$d.name = k; o.$d.value = v; cls.$ns[k] = o; members.push(o); } }); cls.$members = members; cls.$ns.__iter__ = undefined; return cls; };
     mod('enum', { Enum: EnumCls, IntEnum: EnumCls, auto: fnb('auto', function () { return null; }) });
     EnumCls.$ns.name = new Property(function (s) { return s.$d.name; }, null, null); EnumCls.$ns.value = new Property(function (s) { return s.$d.value; }, null, null);
+    // ---------- asyncio (mô phỏng đầy đủ trên event loop JS: Promise + setTimeout) ----------
+    (function () {
+      var CancelledErrorCls = $.newcls('CancelledError', [classes.BaseException]);
+      var TimeoutErrorCls = classes.TimeoutError || $.newcls('TimeoutError', [classes.Exception]);
+      classes.TimeoutError = TimeoutErrorCls;
+      classes.CancelledError = CancelledErrorCls;
+      var InvalidStateErrorCls = $.newcls('InvalidStateError', [classes.Exception]);
+      var QueueEmptyCls = $.newcls('QueueEmpty', [classes.Exception]);
+      var QueueFullCls = $.newcls('QueueFull', [classes.Exception]);
+      var LimitOverrunErrorCls = $.newcls('LimitOverrunError', [classes.Exception]);
+
+      function mkAioExc(cls, msg) {
+        var e = new PyObj(cls);
+        e.$d.args = msg !== undefined && msg !== null ? mkTup([msg]) : mkTup([]);
+        e.$d.msg = msg === undefined ? '' : msg;
+        return e;
+      }
+
+      var _allTasks = [];
+      var _currentTask = null;
+      var _defaultLoop = null;
+      var _runningLoop = null;
+      var _taskCounter = 0;
+
+      function _removeTask(t) {
+        var i = _allTasks.indexOf(t);
+        if (i >= 0) _allTasks.splice(i, 1);
+      }
+
+      function _isPromiseLike(x) {
+        return x !== null && (typeof x === 'object' || typeof x === 'function') && typeof x.then === 'function';
+      }
+
+      var FutureCls = $.newcls('Future', [objectCls]);
+      function makeFuture(loop) {
+        var f = new PyObj(FutureCls);
+        f.$d.loop = loop || _runningLoop || _defaultLoop || makeLoop();
+        f.$d.state = 'PENDING'; // PENDING | CANCELLED | FINISHED
+        f.$d._result = null;
+        f.$d._exception = null;
+        f.$d.callbacks = [];
+        var _res, _rej;
+        f.$promise = new Promise(function (resolve, reject) { _res = resolve; _rej = reject; });
+        f.$promise.catch(function () {}); // tránh unhandled rejection khi chưa await
+        f.$_resolve = _res;
+        f.$_reject = _rej;
+        f.then = function (onFulfilled, onRejected) { return f.$promise.then(onFulfilled, onRejected); };
+        f.catch = function (onRejected) { return f.$promise.catch(onRejected); };
+        return f;
+      }
+      function _fireCallbacks(f) {
+        var cbs = f.$d.callbacks.slice();
+        f.$d.callbacks.length = 0;
+        if (!cbs.length) return;
+        Promise.resolve().then(function () {
+          for (var i = 0; i < cbs.length; i++) {
+            try { cbs[i](f); } catch (_) {}
+          }
+        });
+      }
+      FutureCls.$ns.__init__ = function (s) {
+        var kw = kwOf(Array.prototype.slice.call(arguments, 1));
+        s.$d.loop = kw.loop || _runningLoop || _defaultLoop || makeLoop();
+        s.$d.state = 'PENDING'; s.$d._result = null; s.$d._exception = null; s.$d.callbacks = [];
+        var _res, _rej;
+        s.$promise = new Promise(function (resolve, reject) { _res = resolve; _rej = reject; });
+        s.$promise.catch(function () {});
+        s.$_resolve = _res; s.$_reject = _rej;
+        s.then = function (a, b) { return s.$promise.then(a, b); };
+        s.catch = function (b) { return s.$promise.catch(b); };
+      };
+      FutureCls.$ns.done = function (s) { return s.$d.state !== 'PENDING'; };
+      FutureCls.$ns.cancelled = function (s) { return s.$d.state === 'CANCELLED'; };
+      FutureCls.$ns.result = function (s) {
+        if (s.$d.state === 'CANCELLED') throw mkAioExc(CancelledErrorCls, 'Future was cancelled');
+        if (s.$d.state === 'PENDING') throw mkAioExc(InvalidStateErrorCls, 'Result is not ready.');
+        if (s.$d._exception !== null) throw s.$d._exception;
+        return s.$d._result;
+      };
+      FutureCls.$ns.exception = function (s) {
+        if (s.$d.state === 'CANCELLED') throw mkAioExc(CancelledErrorCls, 'Future was cancelled');
+        if (s.$d.state === 'PENDING') throw mkAioExc(InvalidStateErrorCls, 'Exception is not set.');
+        return s.$d._exception;
+      };
+      FutureCls.$ns.set_result = function (s, val) {
+        if (s.$d.state !== 'PENDING') throw mkAioExc(InvalidStateErrorCls, 'invalid state');
+        s.$d.state = 'FINISHED'; s.$d._result = val === undefined ? null : val;
+        s.$_resolve(s.$d._result);
+        _fireCallbacks(s);
+        return null;
+      };
+      FutureCls.$ns.set_exception = function (s, exc) {
+        if (s.$d.state !== 'PENDING') throw mkAioExc(InvalidStateErrorCls, 'invalid state');
+        s.$d.state = 'FINISHED'; s.$d._exception = exc;
+        s.$_reject(exc);
+        _fireCallbacks(s);
+        return null;
+      };
+      FutureCls.$ns.cancel = function (s, msg) {
+        if (s.$d.state !== 'PENDING') return false;
+        s.$d.state = 'CANCELLED';
+        var ce = mkAioExc(CancelledErrorCls, msg === undefined || msg === null ? '' : String(msg));
+        s.$d._exception = ce;
+        s.$_reject(ce);
+        _fireCallbacks(s);
+        return true;
+      };
+      FutureCls.$ns.add_done_callback = function (s, cb) {
+        if (s.$d.state !== 'PENDING') Promise.resolve().then(function () { try { cb(s); } catch (_) {} });
+        else s.$d.callbacks.push(cb);
+        return null;
+      };
+      FutureCls.$ns.remove_done_callback = function (s, cb) {
+        var n = 0;
+        s.$d.callbacks = s.$d.callbacks.filter(function (c) { if (c === cb) { n++; return false; } return true; });
+        return n;
+      };
+      FutureCls.$ns.get_loop = function (s) { return s.$d.loop; };
+      FutureCls.$ns.__repr__ = function (s) { return '<Future ' + s.$d.state.toLowerCase() + '>'; };
+
+      var TaskCls = $.newcls('Task', [FutureCls]);
+      function makeTask(coro, name, loop) {
+        if (coro instanceof PyObj && coro.$cls && coro.$cls.$mro.indexOf(FutureCls) >= 0) return coro;
+        var t = makeFuture(loop);
+        t.$cls = TaskCls;
+        t.$d.name = name || ('Task-' + (++_taskCounter));
+        t.$d.coro = coro;
+        t.$d.cancelCount = 0;
+        _allTasks.push(t);
+        Promise.resolve().then(function () {
+          if (t.$d.state !== 'PENDING') { _removeTask(t); return; }
+          var prev = _currentTask;
+          _currentTask = t;
+          var p;
+          try {
+            p = _isPromiseLike(coro) ? coro : Promise.resolve(coro);
+          } catch (err) {
+            _currentTask = prev;
+            _removeTask(t);
+            if (t.$d.state === 'PENDING') { t.$d.state = 'FINISHED'; t.$d._exception = err; t.$_reject(err); _fireCallbacks(t); }
+            return;
+          }
+          _currentTask = prev;
+          p.then(function (val) {
+            _removeTask(t);
+            if (t.$d.state === 'PENDING') {
+              t.$d.state = 'FINISHED';
+              t.$d._result = val === undefined ? null : val;
+              t.$_resolve(t.$d._result);
+              _fireCallbacks(t);
+            }
+          }, function (err) {
+            _removeTask(t);
+            if (t.$d.state === 'PENDING') {
+              t.$d.state = 'FINISHED';
+              t.$d._exception = err;
+              t.$_reject(err);
+              _fireCallbacks(t);
+            }
+          });
+        });
+        return t;
+      }
+      TaskCls.$ns.get_name = function (s) { return s.$d.name; };
+      TaskCls.$ns.set_name = function (s, v) { s.$d.name = String(v); return null; };
+      TaskCls.$ns.get_coro = function (s) { return s.$d.coro; };
+      TaskCls.$ns.uncancel = function (s) { if (s.$d.cancelCount > 0) s.$d.cancelCount--; return s.$d.cancelCount; };
+      TaskCls.$ns.cancelling = function (s) { return s.$d.cancelCount; };
+      TaskCls.$ns.cancel = function (s, msg) {
+        if (s.$d.state !== 'PENDING') return false;
+        s.$d.cancelCount++;
+        return FutureCls.$ns.cancel(s, msg);
+      };
+      TaskCls.$ns.__repr__ = function (s) { return '<Task ' + s.$d.state.toLowerCase() + " name='" + s.$d.name + "'>"; };
+
+      var HandleCls = $.newcls('Handle', [objectCls]);
+      function makeHandle(cancelFn) {
+        var h = new PyObj(HandleCls);
+        h.$d.cancelled = false;
+        h.$d.cancelFn = cancelFn;
+        return h;
+      }
+      HandleCls.$ns.cancel = function (s) {
+        if (s.$d.cancelled) return null;
+        s.$d.cancelled = true;
+        if (s.$d.cancelFn) s.$d.cancelFn();
+        return null;
+      };
+      HandleCls.$ns.cancelled = function (s) { return s.$d.cancelled; };
+
+      var LoopCls = $.newcls('AbstractEventLoop', [objectCls]);
+      function makeLoop() {
+        var l = new PyObj(LoopCls);
+        l.$d.running = false;
+        l.$d.closed = false;
+        return l;
+      }
+      LoopCls.$ns.is_running = function (s) { return s.$d.running; };
+      LoopCls.$ns.is_closed = function (s) { return s.$d.closed; };
+      LoopCls.$ns.close = function (s) { s.$d.closed = true; return null; };
+      LoopCls.$ns.time = function () { return new Float((typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) / 1000); };
+      LoopCls.$ns.create_future = function (s) { return makeFuture(s); };
+      LoopCls.$ns.create_task = function (s, coro) {
+        var kw = kwOf(Array.prototype.slice.call(arguments, 2));
+        return makeTask(coro, kw.name, s);
+      };
+      LoopCls.$ns.call_soon = function (s, cb) {
+        var args = Array.prototype.slice.call(arguments, 2);
+        var h = makeHandle(null);
+        Promise.resolve().then(function () { if (!h.$d.cancelled) cb.apply(null, args); });
+        return h;
+      };
+      LoopCls.$ns.call_later = function (s, delay, cb) {
+        var args = Array.prototype.slice.call(arguments, 3);
+        var ms = Math.max(0, toNum(delay) * 1000);
+        var id = null;
+        var h = makeHandle(function () { if (id !== null) clearTimeout(id); });
+        id = setTimeout(function () { if (!h.$d.cancelled) cb.apply(null, args); }, ms);
+        return h;
+      };
+      LoopCls.$ns.run_until_complete = async function (s, aw) {
+        var prevRun = s.$d.running, prevLoop = _runningLoop;
+        s.$d.running = true; _runningLoop = s;
+        try {
+          var t = makeTask(aw, null, s);
+          var res = await t.$promise;
+          return res === undefined ? null : res;
+        } finally {
+          s.$d.running = prevRun; _runningLoop = prevLoop;
+        }
+      };
+
+      async function aioRun(coro) {
+        var loop = makeLoop();
+        var prevDefault = _defaultLoop, prevRunning = _runningLoop;
+        _defaultLoop = loop; _runningLoop = loop;
+        loop.$d.running = true;
+        try {
+          var t = makeFuture(loop);
+          t.$cls = TaskCls; t.$d.name = 'Task-main'; t.$d.cancelCount = 0;
+          _allTasks.push(t);
+          var prevTask = _currentTask; _currentTask = t;
+          var actual;
+          try { actual = typeof coro === 'function' ? coro() : coro; }
+          catch (err) { _currentTask = prevTask; _removeTask(t); throw err; }
+          var p = _isPromiseLike(actual) ? actual : Promise.resolve(actual);
+          t.$d.coro = actual;
+          try {
+            var res = await p;
+            t.$d.state = 'FINISHED'; t.$d._result = res === undefined ? null : res;
+            t.$_resolve(t.$d._result); _fireCallbacks(t);
+            return t.$d._result;
+          } catch (err) {
+            t.$d.state = 'FINISHED'; t.$d._exception = err;
+            t.$_reject(err); _fireCallbacks(t);
+            throw err;
+          } finally {
+            _currentTask = prevTask; _removeTask(t);
+          }
+        } finally {
+          loop.$d.running = false;
+          loop.$d.closed = true;
+          _runningLoop = prevRunning;
+          _defaultLoop = prevDefault;
+        }
+      }
+      $.asyncioRun = aioRun;
+
+      async function aioSleep(delay, result) {
+        var sec = toNum(delay);
+        if (sec <= 0) {
+          await Promise.resolve();
+        } else {
+          await new Promise(function (resolve) { setTimeout(resolve, Math.max(0, sec * 1000)); });
+        }
+        return result === undefined ? null : result;
+      }
+
+      function aioCreateTask(coro) {
+        var a = Array.prototype.slice.call(arguments, 1), kw = kwOf(a);
+        return makeTask(coro, kw.name, _runningLoop || _defaultLoop);
+      }
+
+      function aioEnsureFuture(aw) {
+        if (aw instanceof PyObj && aw.$cls && aw.$cls.$mro.indexOf(FutureCls) >= 0) return aw;
+        return makeTask(aw, null, _runningLoop || _defaultLoop);
+      }
+
+      async function aioGather() {
+        var raw = Array.prototype.slice.call(arguments);
+        var kw = kwOf(raw);
+        var returnExceptions = $.t(kw.return_exceptions);
+        var tasks = raw.map(function (aw) { return makeTask(aw, null, _runningLoop || _defaultLoop); });
+        if (!tasks.length) return [];
+        if (returnExceptions) {
+          var settled = await Promise.allSettled(tasks.map(function (t) { return t.$promise; }));
+          return settled.map(function (r) { return r.status === 'fulfilled' ? (r.value === undefined ? null : r.value) : r.reason; });
+        }
+        try {
+          var vals = await Promise.all(tasks.map(function (t) { return t.$promise; }));
+          return vals.map(function (v) { return v === undefined ? null : v; });
+        } catch (err) {
+          throw err;
+        }
+      }
+
+      async function aioWaitFor(aw, timeout) {
+        var task = makeTask(aw, null, _runningLoop || _defaultLoop);
+        if (timeout === null || timeout === undefined) {
+          var v = await task.$promise;
+          return v === undefined ? null : v;
+        }
+        var ms = Math.max(0, toNum(timeout) * 1000);
+        var timer = null;
+        try {
+          return await new Promise(function (resolve, reject) {
+            timer = setTimeout(function () {
+              FutureCls.$ns.cancel(task, 'timeout');
+              reject(mkAioExc(TimeoutErrorCls, ''));
+            }, ms);
+            task.$promise.then(function (val) {
+              clearTimeout(timer);
+              resolve(val === undefined ? null : val);
+            }, function (err) {
+              clearTimeout(timer);
+              reject(err);
+            });
+          });
+        } finally {
+          if (timer !== null) clearTimeout(timer);
+        }
+      }
+
+      async function aioWait(fs) {
+        var raw = Array.prototype.slice.call(arguments, 1), kw = kwOf(raw);
+        var timeout = raw.length ? raw[0] : (kw.timeout !== undefined ? kw.timeout : null);
+        var returnWhen = raw.length > 1 ? raw[1] : (kw.return_when !== undefined ? kw.return_when : 'ALL_COMPLETED');
+        var list = Array.from($.it(fs)).map(aioEnsureFuture);
+        var doneSet = new PySet(), pendingSet = new PySet();
+        if (!list.length) return mkTup([doneSet, pendingSet]);
+        await new Promise(function (resolve) {
+          var finished = false, timer = null;
+          function finish() {
+            if (finished) return;
+            finished = true;
+            if (timer !== null) clearTimeout(timer);
+            for (var i = 0; i < list.length; i++) {
+              if (list[i].$d.state !== 'PENDING') doneSet.add(list[i]);
+              else pendingSet.add(list[i]);
+            }
+            resolve();
+          }
+          if (timeout !== null && timeout !== undefined) {
+            timer = setTimeout(finish, Math.max(0, toNum(timeout) * 1000));
+          }
+          var remaining = list.length;
+          for (var i = 0; i < list.length; i++) {
+            (function (t) {
+              t.$promise.then(function () {
+                remaining--;
+                if (returnWhen === 'FIRST_COMPLETED' || remaining === 0) finish();
+              }, function () {
+                remaining--;
+                if (returnWhen === 'FIRST_COMPLETED' || returnWhen === 'FIRST_EXCEPTION' || remaining === 0) finish();
+              });
+            })(list[i]);
+          }
+        });
+        return mkTup([doneSet, pendingSet]);
+      }
+
+      function aioAsCompleted(fs) {
+        var list = Array.from($.it(fs)).map(aioEnsureFuture);
+        var slots = [];
+        var resolvers = [];
+        for (var i = 0; i < list.length; i++) {
+          (function () {
+            var r;
+            var p = new Promise(function (resolve, reject) { r = { resolve: resolve, reject: reject }; });
+            slots.push(p);
+            resolvers.push(r);
+          })();
+        }
+        var idx = 0;
+        for (var j = 0; j < list.length; j++) {
+          list[j].$promise.then(function (v) {
+            var r = resolvers[idx++];
+            if (r) r.resolve(v === undefined ? null : v);
+          }, function (e) {
+            var r = resolvers[idx++];
+            if (r) r.reject(e);
+          });
+        }
+        return slots;
+      }
+
+      function aioShield(aw) {
+        var inner = makeTask(aw, null, _runningLoop || _defaultLoop);
+        var outer = makeFuture(inner.$d.loop);
+        inner.$promise.then(function (v) { if (outer.$d.state === 'PENDING') FutureCls.$ns.set_result(outer, v); },
+                            function (e) { if (outer.$d.state === 'PENDING') FutureCls.$ns.set_exception(outer, e); });
+        return outer;
+      }
+
+      async function aioToThread(fn) {
+        var args = Array.prototype.slice.call(arguments, 1), kw = kwOf(args);
+        await Promise.resolve();
+        return callx(fn, args, Object.keys(kw).length ? kw : null);
+      }
+
+      // Lock
+      var LockCls = $.newcls('Lock', [objectCls]);
+      LockCls.$ns.__init__ = function (s) { s.$d.locked = false; s.$d.waiters = []; };
+      LockCls.$ns.locked = function (s) { return s.$d.locked; };
+      LockCls.$ns.acquire = async function (s) {
+        if (!s.$d.locked) { s.$d.locked = true; return true; }
+        await new Promise(function (resolve) { s.$d.waiters.push(resolve); });
+        s.$d.locked = true;
+        return true;
+      };
+      LockCls.$ns.release = function (s) {
+        if (!s.$d.locked) throw mkexc('RuntimeError', 'Lock is not acquired.');
+        s.$d.locked = false;
+        if (s.$d.waiters.length) {
+          var next = s.$d.waiters.shift();
+          Promise.resolve().then(next);
+        }
+        return null;
+      };
+      LockCls.$ns.__aenter__ = async function (s) { await LockCls.$ns.acquire(s); return null; };
+      LockCls.$ns.__aexit__ = async function (s) { LockCls.$ns.release(s); return false; };
+
+      // Event
+      var EventCls = $.newcls('Event', [objectCls]);
+      EventCls.$ns.__init__ = function (s) { s.$d.val = false; s.$d.waiters = []; };
+      EventCls.$ns.is_set = function (s) { return s.$d.val; };
+      EventCls.$ns.set = function (s) {
+        s.$d.val = true;
+        var ws = s.$d.waiters.slice();
+        s.$d.waiters.length = 0;
+        for (var i = 0; i < ws.length; i++) ws[i]();
+        return null;
+      };
+      EventCls.$ns.clear = function (s) { s.$d.val = false; return null; };
+      EventCls.$ns.wait = async function (s) {
+        if (s.$d.val) return true;
+        await new Promise(function (resolve) { s.$d.waiters.push(resolve); });
+        return true;
+      };
+
+      // Semaphore & BoundedSemaphore
+      var SemaphoreCls = $.newcls('Semaphore', [objectCls]);
+      SemaphoreCls.$ns.__init__ = function (s, value) { s.$d.val = value === undefined ? 1 : toNum(value); if (s.$d.val < 0) throw mkexc('ValueError', 'Semaphore initial value must be >= 0'); s.$d.waiters = []; };
+      SemaphoreCls.$ns.locked = function (s) { return s.$d.val === 0; };
+      SemaphoreCls.$ns.acquire = async function (s) {
+        while (s.$d.val <= 0) {
+          await new Promise(function (resolve) { s.$d.waiters.push(resolve); });
+        }
+        s.$d.val--;
+        return true;
+      };
+      SemaphoreCls.$ns.release = function (s) {
+        s.$d.val++;
+        if (s.$d.waiters.length) {
+          var next = s.$d.waiters.shift();
+          next();
+        }
+        return null;
+      };
+      SemaphoreCls.$ns.__aenter__ = async function (s) { await SemaphoreCls.$ns.acquire(s); return null; };
+      SemaphoreCls.$ns.__aexit__ = async function (s) { SemaphoreCls.$ns.release(s); return false; };
+
+      var BoundedSemaphoreCls = $.newcls('BoundedSemaphore', [SemaphoreCls]);
+      BoundedSemaphoreCls.$ns.__init__ = function (s, value) {
+        var v = value === undefined ? 1 : toNum(value);
+        SemaphoreCls.$ns.__init__(s, v);
+        s.$d.bound = v;
+      };
+      BoundedSemaphoreCls.$ns.release = function (s) {
+        if (s.$d.val >= s.$d.bound) throw mkexc('ValueError', 'BoundedSemaphore released too many times');
+        return SemaphoreCls.$ns.release(s);
+      };
+
+      // Condition
+      var ConditionCls = $.newcls('Condition', [objectCls]);
+      ConditionCls.$ns.__init__ = function (s, lock) { s.$d.lock = lock || (function(){var _l=new PyObj(LockCls);LockCls.$ns.__init__(_l);return _l;})(); s.$d.waiters = []; };
+      ConditionCls.$ns.locked = function (s) { return LockCls.$ns.locked(s.$d.lock); };
+      ConditionCls.$ns.acquire = async function (s) { return await LockCls.$ns.acquire(s.$d.lock); };
+      ConditionCls.$ns.release = function (s) { return LockCls.$ns.release(s.$d.lock); };
+      ConditionCls.$ns.wait = async function (s) {
+        if (!s.$d.lock.$d.locked) throw mkexc('RuntimeError', 'cannot wait on un-acquired lock');
+        var p = new Promise(function (resolve) { s.$d.waiters.push(resolve); });
+        LockCls.$ns.release(s.$d.lock);
+        try { await p; } finally { await LockCls.$ns.acquire(s.$d.lock); }
+        return true;
+      };
+      ConditionCls.$ns.wait_for = async function (s, predicate) {
+        var res = predicate();
+        while (!$.t(res)) {
+          await ConditionCls.$ns.wait(s);
+          res = predicate();
+        }
+        return res;
+      };
+      ConditionCls.$ns.notify = function (s, n) {
+        var count = n === undefined ? 1 : toNum(n);
+        while (count > 0 && s.$d.waiters.length) {
+          var w = s.$d.waiters.shift();
+          w();
+          count--;
+        }
+        return null;
+      };
+      ConditionCls.$ns.notify_all = function (s) { return ConditionCls.$ns.notify(s, s.$d.waiters.length); };
+      ConditionCls.$ns.__aenter__ = async function (s) { await ConditionCls.$ns.acquire(s); return null; };
+      ConditionCls.$ns.__aexit__ = async function (s) { ConditionCls.$ns.release(s); return false; };
+
+      // Queue, LifoQueue, PriorityQueue
+      var QueueCls = $.newcls('Queue', [objectCls]);
+      QueueCls.$ns.__init__ = function (s, maxsize) {
+        s.$d.maxsize = maxsize === undefined ? 0 : toNum(maxsize);
+        s.$d.items = [];
+        s.$d.getters = [];
+        s.$d.putters = [];
+        s.$d.unfinished = 0;
+        s.$d.joinWaiters = [];
+        s.$d.kind = 'fifo';
+      };
+      function _qPop(s) {
+        if (s.$d.kind === 'lifo') return s.$d.items.pop();
+        if (s.$d.kind === 'prio') {
+          var bi = 0;
+          for (var i = 1; i < s.$d.items.length; i++) if ($.lt(s.$d.items[i], s.$d.items[bi])) bi = i;
+          return s.$d.items.splice(bi, 1)[0];
+        }
+        return s.$d.items.shift();
+      }
+      function _qWakePut(s) {
+        while (s.$d.putters.length && (s.$d.maxsize <= 0 || s.$d.items.length < s.$d.maxsize)) s.$d.putters.shift()();
+      }
+      function _qWakeGet(s) {
+        while (s.$d.getters.length && s.$d.items.length > 0) s.$d.getters.shift()();
+      }
+      QueueCls.$ns.qsize = function (s) { return s.$d.items.length; };
+      QueueCls.$ns.empty = function (s) { return s.$d.items.length === 0; };
+      QueueCls.$ns.full = function (s) { return s.$d.maxsize > 0 && s.$d.items.length >= s.$d.maxsize; };
+      QueueCls.$ns.put_nowait = function (s, item) {
+        if (QueueCls.$ns.full(s)) throw mkAioExc(QueueFullCls, '');
+        s.$d.items.push(item); s.$d.unfinished++;
+        _qWakeGet(s);
+        return null;
+      };
+      QueueCls.$ns.get_nowait = function (s) {
+        if (QueueCls.$ns.empty(s)) throw mkAioExc(QueueEmptyCls, '');
+        var item = _qPop(s);
+        _qWakePut(s);
+        return item;
+      };
+      QueueCls.$ns.put = async function (s, item) {
+        while (QueueCls.$ns.full(s)) {
+          await new Promise(function (resolve) { s.$d.putters.push(resolve); });
+        }
+        s.$d.items.push(item); s.$d.unfinished++;
+        _qWakeGet(s);
+        return null;
+      };
+      QueueCls.$ns.get = async function (s) {
+        while (QueueCls.$ns.empty(s)) {
+          await new Promise(function (resolve) { s.$d.getters.push(resolve); });
+        }
+        var item = _qPop(s);
+        _qWakePut(s);
+        return item;
+      };
+      QueueCls.$ns.task_done = function (s) {
+        if (s.$d.unfinished <= 0) throw mkexc('ValueError', 'task_done() called too many times');
+        s.$d.unfinished--;
+        if (s.$d.unfinished === 0) {
+          var ws = s.$d.joinWaiters.slice(); s.$d.joinWaiters.length = 0;
+          for (var i = 0; i < ws.length; i++) ws[i]();
+        }
+        return null;
+      };
+      QueueCls.$ns.join = async function (s) {
+        if (s.$d.unfinished === 0) return null;
+        await new Promise(function (resolve) { s.$d.joinWaiters.push(resolve); });
+        return null;
+      };
+
+      var LifoQueueCls = $.newcls('LifoQueue', [QueueCls]);
+      LifoQueueCls.$ns.__init__ = function (s, maxsize) { QueueCls.$ns.__init__(s, maxsize); s.$d.kind = 'lifo'; };
+
+      var PriorityQueueCls = $.newcls('PriorityQueue', [QueueCls]);
+      PriorityQueueCls.$ns.__init__ = function (s, maxsize) { QueueCls.$ns.__init__(s, maxsize); s.$d.kind = 'prio'; };
+
+      mod('asyncio', {
+        run: fnb('run', aioRun),
+        sleep: fnb('sleep', aioSleep),
+        create_task: fnb('create_task', aioCreateTask),
+        ensure_future: fnb('ensure_future', aioEnsureFuture),
+        gather: fnb('gather', aioGather),
+        wait_for: fnb('wait_for', aioWaitFor),
+        wait: fnb('wait', aioWait),
+        as_completed: fnb('as_completed', aioAsCompleted),
+        shield: fnb('shield', aioShield),
+        to_thread: fnb('to_thread', aioToThread),
+        get_running_loop: fnb('get_running_loop', function () { if (!_runningLoop) throw mkexc('RuntimeError', 'no running event loop'); return _runningLoop; }),
+        get_event_loop: fnb('get_event_loop', function () { if (!_defaultLoop) _defaultLoop = makeLoop(); return _defaultLoop; }),
+        new_event_loop: fnb('new_event_loop', makeLoop),
+        set_event_loop: fnb('set_event_loop', function (l) { _defaultLoop = l; return null; }),
+        current_task: fnb('current_task', function () { return _currentTask; }),
+        all_tasks: fnb('all_tasks', function () { var st = new PySet(); for (var i = 0; i < _allTasks.length; i++) st.add(_allTasks[i]); return st; }),
+        iscoroutine: fnb('iscoroutine', function (o) { return _isPromiseLike(o) && !(o instanceof PyObj); }),
+        iscoroutinefunction: fnb('iscoroutinefunction', function (f) { return typeof f === 'function' && f.constructor && f.constructor.name === 'AsyncFunction'; }),
+        isfuture: fnb('isfuture', function (o) { return o instanceof PyObj && o.$cls && o.$cls.$mro.indexOf(FutureCls) >= 0; }),
+        isawaitable: fnb('isawaitable', function (o) { return _isPromiseLike(o); }),
+        Future: FutureCls,
+        Task: TaskCls,
+        Handle: HandleCls,
+        AbstractEventLoop: LoopCls,
+        Lock: LockCls,
+        Event: EventCls,
+        Semaphore: SemaphoreCls,
+        BoundedSemaphore: BoundedSemaphoreCls,
+        Condition: ConditionCls,
+        Queue: QueueCls,
+        LifoQueue: LifoQueueCls,
+        PriorityQueue: PriorityQueueCls,
+        CancelledError: CancelledErrorCls,
+        TimeoutError: TimeoutErrorCls,
+        InvalidStateError: InvalidStateErrorCls,
+        QueueEmpty: QueueEmptyCls,
+        QueueFull: QueueFullCls,
+        LimitOverrunError: LimitOverrunErrorCls,
+        ALL_COMPLETED: 'ALL_COMPLETED',
+        FIRST_COMPLETED: 'FIRST_COMPLETED',
+        FIRST_EXCEPTION: 'FIRST_EXCEPTION'
+      });
+    })();
     var origNewcls = $.newcls;
     $.imp = function (name) {
       var m = modules[name];
@@ -1364,6 +2156,6 @@
     return $;
   }
   var BUILTIN_NAMES = ['print', 'input', 'len', 'abs', 'min', 'max', 'sum', 'sorted', 'reversed', 'enumerate', 'zip', 'map', 'filter', 'any', 'all', 'iter', 'next', 'isinstance', 'issubclass', 'callable', 'repr', 'chr', 'ord', 'hex', 'bin', 'oct', 'format', 'id', 'hash', 'divmod', 'pow', 'round', 'vars', 'getattr', 'setattr', 'hasattr', 'delattr', 'dir', 'globals', 'locals', 'exit', 'quit', 'staticmethod', 'classmethod', 'property', 'super', 'open', 'slice', '__import__', 'object', 'type', 'int', 'float', 'bool', 'str', 'list', 'tuple', 'dict', 'set', 'frozenset', 'range', 'bytes', 'NotImplemented', 'Ellipsis',
-    'BaseException', 'Exception', 'ArithmeticError', 'ZeroDivisionError', 'OverflowError', 'AssertionError', 'AttributeError', 'EOFError', 'ImportError', 'ModuleNotFoundError', 'LookupError', 'IndexError', 'KeyError', 'NameError', 'UnboundLocalError', 'OSError', 'RuntimeError', 'RecursionError', 'NotImplementedError', 'StopIteration', 'SyntaxError', 'TypeError', 'ValueError', 'UnicodeError', 'KeyboardInterrupt', 'SystemExit', 'GeneratorExit', 'MemoryError'];
+    'BaseException', 'Exception', 'ArithmeticError', 'ZeroDivisionError', 'OverflowError', 'AssertionError', 'AttributeError', 'EOFError', 'ImportError', 'ModuleNotFoundError', 'LookupError', 'IndexError', 'KeyError', 'NameError', 'UnboundLocalError', 'OSError', 'RuntimeError', 'RecursionError', 'NotImplementedError', 'StopIteration', 'StopAsyncIteration', 'SyntaxError', 'TypeError', 'ValueError', 'UnicodeError', 'KeyboardInterrupt', 'SystemExit', 'GeneratorExit', 'MemoryError'];
   root.PyRuntime = { create: createPyRuntime, source: createPyRuntime.toString(), BUILTIN_NAMES: BUILTIN_NAMES };
 })(typeof window !== 'undefined' ? window : globalThis);

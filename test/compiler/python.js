@@ -45,7 +45,7 @@ P('abs round','print(abs(-3),round(2.567,2))\n','3 2.57\n');
 P('class method call','class A:\n    def __init__(self,x):\n        self.x=x\n    def get(self):\n        return self.x\na=A(4)\nprint(a.get())\n','4\n');
 P('class inherit super','class A:\n    def __init__(self):\n        self.v=1\nclass B(A):\n    def __init__(self):\n        super().__init__()\n        self.w=2\nb=B()\nprint(b.v+b.w)\n','3\n');
 P('str method override','class A:\n    def __str__(self):\n        return "A!"\nprint(A())\n','A!\n');
-P('input','n=int(input())\nprint(n*2)\n','21\n42\n',['21']);
+P('input','n=int(input())\nprint(n*2)\n','42\n',['21']);
 P('try except','try:\n    x=1/0\nexcept ZeroDivisionError:\n    print("zero")\n','zero\n');
 P('raise','try:\n    raise ValueError("bad")\nexcept ValueError as e:\n    print(e)\n','bad\n');
 P('lambda','f=lambda x:x+1\nprint(f(2))\n','3\n');

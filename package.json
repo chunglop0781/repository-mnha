@@ -13,7 +13,8 @@
     "clear:mongo-sessions": "node scripts/clearMongoSessions.js",
     "test:compilers": "node test/compiler/java.js && node test/compiler/java-extra.js && node test/compiler/java-concurrent.js && node test/compiler/python.js && node test/compiler/python-extra.js && node test/compiler/sql.js && node test/compiler/java-diff/difftest.js && node test/compiler/full-regression.js",
     "test:native-runtime": "node test/native-runtime.js",
-    "test:js-engines": "node test/engines-js.js"
+    "test:js-engines": "node test/engines-js.js",
+    "test:c-cpp-python-diff": "node test/differential/run.js"
   },
   "license": "ISC",
   "type": "commonjs",
