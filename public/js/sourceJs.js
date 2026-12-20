@@ -98,33 +98,60 @@
     }
     return result;
   }
+  /* Java/Python native: chương trình chạy ĐỒNG BỘ trong iframe nên không dừng giữa chừng để chờ gõ được.
+     Cách bê kiểu nhập của C++: khi chương trình cần dòng nhập mà chưa có → dừng (Halt), hỏi người dùng ở khung kết quả,
+     rồi chạy lại từ đầu với các dòng đã nhập (kết quả đã hiện thì bỏ qua, chỉ in phần mới).
+     opts.needInput({ prompt }, supply): supply(dòng) hoặc supply(null) = EOF. Không có needInput → hộp thoại prompt như cũ.
+     Trả về { stop() }, và run() ghi lại các dòng đã nhập vào h.inputs. */
+  function nativeRun(kind, js, opts, log, done) {
+    var start = performance.now(), inputs = [], eof = false, shown = 0, waitMs = 0, waitAt = 0, fr = null, recv = null, over = false, interactive = typeof opts.needInput === 'function';
+    var rt = kind === 'java' ? root.JavaRuntime.source : root.PyRuntime.source, rtq = rt.replace(/<\/script/gi, '<\\/script'), jp = JSON.stringify(js).replace(/</g, '\\u003c');
+    var handle = { inputs: inputs, stop: function () { if (over) return; cleanup(); over = true; done(false, 'Đã dừng bởi người dùng.'); } };
+    function cleanup() { if (recv) window.removeEventListener('message', recv); recv = null; if (fr) fr.remove(); fr = null; }
+    function finish(err) { if (over) return; cleanup(); over = true; opts.durationMs = performance.now() - start - waitMs; done(!err, err); }
+    function html(token) {
+      var head = '<script>const T=' + JSON.stringify(token) + ',IN=' + (interactive ? JSON.stringify(inputs).replace(/</g, '\\u003c') : '[]') + ',EOF=' + eof + ',IA=' + interactive + ';let pos=0,NEED=null;'
+        + 'function send(type,text,kind,error){parent.postMessage({token:T,type:type,text:String(text),kind:kind,error:error||""},"*")}'
+        + 'const rd=(q)=>{if(IA){if(pos<IN.length)return IN[pos++];if(EOF)return null;NEED={q:q||""};if($.flush)$.flush();throw new $.Halt("");}const v=window.prompt(q||"Nhập dữ liệu");return v===null?null:v;};';
+      if (kind === 'java')
+        return head + 'const createJavaRuntime=' + rtq + ';const $=createJavaRuntime({write:(t,k)=>send("log",t,k),read:rd,timeLimitMs:60000});'
+          + 'let code=0;try{code=(new Function("$",' + jp + '))($)}catch(e){if(!NEED)send("log",(e&&e.stack)||String(e),"err");code=1}'
+          + 'if(NEED)send("need",NEED.q);else send("done","","",code?"Exit code "+code:"")</script>';
+      return head + 'const createPyRuntime=' + rtq + ';const $=createPyRuntime({write:(t,k)=>send("log",t,k),read:rd,timeLimitMs:60000});'
+        + 'try{(new Function("$",' + jp + '))($);if(NEED)send("need",NEED.q);else send("done","")}catch(e){if(NEED)send("need",NEED.q);else{let m;try{m=$.isHalt(e)?e.message:$.isExc(e)?"Traceback (most recent call last):\\n  dòng "+$.ln+"\\n"+$.excText(e):(e&&e.stack)||String(e)}catch(_){m=String(e&&e.message||e)}send("log",m+"\\n","err");send("done","","",m.split("\\n").pop())}}</script>';
+    }
+    function iteration() {
+      var token = 'mnha-' + Date.now() + '-' + Math.random().toString(36).slice(2), emitted = 0;
+      fr = document.createElement('iframe'); fr.setAttribute('sandbox', 'allow-scripts allow-modals'); fr.style.display = 'none'; document.body.appendChild(fr);
+      recv = function (ev) {
+        var d = ev.data; if (!d || d.token !== token || over) return;
+        if (d.type === 'log') {                                   // chạy lại từ đầu: bỏ phần đã hiện, chỉ in phần mới
+          var t = d.text, n = t.length;
+          if (emitted + n > shown) { log(emitted >= shown ? t : t.slice(shown - emitted), d.kind === 'err' ? 'err' : undefined); shown = emitted + n; }
+          emitted += n;
+        } else if (d.type === 'need') {
+          cleanup();
+          if (kind === 'python' && d.text) { log(d.text); shown += d.text.length; }   // lời nhắc của input("...") hiện trước khi gõ; dòng gõ sẽ hiện nhờ lần chạy lại
+          waitAt = Date.now();
+          opts.needInput({ prompt: d.text }, function (line) {
+            if (over || fr) return; waitMs += Date.now() - waitAt;
+            if (line === null || line === undefined) { eof = true; log('^D (EOF)\n', 'in'); } else { line = String(line); inputs.push(line); if (kind === 'java') log(line + '\n', 'in'); }
+            iteration();
+          });
+        } else if (d.type === 'done') finish(d.error);
+      };
+      window.addEventListener('message', recv);
+      fr.srcdoc = html(token);
+    }
+    iteration();
+    return handle;
+  }
   function run(opts) {
     var lang=opts.lang, src=opts.source, log=opts.log, start=performance.now();
-    function done(ok,err){opts.done({ok:ok,error:err||null,durationMs:performance.now()-start});}
+    function done(ok,err){opts.done({ok:ok,error:err||null,durationMs:opts.durationMs!=null?opts.durationMs:performance.now()-start});}
     if(lang==='sql') { runSql(src, log, function (r) { done(r.ok, r.error); }); return; }
     var result, js; try { result = compileIntermediate(lang, src); js = result.compiled ? result.compiled.js : result.js; } catch(e){log(e.message+'\n','err');done(false,e.message);return;}
-    if (result && result.native === 'java') {
-      var jf=document.createElement('iframe'); jf.setAttribute('sandbox','allow-scripts allow-modals'); jf.style.display='none'; document.body.appendChild(jf);
-      var jtoken='mnha-'+Date.now()+'-'+Math.random().toString(36).slice(2);
-      var jrecv=function(ev){if(!ev.data||ev.data.token!==jtoken)return; if(ev.data.type==='log')log(ev.data.text,ev.data.kind==='err'?'err':undefined); if(ev.data.type==='done'){window.removeEventListener('message',jrecv);jf.remove();done(!ev.data.error,ev.data.error);}};
-      window.addEventListener('message',jrecv);
-      var jp=JSON.stringify(js).replace(/</g,'\\u003c'), jtk=JSON.stringify(jtoken), jrt=root.JavaRuntime.source.replace(/<\/script/gi,'<\\/script');
-      jf.srcdoc='<script>const T='+jtk+';function send(type,text,kind,error){parent.postMessage({token:T,type:type,text:String(text),kind:kind,error:error||""},"*")}'
-        +'const createJavaRuntime='+jrt+';const $=createJavaRuntime({write:(t,k)=>send("log",t,k),read:(q)=>{const v=window.prompt(q||"Nhập dữ liệu");return v===null?null:v;},timeLimitMs:60000});'
-        +'let code=0;try{code=(new Function("$",'+jp+'))($)}catch(e){send("log",(e&&e.stack)||String(e),"err");code=1}send("done","","",code?"Exit code "+code:"")</script>';
-      return;
-    }
-    if (result && result.native === 'python') {
-      var pf=document.createElement('iframe'); pf.setAttribute('sandbox','allow-scripts allow-modals'); pf.style.display='none'; document.body.appendChild(pf);
-      var ptoken='mnha-'+Date.now()+'-'+Math.random().toString(36).slice(2);
-      var precv=function(ev){if(!ev.data||ev.data.token!==ptoken)return; if(ev.data.type==='log')log(ev.data.text,ev.data.kind==='err'?'err':undefined); if(ev.data.type==='done'){window.removeEventListener('message',precv);pf.remove();done(!ev.data.error,ev.data.error);}};
-      window.addEventListener('message',precv);
-      var pp=JSON.stringify(js).replace(/</g,'\\u003c'), ptk=JSON.stringify(ptoken), prt=root.PyRuntime.source.replace(/<\/script/gi,'<\\/script');
-      pf.srcdoc='<script>const T='+ptk+';function send(type,text,kind){parent.postMessage({token:T,type:type,text:String(text),kind:kind,error:kind==="fatal"?String(text):""},"*")}'
-        +'const createPyRuntime='+prt+';const $=createPyRuntime({write:(t,k)=>send("log",t,k),read:(q)=>{const v=window.prompt(q||"Nhập dữ liệu");return v===null?null:v;},timeLimitMs:60000});'
-        +'try{(new Function("$",'+pp+'))($);send("done","")}catch(e){let m;try{m=$.isHalt(e)?e.message:$.isExc(e)?"Traceback (most recent call last):\\n  dòng "+$.ln+"\\n"+$.excText(e):(e&&e.stack)||String(e)}catch(_){m=String(e&&e.message||e)}parent.postMessage({token:T,type:"log",text:m+"\\n",kind:"err"},"*");parent.postMessage({token:T,type:"done",text:"",error:m.split("\\n").pop()},"*")}</script>';
-      return;
-    }
+    if (result && (result.native === 'java' || result.native === 'python')) return nativeRun(result.native, js, opts, log, done);
     js='let __mnhaSteps=0;const __mnhaMem=()=>{try{const p=performance.memory;return !!(p&&p.jsHeapSizeLimit&&p.usedJSHeapSize>p.jsHeapSizeLimit*0.8)}catch(e){return false}};\n'+js.replace(/\b(for|while)\s*\([^{}]*\)\s*\{/g, function(m){return m+' if (++__mnhaSteps > 1000000) throw new Error(\"Vuot qua 1.000.000 buoc lap\"); if ((__mnhaSteps&0x3fff)===0&&__mnhaMem()) throw new Error(\"TRAN BO NHO — bo nho tang qua muc, da dung chay code\");';});
     var frame=document.createElement('iframe'); frame.setAttribute('sandbox','allow-scripts allow-modals'); frame.style.display='none'; document.body.appendChild(frame);
     var token='mnha-'+Date.now()+'-'+Math.random().toString(36).slice(2);

@@ -223,7 +223,7 @@
     }
     var sqlGrid = window.SqlGrid && window.SqlGrid.grid, sqlTextToTables = window.SqlGrid && window.SqlGrid.fromText;   // dùng chung với trang lịch sử (public/js/sqlGrid.js)
     function sqlEngine() { var s = $('sqlEngine'); return s ? s.value : 'mysql'; }
-    var pickWarn = '';
+    var pickWarn = '', srcRun = null, srcSupply = null, srcConsoleIn = [];   // Java/Python: nhập dữ liệu ngay ở khung kết quả (như C++)
     function runSourceJs() {
         if (!P.runnable || !window.SourceJs || (P.contentUrl && bigText === null)) return;
         if (P.lang !== 'sql' || !window.SqlDb || !window.SqlJs || sqlEngine() === 'sqlite') return runSourceJsNow();
@@ -262,7 +262,9 @@
         var output = '', sqlTables = [];
         var engine = P.lang === 'sql' && window.SqlEngines ? sqlEngine() : null;
         var runner = engine ? function (o) { window.SqlEngines.run(engine, o); } : window.SourceJs.run;
-        runner({ lang: P.lang, source: source, log: function (t, kind, extra) { output += t; if (extra && extra.sql && extra.sql.length) { extra.sql.forEach(function (rs) { sqlTables.push({ columns: rs.columns, values: rs.values.map(function (r) { return r.map(function (x) { return x == null || typeof x === 'number' ? x : String(x); }); }) }); termOut.appendChild(sqlGrid(rs)); }); return; } var span = document.createElement('span'); if (kind === 'err') span.className = 't-err'; span.textContent = t; termOut.appendChild(span); }, done: function (r) {
+        srcConsoleIn = []; srcRun = runner({ lang: P.lang, source: source, log: function (t, kind, extra) { output += t; if (extra && extra.sql && extra.sql.length) { extra.sql.forEach(function (rs) { sqlTables.push({ columns: rs.columns, values: rs.values.map(function (r) { return r.map(function (x) { return x == null || typeof x === 'number' ? x : String(x); }); }) }); termOut.appendChild(sqlGrid(rs)); }); return; } var span = document.createElement('span'); if (kind === 'err') span.className = 't-err'; else if (kind === 'in') span.className = 't-in'; span.textContent = t; if (kind === 'in') srcConsoleIn.push(t); termOut.appendChild(span); },
+            needInput: function (req, supply) { srcSupply = supply; showInput(true, 'line'); info.textContent = 'Chương trình đang chờ bạn nhập...'; inputBox.focus(); }, done: function (r) {
+            srcSupply = null; showInput(false);
             setRunning(false); info.innerHTML = (r.ok ? '<span class="ok">Chạy xong' + secTag(r.durationMs) + '.</span>' : '<span class="bad">' + esc(r.error || 'Có lỗi khi chạy') + '</span>') + ' <span id="sv">Đang lưu lịch sử...</span>' ;
             if (P.lang === 'sql' && engine !== 'sqlite' && r.ok && window.SqlDb && window.SqlJs) {
                 info.insertAdjacentHTML('beforeend', ' <span id="dbsv">Đang lưu database...</span>');
@@ -270,7 +272,7 @@
                   .then(function (x) { var el = $('dbsv'); if (el) { el.textContent = x.text + (pickWarn ? ' ' + pickWarn : ''); if (x.bad) el.className = 'bad'; } })
                   .catch(function (e) { var el = $('dbsv'); if (el) el.innerHTML = '<span class="bad">Lưu database lỗi: ' + esc(e.message) + '</span>'; });
             }
-            api('POST', '/code/' + P.lang + '/client-result', { file: P.file, dir: P.dir, source: source.slice(0, 200 * 1024), console: output.slice(0, 1024 * 1024), tables: sqlTables.length ? sqlTables : undefined, error: r.error || null, durationMs: r.durationMs, exitCode: r.ok ? 0 : 1 })
+            api('POST', '/code/' + P.lang + '/client-result', { file: P.file, dir: P.dir, source: source.slice(0, 200 * 1024), console: output.slice(0, 1024 * 1024), tables: sqlTables.length ? sqlTables : undefined, inputs: srcRun && srcRun.inputs && srcRun.inputs.length ? srcRun.inputs : undefined, error: r.error || null, durationMs: r.durationMs, exitCode: r.ok ? 0 : 1 })
               .then(function (x) { var el=$('sv'); if(el) el.textContent='Đã lưu: '+x.saved; loadHistory(); }).catch(function(e){var el=$('sv');if(el)el.textContent='Lưu lịch sử lỗi: '+e.message;});
         }});
     }
@@ -317,7 +319,7 @@
             else { termOut.innerHTML = j.errors.map(function (e) { return '<div class="t-err">Dòng ' + e.line + ': ' + esc(e.message) + '</div>'; }).join(''); info.innerHTML = '<span class="bad">Có ' + j.errors.length + ' lỗi.</span>'; }
         }).catch(function (e) { info.innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; });
     };
-    if (btnStop) btnStop.onclick = function () { if (emuRun) { emuStop(); return; } if (wasmRun) { wasmRun.stop(); return; } if (!sid) { cancelWake = true; clearTimeout(wakeTimer); info.textContent = 'Đã hủy.'; setRunning(false); return; } if (sid) api('POST', '/code/session/' + sid + '/stop').catch(function () { }); };
+    if (btnStop) btnStop.onclick = function () { if (srcRun && srcRun.stop && (P.lang === 'java' || P.lang === 'python')) { srcSupply = null; showInput(false); srcRun.stop(); return; } if (emuRun) { emuStop(); return; } if (wasmRun) { wasmRun.stop(); return; } if (!sid) { cancelWake = true; clearTimeout(wakeTimer); info.textContent = 'Đã hủy.'; setRunning(false); return; } if (sid) api('POST', '/code/session/' + sid + '/stop').catch(function () { }); };
 
     var isEmu = P.lang === 'emu8086', term = $('term'), keyQ = Promise.resolve();
     // emu8086: gõ phím thẳng vào màn hình (mỗi phím gửi ngay, Enter = mã 13) — giống console thật.
@@ -358,11 +360,12 @@
         }).join('\n');
     }
     var eofBtn = $('eofBtn');
-    function sendEof() { if (wasmRun && wasmRun.endInput) { wasmOut('^D (EOF)\n', 'in'); wasmRun.endInput(); } }
+    function sendEof() { if (srcSupply) { var sp = srcSupply; srcSupply = null; showInput(false); info.textContent = 'Đang chạy...'; sp(null); return; } if (wasmRun && wasmRun.endInput) { wasmOut('^D (EOF)\n', 'in'); wasmRun.endInput(); } }
     if (eofBtn) { if (isEmu) eofBtn.classList.add('hidden'); eofBtn.addEventListener('click', sendEof); }
-    inputBox.addEventListener('keydown', function (e) { if (e.ctrlKey && (e.key === 'd' || e.key === 'D') && wasmRun) { e.preventDefault(); sendEof(); } });
+    inputBox.addEventListener('keydown', function (e) { if (e.ctrlKey && (e.key === 'd' || e.key === 'D') && (wasmRun || srcSupply)) { e.preventDefault(); sendEof(); } });
     inputRow.addEventListener('submit', function (e) {
         e.preventDefault();
+        if (srcSupply) { var sl = inputBox.value, sp = srcSupply; inputBox.value = ''; srcSupply = null; showInput(false); info.textContent = 'Đang chạy...'; sp(sl); return; }
         if (wasmRun) { var w = inputBox.value; inputBox.value = ''; wasmInputs.push(w); wasmOut(w + '\n', 'in'); wasmRun.send(w + '\n'); return; }
         if (emuRun) { var et = inputBox.value; inputBox.value = ''; showInput(false); emuSend(emuRun, et); return; }
         if (!sid) return;
