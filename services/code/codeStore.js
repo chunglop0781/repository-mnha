@@ -138,6 +138,7 @@ const displayText = (name, content) => (isTxt(name) && !String(content == null ?
 // opt.placeholder === false: giữ nguyên nội dung trắng (file chương trình ghi ra như output.txt)
 const maxBytesOf = (lang) => (LANGS[lang] && LANGS[lang].maxFileBytes) || LIMITS.MAX_FILE_BYTES;
 async function writeFile(uid, lang, dir, name, content, opt = {}) {
+    if (lang === 'cisco' && /\.(pkt|pka)$/i.test(name)) throw bad('Không lưu file nhị phân qua trình soạn văn bản');
     let text = String(content == null ? '' : content);
     const p = filePath(uid, lang, dir, name);
     if (opt.placeholder !== false) text = displayText(p, text);
@@ -198,6 +199,7 @@ async function saveUploads(uid, lang, dir, files) {
         try {
             if (!/\.[A-Za-z0-9]+$/.test(raw)) throw bad('thiếu đuôi file (' + cfg.exts.map((e) => '.' + e).join(', ') + ')');
             const name = cleanFileName(lang, raw);
+            if (lang === 'cisco' && /\.(pkt|pka)$/i.test(name)) throw bad('Dùng nút tải .pkt / .pka lên');
             if (typeof f.content !== 'string') throw bad('nội dung không phải văn bản');
             if (f.content.includes('\u0000')) throw bad('không phải file văn bản');
             const text = displayText(name, f.content);
@@ -267,6 +269,7 @@ async function renameFile(uid, lang, dir, oldName, newName) {
     const oldExt = from.split('.').pop();
     if (n && !/\.[A-Za-z0-9]+$/.test(n)) n += '.' + oldExt;
     const to = filePath(uid, lang, dir, n);
+    if (lang === 'cisco' && (/\.(pkt|pka)$/i.test(from) || /\.(pkt|pka)$/i.test(to)) && from.split('.').pop() !== to.split('.').pop()) throw bad('Không đổi đuôi file Packet Tracer');
     if (to === from) return { file: to.split('/').pop(), moved: 0 };
     const tree = await gh.getRepoTree({ force: true });
     if (!tree.files.has(from)) throw bad('Không tìm thấy file', 404);
@@ -430,6 +433,18 @@ async function readResult(uid, lang, ts) {
     return gh.readJsonFile(`${uid}/result/${lang}/${ts}.json`);
 }
 
+// Packet Tracer: giữ nguyên byte nhị phân, không chuyển UTF-8.
+async function ciscoBinary(uid, dir, name, data) {
+    const file = cleanFileName('cisco', name);
+    if (!/\.(pkt|pka)$/i.test(file)) throw bad('Chỉ nhận .pkt hoặc .pka');
+    const path = filePath(uid, 'cisco', dir, file);
+    if (data === undefined) return (gh.readBinaryFileLarge || gh.readBinaryFile)(path);
+    if (!Buffer.isBuffer(data) || !data.length || data.length > 3 * 1024 * 1024) throw bad('File phải từ 1 byte đến 3 MB');
+    await gh.writeBinaryFile(path, data, 'cisco: upload ' + file);
+    return file;
+}
+
 module.exports = {
+    ciscoBinary,
     dbList, dbRead, dbWrite, dbRemove, dbGithubUrl,
     putTextPart, finishText, saveUploads, githubUrl, githubFolderUrl, displayText, renameFolder, renameFile, list, mkdir, readFile, writeFile, removeFile, removeFolder, siblingTextFiles, saveOnlineOutputs, saveResult, listResults, readResult, cleanDir, cleanFileName, tree };

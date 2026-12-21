@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 900" width="1400" height="900">
+  <defs>
+    <pattern id="tile" width="28" height="28" patternUnits="userSpaceOnUse">
+      <rect width="28" height="28" fill="#f7f5f0"/>
+      <path d="M28,0 L0,0 L0,28" fill="none" stroke="#e5e0d5" stroke-width="1"/>
+    </pattern>
+    <pattern id="carpet" width="16" height="16" patternUnits="userSpaceOnUse">
+      <rect width="16" height="16" fill="#dce5ec"/>
+      <circle cx="8" cy="8" r="0.8" fill="#c3d1dc"/>
+    </pattern>
+    <pattern id="srvTile" width="20" height="20" patternUnits="userSpaceOnUse">
+      <rect width="20" height="20" fill="#e1e6ea"/>
+      <path d="M20,0 L0,0 L0,20" fill="none" stroke="#c2ccd4" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <!-- Exterior lawn & sidewalk -->
+  <rect width="1400" height="900" fill="#cde0c0"/>
+  <rect x="44" y="44" width="1312" height="812" rx="6" fill="#d9d5cb" stroke="#9b9588" stroke-width="2"/>
+  <!-- Main building shell -->
+  <rect x="64" y="64" width="1272" height="772" fill="url(#tile)" stroke="#4a4f55" stroke-width="10"/>
+
+  <!-- Top Row Rooms -->
+  <!-- Lab / Phòng máy 1 -->
+  <rect x="64" y="64" width="420" height="310" fill="url(#carpet)" stroke="#4a4f55" stroke-width="6"/>
+  <rect x="92" y="128" width="140" height="28" rx="3" fill="#c8a97e" stroke="#8c6f47" stroke-width="1.5"/>
+  <rect x="290" y="128" width="140" height="28" rx="3" fill="#c8a97e" stroke="#8c6f47" stroke-width="1.5"/>
+  <rect x="92" y="220" width="140" height="28" rx="3" fill="#c8a97e" stroke="#8c6f47" stroke-width="1.5"/>
+  <rect x="290" y="220" width="140" height="28" rx="3" fill="#c8a97e" stroke="#8c6f47" stroke-width="1.5"/>
+  <text x="84" y="98" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600" fill="#2f3f4e">Phòng máy 1 (IT Lab)</text>
+  <!-- Door arc -->
+  <rect x="255" y="369" width="58" height="10" fill="#f7f5f0"/>
+  <path d="M255,374 A52,52 0 0,0 307,322" fill="none" stroke="#8a7c66" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <line x1="255" y1="374" x2="307" y2="374" stroke="#6c5e4a" stroke-width="3"/>
+
+  <!-- Phòng máy 2 -->
+  <rect x="484" y="64" width="420" height="310" fill="url(#carpet)" stroke="#4a4f55" stroke-width="6"/>
+  <rect x="520" y="140" width="150" height="30" rx="3" fill="#c8a97e" stroke="#8c6f47" stroke-width="1.5"/>
+  <rect x="716" y="140" width="150" height="30" rx="3" fill="#c8a97e" stroke="#8c6f47" stroke-width="1.5"/>
+  <rect x="520" y="230" width="150" height="30" rx="3" fill="#c8a97e" stroke="#8c6f47" stroke-width="1.5"/>
+  <rect x="716" y="230" width="150" height="30" rx="3" fill="#c8a97e" stroke="#8c6f47" stroke-width="1.5"/>
+  <text x="504" y="98" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600" fill="#2f3f4e">Phòng máy 2 (Branch Office)</text>
+  <rect x="665" y="369" width="58" height="10" fill="#f7f5f0"/>
+  <path d="M665,374 A52,52 0 0,0 717,322" fill="none" stroke="#8a7c66" stroke-width="1.5" stroke-dasharray="4 3"/>
+
+  <!-- Server Room / Main Wiring Closet -->
+  <rect x="904" y="64" width="432" height="310" fill="url(#srvTile)" stroke="#4a4f55" stroke-width="6"/>
+  <!-- Server racks -->
+  <rect x="945" y="128" width="90" height="44" rx="2" fill="#2d3c47" stroke="#162026" stroke-width="2"/>
+  <rect x="1055" y="128" width="90" height="44" rx="2" fill="#2d3c47" stroke="#162026" stroke-width="2"/>
+  <rect x="1165" y="128" width="90" height="44" rx="2" fill="#2d3c47" stroke="#162026" stroke-width="2"/>
+  <text x="924" y="98" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600" fill="#1c3547">Main Wiring Closet / Server Room</text>
+  <rect x="1090" y="369" width="58" height="10" fill="#f7f5f0"/>
+  <path d="M1090,374 A52,52 0 0,0 1142,322" fill="none" stroke="#8a7c66" stroke-width="1.5" stroke-dasharray="4 3"/>
+
+  <!-- Hallway label -->
+  <text x="640" y="452" font-family="Segoe UI,Arial,sans-serif" font-size="15" letter-spacing="5" fill="#8b8f94">HALLWAY / HÀNH LANG CHÍNH</text>
+
+  <!-- Bottom Row Rooms -->
+  <!-- Main Office -->
+  <rect x="64" y="516" width="636" height="320" fill="#fdfcf9" stroke="#4a4f55" stroke-width="6"/>
+  <rect x="110" y="590" width="170" height="70" rx="4" fill="#d9c6a7" stroke="#99825d" stroke-width="1.5"/>
+  <rect x="380" y="590" width="170" height="70" rx="4" fill="#d9c6a7" stroke="#99825d" stroke-width="1.5"/>
+  <text x="86" y="550" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600" fill="#2f3f4e">Văn phòng điều hành (Corporate Office)</text>
+  <rect x="350" y="511" width="62" height="10" fill="#f7f5f0"/>
+
+  <!-- Conference Room -->
+  <rect x="700" y="516" width="636" height="320" fill="#f3f6f8" stroke="#4a4f55" stroke-width="6"/>
+  <rect x="850" y="620" width="320" height="110" rx="22" fill="#b89872" stroke="#7c5f3f" stroke-width="2"/>
+  <text x="722" y="550" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600" fill="#2f3f4e">Phòng họp (Conference Room)</text>
+  <rect x="980" y="511" width="62" height="10" fill="#f7f5f0"/>
+
+  <!-- Main Entrance -->
+  <rect x="650" y="831" width="100" height="12" fill="#cde0c0"/>
+  <line x1="650" y1="837" x2="750" y2="837" stroke="#1b7fa8" stroke-width="4" stroke-dasharray="10 6"/>
+  <text x="665" y="878" font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="600" fill="#3a5235">LỐI VÀO</text>
+</svg>

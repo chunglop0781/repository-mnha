@@ -1,0 +1,136 @@
+extends ../layout
+
+block content
+    link(rel="stylesheet", href="/css/cisco.css")
+    div#ptApp
+        //- Thanh tiêu đề (giống cửa sổ Cisco Packet Tracer)
+        div.pt-titlebar
+            svg.pt-appico(viewBox="0 0 24 24", width="16", height="16", aria-hidden="true")
+                circle(cx="12", cy="12", r="11", fill="#1b78c8")
+                path(d="M5 14h3l2-6 3 9 2-5h4", fill="none", stroke="#fff", stroke-width="2", stroke-linecap="round", stroke-linejoin="round")
+            span.pt-titletxt
+                | Cisco Packet Tracer - 
+                strong= file
+                span#ptDirty
+            a.pt-winx(href="/code/cisco?dir=" + encodeURIComponent(dir), title="Đóng và về danh sách file", aria-label="Đóng") ✕
+
+        //- Thanh menu: File Edit Options View Tools Extensions Window Help (chrome.js dựng menu thả xuống)
+        nav.pt-menubar#ptMenu(aria-label="Menu")
+        //- Điều khiển cũ giữ lại để ui.js gắn sự kiện; menu gọi qua các nút/ô chọn này
+        div.pt-hidden-ctl(hidden)
+            select#ptSample(aria-label="Bài mẫu")
+            select#ptBg(aria-label="Nền sơ đồ")
+            input#ptBgFile(type="file", accept="image/*", hidden)
+            button#ptSound(type="button") 🔊 Âm thanh
+            button#ptSave(type="button") Lưu
+            a#ptGithub(href=githubUrl, target="_blank", rel="noopener") GitHub
+
+        //- Hàng công cụ chính
+        div.pt-toolbar.pt-mainbar#ptMainBar
+            - var mb = [['ptNew','New (Ctrl+N)'],['ptOpen','Open: về danh sách file (Ctrl+O)'],['ptSaveB','Save (Ctrl+S)'],['ptPrint','Print (Ctrl+P)'],['ptWizard','Activity Wizard: kiểm tra kết nối (Ctrl+W)'],['ptInfo','Network Information (Ctrl+Shift+F)'],null,['ptCopy','Copy (Ctrl+C)'],['ptPaste','Paste (Ctrl+V)'],['ptUndo','Undo (Ctrl+Z)'],['ptRedo','Redo (Ctrl+Shift+Z / Ctrl+Y)'],null,['ptZoomIn','Zoom In (Ctrl+I)'],['ptZoomReset','Reset Zoom (Ctrl+T / Ctrl+0)'],['ptZoomOut','Zoom Out (Ctrl+U)'],['ptDrawBtn','Drawing Palette (Ctrl+D)'],['ptPduWin','PDU List Window (Ctrl+Shift+O)'],null,['ptDevTable','Device List'],['ptCmdLog','Command Log (Ctrl+Shift+V)'],['ptTiled','Set Tiled Background (Shift+I)'],['ptViewport','Viewport (Shift+V)']]
+            each b in mb
+                if b
+                    button.pt-tbtn.pt-ibtn(id=b[0], type="button", title=b[1], aria-label=b[1])
+                else
+                    div.pt-sep
+            span#ptZoomVal 100%
+            a.pt-help#ptHelp(href="#", title="Help: phím tắt", aria-label="Help") ?
+
+        //- Common Tools Bar
+        div.pt-toolbar.pt-toolbar2
+            div.pt-tools-group#ptTopTools
+                - var ct = [['select','Select (Esc)'],['inspect','Inspect (I): xem bảng ARP / MAC / định tuyến'],['del','Delete (Delete)'],['resize','Resize Shape (Alt+R)'],null,['note','Place Note (N)'],['line','Draw Line (L)'],['rect','Draw Rectangle (R)'],['ellipse','Draw Ellipse (E)'],['free','Draw Freeform (F)'],null,['ping','Add Simple PDU (P)'],['complex','Add Complex PDU (C)']]
+                each b in ct
+                    if b
+                        button.pt-tbtn.pt-ibtn(type="button", data-tool=b[0], class=(b[0]==='select'?'on':''), title=b[1], aria-label=b[1])
+                    else
+                        div.pt-sep
+
+        //- Thanh không gian làm việc: Logical / Physical
+        div.pt-wsbar
+            button#ptWsLogical.pt-ws-tab.on(type="button") Logical
+            button#ptWsPhysical.pt-ws-tab(type="button") Physical
+            span#ptCoords.pt-coords x: 0, y: 0
+            div#ptPhysLevels.pt-phys-levels(hidden)
+                button.pt-lv-btn(type="button", data-bg="intercity") Intercity
+                button.pt-lv-btn(type="button", data-bg="city") City
+                button.pt-lv-btn(type="button", data-bg="campus") Campus
+                button.pt-lv-btn(type="button", data-bg="building") Building
+            div.pt-ws-right
+                span.pt-root Root
+                button.pt-wbtn#ptWBack(type="button", title="Back: về mức cha", disabled)
+                button.pt-wbtn#ptWCluster(type="button", title="New Cluster")
+                button.pt-wbtn#ptWMove(type="button", title="Move Object")
+                button.pt-wbtn#ptWTiled(type="button", title="Set Tiled Background")
+                button.pt-wbtn#ptWViewport(type="button", title="Viewport")
+                button#ptClock.pt-clock(type="button", title="Environments") 00:00:00
+
+        div#ptStatus(role="status") Sẵn sàng. Chọn thiết bị ở thanh dưới để thả vào sơ đồ, hoặc chọn Connections để nối dây.
+
+        //- Vùng sơ đồ + cửa sổ thiết bị nổi
+        div.pt-main
+            div#ptStage
+                div#ptCanvas
+                    svg#ptShapes
+                    svg#ptWires
+            div#ptPanel(hidden)
+
+        //- Thanh thời gian + Realtime / Simulation
+        div.pt-botbar
+            span.pt-time#ptTime Time: 00:00:00
+            button.pt-wbtn#ptTimeReset(type="button", title="Reset Time")
+            button.pt-wbtn#ptTimeFwd(type="button", title="Fast Forward Time")
+            div.pt-mode-switch
+                button#ptModeReal.pt-mode-btn.on(type="button") Realtime
+                button#ptModeSim.pt-mode-btn(type="button") Simulation
+
+        //- Dock thiết bị (2 tầng như Packet Tracer) + bảng PDU
+        div.pt-dock
+            div.pt-dock-left
+                div.pt-dock-cats#ptCats
+                    button.pt-cat.on(type="button", data-cat="network", data-name="Network Devices", title="Network Devices")
+                        img(src="/img/cisco/router.svg", alt="")
+                    button.pt-cat(type="button", data-cat="end", data-name="End Devices", title="End Devices")
+                        img(src="/img/cisco/pc.svg", alt="")
+                    button.pt-cat(type="button", data-cat="connections", data-name="Connections", title="Connections")
+                        img(src="/img/cisco/cable-serial.svg", alt="")
+                div.pt-dock-name#ptCatName Network Devices
+                div.pt-dock-subs#ptSubs
+            div.pt-dock-listwrap
+                div.pt-dock-palette#ptPalette
+            div.pt-dock-sim
+                div.pt-sim-top
+                    button.pt-pbtn#ptPduInfo(type="button", title="Mỗi dòng là một PDU đã gửi", aria-label="Info") i
+                    select#ptScenario.pt-scn(aria-label="Scenario")
+                        option Scenario 0
+                    button.pt-pbtn.pt-pbtn-t#ptPduNew(type="button", title="New: gửi PDU mới (chọn 2 thiết bị)") New
+                    button.pt-pbtn.pt-pbtn-t#ptClearPdu(type="button", title="Delete: xoá danh sách PDU") Delete
+                    button.pt-pbtn.pt-pbtn-t#ptPduToggle(type="button", title="Toggle PDU List Window") Toggle PDU List Window
+                div.pt-pdu-wrap#ptPduWrap
+                    table.pt-pdu-table
+                        thead
+                            tr
+                                th Fire
+                                th Last Status
+                                th Source
+                                th Destination
+                                th Type
+                                th Color
+                                th Time(sec)
+                                th Periodic
+                                th Num
+                                th Edit
+                                th Delete
+                        tbody#ptPduBody
+
+    script#payload(type="application/json")!= payloadJson
+    script(src="/js/cisco/engine.js")
+    script(src="/js/cisco/ipv6.js")
+    script(src="/js/cisco/cli.js")
+    script(src="/js/cisco/cli-ios.js")
+    script(src="/js/cisco/samples.js")
+    script(src="/js/cisco/physical.js")
+    script(src="/js/cisco/ui.js")
+    script(src="/js/cisco/tools.js")
+    script(src="/js/cisco/chrome.js")
+    script(src="/js/cisco/cluster.js")

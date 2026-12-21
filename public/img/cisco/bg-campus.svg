@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 900" width="1400" height="900">
+  <defs>
+    <linearGradient id="grass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#c9e0b8"/>
+      <stop offset="100%" stop-color="#b4d1a0"/>
+    </linearGradient>
+    <filter id="cpSh" x="-10%" y="-10%" width="125%" height="125%">
+      <feDropShadow dx="5" dy="6" stdDeviation="3.5" flood-color="#1e303d" flood-opacity="0.2"/>
+    </filter>
+  </defs>
+  <rect width="1400" height="900" fill="url(#grass)"/>
+  <!-- Campus ring road -->
+  <ellipse cx="700" cy="450" rx="560" ry="340" fill="none" stroke="#dde2e7" stroke-width="34"/>
+  <ellipse cx="700" cy="450" rx="560" ry="340" fill="none" stroke="#aeb8c2" stroke-width="2" stroke-dasharray="16 14"/>
+  <!-- Connecting walkways -->
+  <g stroke="#ece9e1" stroke-width="18" fill="none" stroke-linecap="round">
+    <line x1="340" y1="260" x2="700" y2="450"/>
+    <line x1="1060" y1="260" x2="700" y2="450"/>
+    <line x1="340" y1="640" x2="700" y2="450"/>
+    <line x1="1060" y1="640" x2="700" y2="450"/>
+  </g>
+  <!-- Central fountain courtyard -->
+  <circle cx="700" cy="450" r="82" fill="#e6e2d8" stroke="#b5afa0" stroke-width="3"/>
+  <circle cx="700" cy="450" r="46" fill="#7ec4e8" stroke="#4f99bf" stroke-width="3"/>
+  <circle cx="700" cy="450" r="18" fill="#b7e3f7" stroke="#ffffff" stroke-width="2"/>
+  <!-- Trees -->
+  <g fill="#689e5a" opacity="0.85">
+    <circle cx="190" cy="180" r="24"/><circle cx="240" cy="150" r="18"/><circle cx="1210" cy="175" r="26"/>
+    <circle cx="1160" cy="135" r="18"/><circle cx="180" cy="720" r="26"/><circle cx="240" cy="755" r="20"/>
+    <circle cx="1220" cy="715" r="24"/><circle cx="1165" cy="760" r="19"/><circle cx="560" cy="145" r="22"/>
+    <circle cx="840" cy="145" r="22"/><circle cx="560" cy="760" r="22"/><circle cx="840" cy="760" r="22"/>
+  </g>
+  <!-- Campus Buildings -->
+  <g filter="url(#cpSh)">
+    <!-- Building 1 (NW) -->
+    <rect x="240" y="185" width="210" height="125" rx="6" fill="#d0dce6" stroke="#5c7891" stroke-width="2.5"/>
+    <rect x="256" y="200" width="178" height="95" rx="3" fill="#9fb6c9"/>
+    <!-- Building 2 (NE) -->
+    <rect x="950" y="185" width="210" height="125" rx="6" fill="#d0dce6" stroke="#5c7891" stroke-width="2.5"/>
+    <rect x="966" y="200" width="178" height="95" rx="3" fill="#9fb6c9"/>
+    <!-- Building 3 (SW) -->
+    <rect x="240" y="590" width="210" height="125" rx="6" fill="#e3dcd2" stroke="#8a7c6b" stroke-width="2.5"/>
+    <rect x="256" y="605" width="178" height="95" rx="3" fill="#c7bdb0"/>
+    <!-- Building 4 (SE) -->
+    <rect x="950" y="590" width="210" height="125" rx="6" fill="#d0dce6" stroke="#5c7891" stroke-width="2.5"/>
+    <rect x="966" y="605" width="178" height="95" rx="3" fill="#8fb0cc"/>
+  </g>
+  <!-- Labels -->
+  <g font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="700" text-anchor="middle">
+    <rect x="275" y="318" width="140" height="24" rx="4" fill="#12384f" opacity="0.9"/>
+    <text x="345" y="335" fill="#fff">Building A — HQ</text>
+    <rect x="985" y="318" width="140" height="24" rx="4" fill="#12384f" opacity="0.9"/>
+    <text x="1055" y="335" fill="#fff">Building B — Lab</text>
+    <rect x="275" y="558" width="140" height="24" rx="4" fill="#3b4d3e" opacity="0.9"/>
+    <text x="345" y="575" fill="#fff">Building C — Admin</text>
+    <rect x="985" y="558" width="140" height="24" rx="4" fill="#12384f" opacity="0.9"/>
+    <text x="1055" y="575" fill="#fff">Data Center</text>
+  </g>
+</svg>

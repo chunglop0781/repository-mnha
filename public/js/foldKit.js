@@ -25,7 +25,7 @@
     // ---------- cấu hình theo ngôn ngữ / đuôi file ----------
     var CFG_C = { open: '{', raw: true }, CFG_CSS = { open: '{' }, CFG_JS = { open: '{[(', backtick: true }, CFG_JSON = { open: '{[' }, CFG_HTML = { html: true };
     var CFG_JAVA = { open: '{', textBlock: true }, CFG_PY = { py: true }, CFG_SQL = { sql: true };
-    var NO_FOLD = { emu8086: 1 };       // ngôn ngữ cố ý KHÔNG có thu gọn
+    var NO_FOLD = { emu8086: 1, cisco: 1 };       // ngôn ngữ cố ý KHÔNG có thu gọn
     // Bảng ngôn ngữ → hàm (đuôi file) → cấu hình dò khối | null (file đó không gấp).  Ngôn ngữ chưa có trong bảng: mặc định gấp theo { } (xem cfgFor).
     var LANG_FOLD = {
         cpp: function (ext) { return ext === 'txt' ? null : CFG_C; },

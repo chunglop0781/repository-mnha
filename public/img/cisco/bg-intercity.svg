@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 900" width="1400" height="900">
+  <defs>
+    <linearGradient id="ocean" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9ccbe6"/>
+      <stop offset="100%" stop-color="#76b2d6"/>
+    </linearGradient>
+    <linearGradient id="land" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#dceac9"/>
+      <stop offset="55%" stop-color="#cde0b6"/>
+      <stop offset="100%" stop-color="#bdd4a3"/>
+    </linearGradient>
+  </defs>
+  <!-- Ocean backdrop -->
+  <rect width="1400" height="900" fill="url(#ocean)"/>
+  <!-- Subtle lat/lon grid -->
+  <g stroke="#ffffff" stroke-width="0.8" opacity="0.28">
+    <line x1="0" y1="180" x2="1400" y2="180"/><line x1="0" y1="360" x2="1400" y2="360"/>
+    <line x1="0" y1="540" x2="1400" y2="540"/><line x1="0" y1="720" x2="1400" y2="720"/>
+    <line x1="280" y1="0" x2="280" y2="900"/><line x1="560" y1="0" x2="560" y2="900"/>
+    <line x1="840" y1="0" x2="840" y2="900"/><line x1="1120" y1="0" x2="1120" y2="900"/>
+  </g>
+  <!-- Stylized coastal landmass -->
+  <path d="M120,0 L1400,0 L1400,770 C1280,820 1120,860 940,810 C780,765 690,840 500,800 C330,765 210,830 80,720 C20,670 60,520 35,380 C15,260 80,120 120,0 Z" fill="url(#land)" stroke="#93b37a" stroke-width="4"/>
+  <!-- Soft highland contours -->
+  <path d="M360,110 C520,60 690,140 760,260 C820,360 720,460 560,410 C420,365 280,220 360,110 Z" fill="#c3d9aa" opacity="0.65"/>
+  <path d="M880,210 C1040,150 1220,230 1260,360 C1295,470 1160,560 990,510 C860,470 790,310 880,210 Z" fill="#c3d9aa" opacity="0.6"/>
+  <!-- Highways / Backbone links -->
+  <g fill="none" stroke="#e8cd8b" stroke-width="9" stroke-linecap="round">
+    <path d="M240,220 Q480,140 700,190"/>
+    <path d="M700,190 Q960,210 1150,350"/>
+    <path d="M240,220 Q310,470 430,640"/>
+    <path d="M430,640 Q740,700 1010,660"/>
+    <path d="M1010,660 Q1120,520 1150,350"/>
+    <path d="M700,190 Q600,420 430,640"/>
+  </g>
+  <g fill="none" stroke="#b8984c" stroke-width="1.5" stroke-dasharray="10 8">
+    <path d="M240,220 Q480,140 700,190"/>
+    <path d="M700,190 Q960,210 1150,350"/>
+    <path d="M240,220 Q310,470 430,640"/>
+    <path d="M430,640 Q740,700 1010,660"/>
+    <path d="M1010,660 Q1120,520 1150,350"/>
+  </g>
+
+  <!-- Regional City Nodes -->
+  <g font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="middle">
+    <!-- Home City -->
+    <circle cx="240" cy="220" r="24" fill="#1b7fa8" stroke="#fff" stroke-width="3.5"/>
+    <circle cx="240" cy="220" r="8" fill="#ffd166"/>
+    <rect x="172" y="252" width="136" height="24" rx="5" fill="#12384f" opacity="0.9"/>
+    <text x="240" y="269" fill="#fff">Home City</text>
+
+    <!-- Corporate HQ -->
+    <circle cx="700" cy="190" r="26" fill="#0d5e80" stroke="#fff" stroke-width="3.5"/>
+    <circle cx="700" cy="190" r="9" fill="#ffd166"/>
+    <rect x="625" y="130" width="150" height="24" rx="5" fill="#12384f" opacity="0.9"/>
+    <text x="700" y="147" fill="#fff">Corporate HQ</text>
+
+    <!-- Branch North -->
+    <circle cx="1150" cy="350" r="22" fill="#1b7fa8" stroke="#fff" stroke-width="3.5"/>
+    <circle cx="1150" cy="350" r="7" fill="#ffd166"/>
+    <rect x="1078" y="380" width="144" height="24" rx="5" fill="#12384f" opacity="0.9"/>
+    <text x="1150" y="397" fill="#fff">Branch Office C</text>
+
+    <!-- Branch South -->
+    <circle cx="430" cy="640" r="22" fill="#1b7fa8" stroke="#fff" stroke-width="3.5"/>
+    <circle cx="430" cy="640" r="7" fill="#ffd166"/>
+    <rect x="358" y="670" width="144" height="24" rx="5" fill="#12384f" opacity="0.9"/>
+    <text x="430" y="687" fill="#fff">Branch Office D</text>
+
+    <!-- ISP Cloud Hub -->
+    <circle cx="1010" cy="660" r="22" fill="#2c7a5b" stroke="#fff" stroke-width="3.5"/>
+    <circle cx="1010" cy="660" r="7" fill="#7cfc9a"/>
+    <rect x="945" y="690" width="130" height="24" rx="5" fill="#1d4d3a" opacity="0.9"/>
+    <text x="1010" y="707" fill="#fff">ISP / Core Hub</text>
+  </g>
+</svg>

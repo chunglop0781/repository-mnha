@@ -19,6 +19,10 @@ router.post('/session/:sid/stop', ctrl.stop);
 router.get('/cpp/iso-check', ctrl.isoCheck);          // tự kiểm tra C++ WASM trên Chrome/Safari (đặt TRƯỚC /:lang)
 router.get('/emu8086/engine.js', ctrl.emuEngine);      // bộ máy emu8086 chạy ở trình duyệt (mỗi người một máy ảo riêng, không cần phiên trên máy chủ)
 
+// Packet Tracer: tải nguyên byte; giới hạn dưới 4 MB của nền tảng.
+router.put('/cisco/binary', express.raw({ type: () => true, limit: '3mb' }), ctrl.ciscoUpload);
+router.get('/cisco/binary', ctrl.ciscoDownload);
+
 // HTML + CSS (đặt TRƯỚC /:lang; các thao tác chung như folder/save/delete rơi xuống route chung bên dưới)
 const raw = express.raw({ type: () => true, limit: '4mb' });          // phần/đoạn tải lên ≤ 3.5MB (Vercel giới hạn 4.5MB)
 router.get('/html', html.files);

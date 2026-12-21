@@ -34,6 +34,17 @@ const wrap = (fn) => async (req, res) => {
 };
 const langOf = (req) => { const l = LANGS[req.params.lang]; if (!l || l.disabled) throw Object.assign(new Error('Không có dạng code này'), { status: 404 }); return l; };
 
+exports.ciscoUpload = wrap(async (req, res) => {
+    const file = await store.ciscoBinary(uidOf(req), req.query.dir || '', req.query.file, req.body);
+    res.json({ ok: true, file });
+});
+exports.ciscoDownload = wrap(async (req, res) => {
+    const file = store.cleanFileName('cisco', req.query.file);
+    const data = await store.ciscoBinary(uidOf(req), req.query.dir || '', file);
+    if (!data) throw Object.assign(new Error('Không tìm thấy file'), { status: 404 });
+    res.attachment(file).type('application/octet-stream').send(data);
+});
+
 exports.hub = wrap(async (req, res) => {
     res.render('code/hub', {
         title: 'Lập trình', user: req.user, langs: Object.values(LANGS).filter((l) => !l.disabled),
@@ -68,6 +79,7 @@ exports.createFolder = wrap(async (req, res) => {
 exports.createFile = wrap(async (req, res) => {
     const lang = langOf(req);
     const name = store.cleanFileName(lang.key, req.body.name);
+    if (lang.key === 'cisco' && /\.(pkt|pka)$/i.test(name)) throw Object.assign(new Error('Hãy tải file Packet Tracer lên.'), { status: 400 });
     const content = name.endsWith('.txt') ? '' : lang.template;
     await store.writeFile(uidOf(req), lang.key, req.body.dir || '', name, content);
     res.json({ ok: true, file: name });
@@ -87,8 +99,13 @@ exports.edit = wrap(async (req, res) => {
     const lang = langOf(req);
     const dir = store.cleanDir(req.query.dir || '').join('/');
     const file = store.cleanFileName(lang.key, req.query.file);
+    if (lang.key === 'cisco' && /\.(pkt|pka)$/i.test(file)) return exports.ciscoDownload(req, res);
     let content = await store.readFile(uidOf(req), lang.key, dir, file);
     if (content === null) throw Object.assign(new Error('Không tìm thấy file'), { status: 404 });
+    if (lang.key === 'cisco' && /\.net$/i.test(file)) {      // sơ đồ mạng → trang mô phỏng
+        return res.render('code/cisco', { title: file, user: req.user, lang, dir, file, githubUrl: store.githubUrl(uidOf(req), lang.key, dir, file),
+            payloadJson: JSON.stringify({ dir, file, content }).replace(/</g, '\\u003c') });
+    }
     content = store.displayText(file, content);      // .txt đang trắng → hiện tạm dòng gợi ý (không ghi lên GitHub cho tới khi bấm Lưu)
     const results = await store.listResults(uidOf(req), lang.key, 20).catch(() => []);
     renderEditor(req, res, { lang, dir, file, content, results, githubUrl: store.githubUrl(uidOf(req), lang.key, dir, file) });
