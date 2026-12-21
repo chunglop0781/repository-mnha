@@ -63,7 +63,9 @@
         var schema = { v: 1, db: { v: st.v, tables: tables, indexes: st.indexes || {}, views: st.views || {}, seq: st.seq || {} } };
         var routines = 0;
         ['triggers', 'procs', 'funcs', 'events', 'users', 'dbs'].forEach(function (x) { var n = Object.keys(st[x] || {}).length; if (n) { schema.db[x] = st[x]; routines += n; } });
-        return { schema: schema, csv: csv, empty: !keys.length && !Object.keys(st.views || {}).length && !routines };
+        var ov = Array.isArray(st.overrides) ? st.overrides.filter(function (x) { return typeof x === 'string'; }) : [];   // database mẫu đã được chép nguyên sang database này
+        if (ov.length) schema.db.overrides = ov;
+        return { schema: schema, csv: csv, empty: !keys.length && !Object.keys(st.views || {}).length && !routines && !ov.length };
     }
     // { schema, csv } (từ GitHub) → chuỗi trạng thái cho SqlJs.importState
     function fromFiles(schema, csv) {
@@ -79,6 +81,7 @@
         });
         var out = { v: d.v, tables: tables, indexes: d.indexes || {}, views: d.views || {}, seq: d.seq || {} };
         ['triggers', 'procs', 'funcs', 'events', 'users', 'dbs'].forEach(function (x) { if (d[x]) out[x] = d[x]; });
+        if (Array.isArray(d.overrides) && d.overrides.length) out.overrides = d.overrides;
         return JSON.stringify(out);
     }
     // CSV → { columns, values } để vẽ lưới (dùng cho trang xem database)
@@ -105,7 +108,9 @@
         });
     }
     // Lưu lại sau khi chạy (bỏ qua nếu không đổi gì). Trả { saved:boolean }
+    function isSample(dir) { return String(dir || '').charAt(0) === '@'; }     // '@Example' = database mẫu có sẵn, chỉ đọc
     function save(dir, file, stateJson) {
+        if (isSample(dir)) return Promise.resolve({ saved: false, readonly: true });
         var f = toFiles(stateJson), k = key(dir, file), had = sigs[k] !== undefined && sigs[k] !== null;
         if (f.empty) {
             if (!had) return Promise.resolve({ saved: false });
@@ -117,5 +122,5 @@
         return api('POST', '/code/sql/db/save', { dir: dir || '', file: file, schema: f.schema, csv: f.csv }).then(function (j) { sigs[k] = sig; return { saved: true, folder: j.folder }; });
     }
 
-    root.SqlDb = { toFiles: toFiles, fromFiles: fromFiles, parseCsv: parseCsv, csvToGrid: csvToGrid, load: load, save: save };
+    root.SqlDb = { toFiles: toFiles, fromFiles: fromFiles, parseCsv: parseCsv, csvToGrid: csvToGrid, load: load, save: save, isSample: isSample };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -19,7 +19,7 @@
     }
     function writeSel() { try { localStorage.setItem(storeKey(), JSON.stringify(Object.keys(sel))); } catch (_) { } updateLabel(); }
     function updateLabel() { if (tabDb) tabDb.textContent = 'Database chạy (' + Object.keys(sel).length + ')'; }
-    function path(d) { return (d.dir ? d.dir + '/' : '') + d.file; }
+    function path(d) { return (d.dir === '@Example' ? 'Example (mẫu)' : d.dir) ? ((d.dir === '@Example' ? 'Example (mẫu)' : d.dir) + '/' + d.file) : d.file; }
 
     function fetchList() {
         return fetch('/code/sql/db/list', { cache: 'no-store', headers: { Accept: 'application/json' } })
@@ -48,7 +48,7 @@
     function refresh() {
         ensureUi(); msgEl.textContent = 'Đang tải danh sách database...';
         return fetchList().then(function (dbs) {
-            list = dbs.map(function (d) { return { dir: d.dir, file: d.file, path: d.path, key: keyOf(d.dir, d.file), tables: d.tables || [] }; });
+            list = dbs.map(function (d) { return { dir: d.dir, file: d.file, path: d.path, key: keyOf(d.dir, d.file), tables: d.tables || [], sample: !!d.sample }; });
             if (!list.some(function (d) { return d.key === own.key; })) list.unshift({ dir: own.dir, file: own.file, path: path(own), key: own.key, tables: [], virtual: true });
             var alive = {}; list.forEach(function (d) { alive[d.key] = 1; });
             Object.keys(sel).forEach(function (k) { if (!alive[k]) delete sel[k]; });     // database đã bị xoá
@@ -78,25 +78,32 @@
     function load() {
         var dbs = chosen();
         return Promise.all(dbs.map(function (d) { return root.SqlDb.load(d.dir, d.file); })).then(function (states) {
-            var merged = { v: 3, tables: {}, indexes: {}, views: {}, seq: {} }, origin = {}, shadow = {}, warnings = [], any = false;
+            var merged = { v: 3, tables: {}, indexes: {}, views: {}, seq: {} }, origin = {}, shadow = {}, warnings = [], any = false, orig = {}, ownOv = [], skipped = {};
             SECTIONS.forEach(function (s) { origin[s] = {}; });
             states.forEach(function (raw, i) {
                 if (!raw) return;
-                var st = JSON.parse(raw), d = dbs[i]; any = true; merged.v = st.v || merged.v;
+                var st = JSON.parse(raw), d = dbs[i];
+                if (d.key === own.key) ownOv = Array.isArray(st.overrides) ? st.overrides : [];      // file này đã giữ bản sao của database mẫu nào
+                if (root.SqlDb.isSample(d.dir) && ownOv.indexOf(d.key) >= 0) { skipped[d.key] = 1; return; }   // đã chép sang file này → dùng bản sao, bỏ bản mẫu gốc (không "sống lại" bảng đã DROP)
+                any = true; merged.v = st.v || merged.v;
+                if (root.SqlDb.isSample(d.dir)) {            // nhớ nguyên trạng để sau khi chạy biết mẫu có bị ghi đè không
+                    orig[d.key] = {};
+                    SECTIONS.forEach(function (sec) { orig[d.key][sec] = {}; Object.keys(st[sec] || {}).forEach(function (k) { orig[d.key][sec][k] = JSON.stringify(st[sec][k]); }); });
+                }
                 SECTIONS.forEach(function (sec) {
                     var src = st[sec] || {};
                     Object.keys(src).forEach(function (k) {
                         if (!merged[sec]) merged[sec] = {};
                         if (Object.prototype.hasOwnProperty.call(merged[sec], k)) {
                             (shadow[d.key] || (shadow[d.key] = {}))[sec] = (shadow[d.key][sec] || {}); shadow[d.key][sec][k] = src[k];
-                            if (sec !== 'seq' && sec !== 'users') warnings.push(sec === 'tables' ? 'bảng "' + k + '"' : sec + ' "' + k + '"');
+                            if (sec !== 'seq' && sec !== 'users' && !root.SqlDb.isSample(d.dir)) warnings.push(sec === 'tables' ? 'bảng \"' + k + '\"' : sec + ' \"' + k + '\"');
                             return;
                         }
                         merged[sec][k] = src[k]; origin[sec][k] = d.key;
                     });
                 });
             });
-            ctx = { dbs: dbs, origin: origin, shadow: shadow };
+            ctx = { dbs: dbs.filter(function (d) { return !skipped[d.key]; }), origin: origin, shadow: shadow, orig: orig, ownOv: ownOv };
             var uniq = warnings.filter(function (w, i) { return warnings.indexOf(w) === i; });
             return { state: any ? JSON.stringify(merged) : null, warnings: uniq.length ? ['Trùng tên, dùng bản của database đứng trước: ' + uniq.join(', ')] : [] };
         });
@@ -117,6 +124,21 @@
             if (!per[dk]) return;
             Object.keys(c.shadow[dk]).forEach(function (sec) { Object.keys(c.shadow[dk][sec]).forEach(function (k) { var m = per[dk][sec] || (per[dk][sec] = {}); if (!(k in m)) m[k] = c.shadow[dk][sec][k]; }); });
         });
+        // Sao chép khi ghi: database mẫu (chỉ đọc) bị lệnh ghi đụng tới → chép NGUYÊN database mẫu đó (sau khi chạy) sang database của file này rồi lưu ở đó; bản mẫu giữ nguyên.
+        var copied = [], ownT = per[own.key];
+        if (ownT) ownT.overrides = (c.ownOv || []).slice();
+        Object.keys(targets).filter(function (k) { return root.SqlDb.isSample(targets[k].dir); }).forEach(function (sk) {
+            var o = (c.orig || {})[sk] || {}, changed = false;
+            SECTIONS.forEach(function (sec) { Object.keys(o[sec] || {}).forEach(function (k) { var cur = (per[sk][sec] || {})[k]; if (cur === undefined || JSON.stringify(cur) !== o[sec][k]) changed = true; }); });
+            if (changed) {
+                if (ownT) {
+                    SECTIONS.forEach(function (sec) { Object.keys(per[sk][sec] || {}).forEach(function (k) { var m = ownT[sec] || (ownT[sec] = {}); if (!(k in m)) m[k] = per[sk][sec][k]; }); });
+                    if (ownT.overrides.indexOf(sk) < 0) ownT.overrides.push(sk);
+                    copied.push(path(targets[sk]));
+                } else discarded++;
+            }
+            delete per[sk]; delete targets[sk];
+        });
         var keys = Object.keys(targets), saved = [], removed = [], errs = [];
         return keys.reduce(function (p, k) {
             return p.then(function () {
@@ -129,6 +151,7 @@
             if (saved.length) t.push('Đã lưu database (CSV): ' + saved.join(', ') + '.');
             if (removed.length) t.push('Database trống → đã xoá khỏi codes/sql-db: ' + removed.join(', ') + '.');
             if (!saved.length && !removed.length && !errs.length) t.push('Database không đổi.');
+            if (copied.length) t.push('Database mẫu ' + copied.join(', ') + ' bị thay đổi nên đã được sao chép sang database của file ' + path(own) + ' và lưu ở đó; bản mẫu vẫn giữ nguyên.');
             if (discarded) t.push('Có ' + discarded + ' đối tượng mới không được lưu vì database của file này không được tick.');
             if (errs.length) t.push('Lỗi lưu: ' + errs.join('; '));
             return { text: t.join(' '), bad: errs.length > 0 };

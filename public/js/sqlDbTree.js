@@ -12,7 +12,8 @@
             var node = top, acc = '';
             (d.dir ? d.dir.split('/') : []).forEach(function (seg) {
                 acc = acc ? acc + '/' + seg : seg;
-                node = node.dirs[seg] || (node.dirs[seg] = { name: seg, path: acc, dirs: {}, files: [] });
+                var sample = !!d.sample && acc === seg;          // thư mục mẫu có sẵn: khoá '@Example', hiện tên 'Example' + logo riêng
+                node = node.dirs[seg] || (node.dirs[seg] = { name: sample ? seg.replace(/^@/, '') : seg, path: acc, sample: sample, dirs: {}, files: [] });
             });
             node.files.push(d);
         });
@@ -21,7 +22,7 @@
     function filesUnder(n, out) { n.files.forEach(function (f) { out.push(f); }); Object.keys(n.dirs).forEach(function (k) { filesUnder(n.dirs[k], out); }); return out; }
     function prune(n, words) {
         var folderHit = n.path && words.every(function (w) { return fold(n.path).indexOf(w) >= 0; });
-        var copy = { name: n.name, path: n.path, dirs: {}, files: [] };
+        var copy = { name: n.name, path: n.path, sample: n.sample, dirs: {}, files: [] };
         n.files.forEach(function (f) {
             var hay = fold(f.path + ' ' + (f.tables || []).join(' '));
             if (folderHit || words.every(function (w) { return hay.indexOf(w) >= 0; })) copy.files.push(f);
@@ -51,9 +52,10 @@
         function fileRow(d, depth) {
             var row = el('div', 'dbt-row dbt-file' + (!o.check && active === d.key ? ' dbt-active' : '')); row.style.paddingLeft = (8 + depth * 16) + 'px';
             if (o.check) { var cb = el('input'); cb.type = 'checkbox'; cb.checked = !!selected[d.key]; cb.onclick = function (e) { e.stopPropagation(); }; cb.onchange = function () { o.onToggle([d.key], cb.checked); }; row.appendChild(cb); }
-            else row.appendChild(el('span', 'dbt-ico', '🗄'));
+            else row.appendChild(el('span', 'dbt-ico', d.sample ? '🎓' : '🗄'));
             var txt = el('div', 'dbt-txt'), h = el('div', 'dbt-name', d.file);
             if (o.ownKey && d.key === o.ownKey) h.appendChild(el('span', 'dbt-tag', 'file này'));
+            if (d.sample) h.appendChild(el('span', 'dbt-tag dbt-tag-sample', 'Mẫu'));
             txt.appendChild(h);
             txt.appendChild(el('div', 'dbt-sub', d.virtual ? 'Chưa có database (tạo khi chạy CREATE TABLE)' : (d.tables || []).length + ' bảng' + ((d.tables || []).length ? ': ' + d.tables.map(function (x) { return String(x).replace(/\.csv$/i, ''); }).join(', ') : '')));
             row.appendChild(txt);
@@ -68,14 +70,19 @@
                 cb.title = 'Tick/bỏ tick cả thư mục'; cb.onclick = function (e) { e.stopPropagation(); }; cb.onchange = function () { o.onToggle(all.map(function (f) { return f.key; }), cb.checked); };
                 row.appendChild(cb);
             }
-            row.appendChild(el('span', 'dbt-ico', expanded ? '📂' : '📁'));
+            if (n.sample) row.classList.add('dbt-sample');
+            row.appendChild(el('span', 'dbt-ico', n.sample ? '🎓' : (expanded ? '📂' : '📁')));
             row.appendChild(el('span', 'dbt-fname', n.name));
+            if (n.sample) { var tg = el('span', 'dbt-tag dbt-tag-sample', 'Có sẵn'); tg.title = 'Thư mục database mẫu của hệ thống (chỉ đọc). Thư mục do bạn tự tạo dùng biểu tượng 📁.'; row.appendChild(tg); }
             row.appendChild(el('span', 'dbt-count', String(all.length)));
             row.onclick = function () { if (open[n.path]) delete open[n.path]; else open[n.path] = 1; draw(); };
             return row;
         }
         function drawNode(n, depth, searching, into) {
-            Object.keys(n.dirs).sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); }).forEach(function (k) {   // thư mục trước
+            Object.keys(n.dirs).sort(function (a, b) {   // thư mục trước; thư mục mẫu có sẵn lên đầu
+                var sa = n.dirs[a].sample ? 0 : 1, sb = n.dirs[b].sample ? 0 : 1;
+                return sa - sb || a.localeCompare(b, undefined, { numeric: true });
+            }).forEach(function (k) {
                 var c = n.dirs[k], expanded = searching || !!open[c.path];
                 into.appendChild(folderRow(c, depth, expanded));
                 if (expanded) drawNode(c, depth + 1, searching, into);

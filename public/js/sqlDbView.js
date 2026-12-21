@@ -13,7 +13,7 @@
 
     var tree = null, items = [];
     function renderList(dbs) {
-        items = dbs.map(function (d) { return { dir: d.dir, file: d.file, path: d.path, key: d.dir + '|' + d.file, tables: d.tables || [], raw: d }; });
+        items = dbs.map(function (d) { return { dir: d.dir, file: d.file, path: d.path, key: d.dir + '|' + d.file, tables: d.tables || [], sample: !!d.sample, raw: d }; });
         if (!tree) { listEl.textContent = ''; tree = window.SqlDbTree.mount(listEl, { dark: false, check: false, onOpen: function (it) { open(it.raw); } }); }
         tree.set(items, null, current ? current.dir + '|' + current.file : null);
     }
@@ -47,14 +47,26 @@
         var head = el('div', 'flex flex-wrap items-center gap-2');
         head.appendChild(el('div', 'font-semibold text-gray-900 break-all flex-1', d.path));
         if (j.githubUrl) { var a = el('a', 'text-xs px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700', 'Mở trên GitHub'); a.href = j.githubUrl; a.target = '_blank'; a.rel = 'noopener noreferrer'; head.appendChild(a); }
-        var del = el('button', 'text-xs px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-600 hover:bg-red-50', 'Xoá database');
-        del.onclick = function () {
-            if (!confirm('Xoá database của "' + d.path + '"?\nCác file CSV trong codes/sql-db sẽ bị xoá; lần chạy sau bắt đầu từ database trống. Lịch sử chạy code vẫn giữ.')) return;
-            del.disabled = true;
-            api('POST', '/code/sql/db/delete', { dir: d.dir, file: d.file }).then(function () { say('Đã xoá database ' + d.path + '.'); current = null; detail.className = 'bg-white rounded-2xl border border-gray-200 p-4 text-sm text-gray-500'; detail.textContent = 'Chọn một database ở bên trái để xem các bảng.'; load(); })
-                .catch(function (e) { del.disabled = false; say(e.message, true); });
-        };
-        head.appendChild(del); detail.appendChild(head);
+        if (d.sample) {                     // database mẫu: chỉ đọc → không có nút Xoá, thay bằng "Sao chép về database của tôi"
+            head.insertBefore(el('span', 'text-xs px-2 py-1 rounded-full text-white font-medium bg-gradient-to-r from-amber-500 to-orange-600', '🎓 Mẫu có sẵn · chỉ đọc'), head.firstChild);
+            var cp = el('button', 'text-xs px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white', 'Sao chép về database của tôi');
+            cp.onclick = function () {
+                var name = prompt('Tên file .sql cho bản sao (lưu ở thư mục gốc database của bạn):', d.file); if (!name) return;
+                cp.disabled = true;
+                api('POST', '/code/sql/db/clone', { from: d.dir, file: d.file, name: name }).then(function (r) { say('Đã sao chép thành database "' + r.file + '" của bạn (không còn nhãn Mẫu).'); cp.disabled = false; load(); })
+                    .catch(function (e) { cp.disabled = false; say(e.message, true); });
+            };
+            head.appendChild(cp); detail.appendChild(head);
+        } else {
+            var del = el('button', 'text-xs px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-600 hover:bg-red-50', 'Xoá database');
+            del.onclick = function () {
+                if (!confirm('Xoá database của "' + d.path + '"?\nCác file CSV trong codes/sql-db sẽ bị xoá; lần chạy sau bắt đầu từ database trống. Lịch sử chạy code vẫn giữ.')) return;
+                del.disabled = true;
+                api('POST', '/code/sql/db/delete', { dir: d.dir, file: d.file }).then(function () { say('Đã xoá database ' + d.path + '.'); current = null; detail.className = 'bg-white rounded-2xl border border-gray-200 p-4 text-sm text-gray-500'; detail.textContent = 'Chọn một database ở bên trái để xem các bảng.'; load(); })
+                    .catch(function (e) { del.disabled = false; say(e.message, true); });
+            };
+            head.appendChild(del); detail.appendChild(head);
+        }
         detail.appendChild(el('div', 'mt-1 text-xs text-gray-500 font-mono break-all', j.folder + '/'));
         var tabs = el('div', 'mt-3 flex flex-wrap gap-2'), body = el('div', 'mt-3'); detail.appendChild(tabs); detail.appendChild(body);
         var tables = (j.schema && j.schema.db && j.schema.db.tables) || {}, keys = Object.keys(tables);

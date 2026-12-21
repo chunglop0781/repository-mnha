@@ -12,6 +12,7 @@
 // Không cần duyệt tài khoản: chỉ cần đăng nhập.
 'use strict';
 const store = require('../services/code/codeStore');
+const sqlSamples = require('../services/code/sqlSamples');
 const sessions = require('../services/code/sessionManager');
 const remote = require('../services/code/remoteRunner');
 const remoteSource = require('../services/code/remoteSource');
@@ -412,21 +413,35 @@ exports.sqlDbPage = wrap(async (req, res) => {          // trang "Xem database":
     const lang = LANGS.sql;
     res.render('code/sql-db', { title: 'Database SQL', user: req.user, lang });
 });
-exports.sqlDbList = wrap(async (req, res) => {
-    res.json({ dbs: await store.dbList(uidOf(req)) });
+exports.sqlDbList = wrap(async (req, res) => {          // database của người dùng + database mẫu có sẵn (thư mục Example, chỉ đọc)
+    res.json({ dbs: [...sqlSamples.list(), ...(await store.dbList(uidOf(req)))] });
 });
 exports.sqlDbLoad = wrap(async (req, res) => {          // trình soạn nạp database trước khi chạy; trang xem dùng để vẽ bảng
     res.set('Cache-Control', 'no-store');
+    if (sqlSamples.isSampleDir(req.query.dir)) return res.json(sqlSamples.read(req.query.file));
     res.json(await store.dbRead(uidOf(req), req.query.dir || '', req.query.file || ''));
 });
+const sampleReadOnly = () => Object.assign(new Error('Database mẫu (Example) chỉ đọc. Hãy "Sao chép về database của tôi" rồi sửa bản sao.'), { status: 403 });
 exports.sqlDbSave = wrap(async (req, res) => {
     const b = req.body || {};
+    if (sqlSamples.isSampleDir(b.dir)) throw sampleReadOnly();
     if (b.empty) { await store.dbRemove(uidOf(req), b.dir || '', b.file || '').catch((e) => { if (e.status !== 404) throw e; }); return res.json({ ok: true, removed: true }); }
     res.json({ ok: true, ...(await store.dbWrite(uidOf(req), b.dir || '', b.file || '', b.schema, b.csv)) });
 });
 exports.sqlDbDelete = wrap(async (req, res) => {        // người dùng xoá database thủ công
+    if (sqlSamples.isSampleDir((req.body || {}).dir)) throw sampleReadOnly();
     const n = await store.dbRemove(uidOf(req), (req.body || {}).dir || '', (req.body || {}).file || '');
     res.json({ ok: true, removed: n });
+});
+exports.sqlDbClone = wrap(async (req, res) => {         // chép database mẫu thành database của người dùng (không ghi đè database đã có)
+    const b = req.body || {};
+    if (!sqlSamples.isSampleDir(b.from)) throw Object.assign(new Error('Chỉ sao chép được database mẫu'), { status: 400 });
+    const src = sqlSamples.read(b.file);
+    if (!src.exists) throw Object.assign(new Error('Không tìm thấy database mẫu'), { status: 404 });
+    const dir = store.cleanDir(b.dir || '').join('/'), name = store.cleanFileName('sql', b.name || b.file);
+    if ((await store.dbRead(uidOf(req), dir, name)).exists) throw Object.assign(new Error('Đã có database "' + (dir ? dir + '/' : '') + name + '". Hãy chọn tên khác.'), { status: 409 });
+    await store.dbWrite(uidOf(req), dir, name, src.schema, src.csv);
+    res.json({ ok: true, dir, file: name });
 });
 
 exports.saveClientResult = wrap(async (req, res) => {   // kết quả chạy trong trình duyệt → lưu lên GitHub như lần chạy ở server

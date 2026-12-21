@@ -112,6 +112,8 @@
 .dbt-file input,.dbt-folder input{flex:none;margin-top:0}.dbt-file input{margin-top:3px}
 .dbt-txt{min-width:0}.dbt-name{word-break:break-all;font-weight:500}.dbt-sub{color:var(--mut);font-size:12px;word-break:break-word}
 .dbt-tag{margin-left:8px;font-size:11px;font-weight:500;background:#0369a1;color:#fff;border-radius:999px;padding:1px 8px}
+.dbt-tag-sample{background:linear-gradient(90deg,#f59e0b,#ea580c)}
+.dbt-sample{background:rgba(245,158,11,.10)}.dbt-sample .dbt-ico{font-size:1.1em}
 .dbt-empty{padding:14px;color:var(--mut)}
 .dbp-tree{margin:6px 0}
 .dbp .dbt-list{max-height:none}

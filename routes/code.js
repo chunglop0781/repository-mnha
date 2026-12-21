@@ -80,6 +80,7 @@ router.get('/sql/db/list', ctrl.sqlDbList);
 router.get('/sql/db/load', ctrl.sqlDbLoad);
 router.post('/sql/db/save', ctrl.sqlDbSave);
 router.post('/sql/db/delete', ctrl.sqlDbDelete);
+router.post('/sql/db/clone', ctrl.sqlDbClone);
 
 router.get('/:lang', ctrl.files);
 router.get('/:lang/edit', ctrl.edit);
