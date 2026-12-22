@@ -1,6 +1,6 @@
 // public/js/sqlEngines.js — chọn chương trình chạy SQL:
 //   'mysql'  : cú pháp MySQL Workbench, chuyển sang engine MNHA (SqlJs, database được lưu ở codes/sql-db)
-//   'sqlite' : SQLite thật (sql.js WebAssembly), mỗi lần chạy bắt đầu từ database trống
+//   'sqlite' : SQLite thật (sql.js WebAssembly), dùng và lưu chung database codes/sql-db (xem sqliteStore.js)
 (function (root) {
     'use strict';
     var RE = /(\s+|--(?=\s|$)[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/)|('(?:\\[\s\S]|''|[^'\\])*'|"(?:\\[\s\S]|""|[^"\\])*")|(`(?:``|[^`])*`)|([A-Za-z_\u0080-\uffff@$][\w\u0080-\uffff@$]*|\d+(?:\.\d+)?)|(<=>|<>|<=|>=|!=|\|\||&&|[\s\S])/g;
@@ -566,14 +566,16 @@
         return sqlite;
     }
     function runSqlite(SQL, src, emit) {
-        var db = new SQL.Database();
+        var db = new SQL.Database(), store = root.SqliteStore, ctx;
         try {
+            if (store) ctx = store.restore(db, root.SqlJs.exportState());      // database đã khôi phục (codes/sql-db), giống chế độ MySQL
             var it = db.iterateStatements(src), step;
             while (!(step = it.next()).done) {
                 var st = step.value, cols = st.getColumnNames(), rows = [];
                 while (st.step()) rows.push(st.get());
                 if (cols.length) emit([{ columns: cols, values: rows }]);
             }
+            if (store) root.SqlJs.importState(store.capture(db, ctx));          // chạy không lỗi mới ghi lại; trình soạn lưu như MySQL
         } finally { db.close(); }
     }
 

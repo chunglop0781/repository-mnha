@@ -226,7 +226,7 @@
     var pickWarn = '', srcRun = null, srcSupply = null, srcConsoleIn = [];   // Java/Python: nhập dữ liệu ngay ở khung kết quả (như C++)
     function runSourceJs() {
         if (!P.runnable || !window.SourceJs || (P.contentUrl && bigText === null)) return;
-        if (P.lang !== 'sql' || !window.SqlDb || !window.SqlJs || sqlEngine() === 'sqlite') return runSourceJsNow();
+        if (P.lang !== 'sql' || !window.SqlDb || !window.SqlJs) return runSourceJsNow();
         // SQL: khôi phục database từ GitHub (codes/sql-db, CSV) rồi mới chạy; không lấy được thì KHÔNG chạy (tránh ghi đè database bằng bản rỗng)
         termOut.textContent = ''; $('outFiles').innerHTML = ''; setRunning(true); info.textContent = 'Đang khôi phục database từ codes/sql-db...';
         (window.SqlDbPick ? SqlDbPick.load() : SqlDb.load(dbDir, P.file).then(function (state) { return { state: state, warnings: [] }; })).then(function (m) {
@@ -256,7 +256,7 @@
             var warnEl = $('outFiles').querySelector('[data-output-warnings]'); if (warnEl) warnEl.textContent = intermediate.warnings.join('\n');
         } else if (P.lang === 'sql') {
             $('outFiles').innerHTML = '<details open><summary>SQL engine</summary><pre>' + (sqlEngine() === 'sqlite'
-                ? 'SQLite (WebAssembly). Mỗi lần chạy bắt đầu từ database trống và không lưu database. Cú pháp riêng của MySQL sẽ báo lỗi.'
+                ? 'SQLite (WebAssembly). Database được khôi phục từ GitHub trước khi chạy và lưu lại (CSV) ở codes/sql-db/, dùng chung với MySQL Workbench. Cú pháp riêng của MySQL sẽ báo lỗi.'
                 : 'MySQL Workbench (chế độ cú pháp MySQL trên engine MNHA, không phải MySQL Server thật). Hỗ trợ DELIMITER, stored procedure, function, trigger và khoá ngoại ở mức cơ bản. Database được khôi phục từ GitHub trước khi chạy và lưu lại (CSV) ở codes/sql-db/.') + '</pre></details>';
         }
         var output = '', sqlTables = [];
@@ -266,7 +266,7 @@
             needInput: function (req, supply) { srcSupply = supply; showInput(true, 'line'); info.textContent = 'Chương trình đang chờ bạn nhập...'; inputBox.focus(); }, done: function (r) {
             srcSupply = null; showInput(false);
             setRunning(false); info.innerHTML = (r.ok ? '<span class="ok">Chạy xong' + secTag(r.durationMs) + '.</span>' : '<span class="bad">' + esc(r.error || 'Có lỗi khi chạy') + '</span>') + ' <span id="sv">Đang lưu lịch sử...</span>' ;
-            if (P.lang === 'sql' && engine !== 'sqlite' && r.ok && window.SqlDb && window.SqlJs) {
+            if (P.lang === 'sql' && r.ok && window.SqlDb && window.SqlJs) {
                 info.insertAdjacentHTML('beforeend', ' <span id="dbsv">Đang lưu database...</span>');
                 (window.SqlDbPick ? SqlDbPick.save(SqlJs.exportState()) : SqlDb.save(dbDir, P.file, SqlJs.exportState()).then(function (x) { return { text: x.saved ? (x.removed ? 'Database trống → đã xoá khỏi codes/sql-db.' : 'Đã lưu database (CSV) ở codes/sql-db.') : 'Database không đổi.' }; }))
                   .then(function (x) { var el = $('dbsv'); if (el) { el.textContent = x.text + (pickWarn ? ' ' + pickWarn : ''); if (x.bad) el.className = 'bad'; } })
