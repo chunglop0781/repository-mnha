@@ -1582,6 +1582,7 @@
         else res = 1;
         return n.not ? (res ? 0 : 1) : res;
       case 'in':
+        if (n.e.k === 'row') return inRow(n, c);          // (a, b) [NOT] IN (SELECT x, y ...) hoặc IN ((1,2), (3,4))
         lastCol = null; v = ev(n.e, c); var eva = lastCol && lastCol.aff;
         var vs = n.sel ? runSub(n, c).rows.map(function (rw) { if (rw.length !== 1) fail('sub-select returns ' + rw.length + ' columns - expected 1'); return rw[0]; }) : n.list.map(function (x) { return ev(x, c); });
         if (vs.length === 0) return n.not ? 1 : 0;
@@ -1630,6 +1631,28 @@
       case 'row': fail('row value misused');
     }
     fail('unsupported expression');
+  }
+
+  // So sánh bộ nhiều cột với IN, theo luật NULL của MySQL.
+  function inRow(n, c) {
+    var width = n.e.items.length, affs = [];
+    var left = n.e.items.map(function (x, i) { lastCol = null; var val = ev(x, c); affs[i] = lastCol && lastCol.aff; return val; });
+    function sameWidth(len) { if (len !== width) fail('sub-select returns ' + len + ' columns - expected ' + width, myErr(1241, '21000', 'Operand should contain ' + width + ' column(s)')); }
+    var rows;
+    if (n.sel) { var sr = runSub(n, c); sameWidth(sr.cols.length); rows = sr.rows; }
+    else rows = n.list.map(function (x) { if (x.k !== 'row') sameWidth(1); sameWidth(x.items.length); return x.items.map(function (y) { return ev(y, c); }); });
+    var unknown = false;
+    for (var k = 0; k < rows.length; k++) {
+      var differs = false, hasNull = false;
+      for (var i = 0; i < width; i++) {
+        if (left[i] === null || rows[k][i] === null) hasNull = true;
+        else if (cmpPair(left[i], rows[k][i], affs[i], null, collOf(n.e.items[i]) || 'BINARY') !== 0) { differs = true; break; }
+      }
+      if (differs) continue;
+      if (!hasNull) return n.not ? 0 : 1;
+      unknown = true;
+    }
+    return unknown ? null : (n.not ? 1 : 0);
   }
 
   function evalAgg(n, rows, c) {
