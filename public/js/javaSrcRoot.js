@@ -19,7 +19,7 @@
     }
     // Thư mục tính từ Source Root tới file ('' = file nằm ngay ở gốc → không có package)
     function relDir(dir, srcRoot) { dir = norm(dir); srcRoot = norm(srcRoot); return srcRoot && isUnder(dir, srcRoot) ? dir.slice(srcRoot.length).replace(/^\//, '') : dir; }
-    function expectedPackage(dir, srcRoot) { return relDir(dir, srcRoot).split('/').filter(Boolean).join('.'); }
+    function expectedPackage(dir, srcRoot) { return relDir(dir, srcRoot).split('/').filter(Boolean).join('.').replace(/\s+/g, ''); }
     function currentRoot(dir) { return rootFor(dir); }
     function chosenRel(dir) { return relDir(dir, rootFor(dir)); }
     function explicit(dir) { return rootFor(dir) !== ''; }          // đã chọn Source Root → kiểm tra package nghiêm như javac/java thật

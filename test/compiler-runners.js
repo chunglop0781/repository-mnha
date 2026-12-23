@@ -18,7 +18,7 @@ assert.strictEqual(JavaJs.translate('public class Main {}', { dir: 'com/example'
 assert.strictEqual(JavaJs.translate('package com.example; public class Main {}', { dir: 'com/example' }).warnings.length, 0);
 assert.throws(() => JavaJs.translate('package meow;\nclass A {}', { dir: 'test', file: 'test1.java' }), /test1\.java:1: error: The declared package "meow" does not match the expected package "test"\npackage meow;\n        \^\n1 error/);
 assert.throws(() => JavaJs.translate('package com.example; public class Main {}', { dir: '' }), /does not match the expected package ""/);
-assert.throws(() => JavaJs.translate('package 1abc; public class Main {}', { dir: 'x' }), /identifier. expected/);
+assert.throws(() => JavaJs.translate('package 1abc; public class Main {}', { dir: 'x' }), /does not match the expected package "x"/);
 assert.strictEqual(JavaJs.translate('// package meow;\npublic class Main {}', { dir: 'test' }).warnings.length, 0);
 assert.strictEqual(JavaJs.runLocal('public class Person { private String name; public Person(String name) { this.name = name; } public String getName() { return this.name; } }\npublic class Main { public static void main(String[] a) { System.out.println(new Person("Mai").getName()); } }').out, 'Mai\n');
 const javaCompiled = SourceJs.compileIntermediate('java', 'public class Main { public static void main(String[] args) { System.out.println(7); } }');
