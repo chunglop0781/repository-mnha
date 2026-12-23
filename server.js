@@ -180,6 +180,7 @@ app.use((err, req, res, next) => {            // eslint-disable-line no-unused-v
 
 if (!ON_VERCEL) {
     connectDb().then(() => {
+        require('./utils/vendorProxy').warm();
         app.listen(PORT, () => {
             console.log(`🚀 repository-mnha chạy ở http://localhost:${PORT}`);
             try { require('./utils/githubErrors').logAuthStatus(require('./config/github').octokit); } catch (_) { /* bỏ qua */ }

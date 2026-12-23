@@ -267,7 +267,7 @@ function createPool(deps) {
 
     // File CHỮ (code do người dùng soạn) → luôn ghi vào repo CHÍNH. Chỉ file tải lên (ảnh, âm thanh, video, docx, pdf…) mới sang repo phụ -1, -2…
     // Loại trừ thư mục _media (đoạn/m3u8 của media đã cắt) — đó là media, không phải code.
-    const TEXT_EXT_RE = /\.(asm|inc|c|cc|cpp|cxx|h|hh|hpp|hxx|inl|ipp|tpp|java|py|sql|txt|html?|css|js|mjs|json|svg|md|xml|csv)$/i;
+    const TEXT_EXT_RE = /\.(asm|inc|c|cc|cpp|cxx|h|hh|hpp|hxx|inl|ipp|tpp|java|py|r|rmd|net|sql|txt|html?|css|js|mjs|json|svg|md|xml|csv)$/i;
     function isText(path) {
         const p = String(path || '').replace(/^\/+/, '');
         if (/(^|\/)_media\//.test(p)) return false;

@@ -16,6 +16,31 @@ block content
             div(class="code-left")
                 div(class="code-gutter", id="histGutter")
                 pre(class="hist-code", id="histCode") Chọn một lần chạy ở bên trái để xem code.
+            if lang.key === 'r'
+                div.rs#histDash(hidden)
+                    div.rs-grid
+                        div.rs-pane
+                            div.rs-tools
+                                strong Code đã chạy
+                            div#rEditor
+                        div.rs-pane
+                            div.rs-tools
+                                strong Environment
+                            div.rs-scroll
+                                table: tbody#histEnv
+                        div.rs-pane
+                            div.rs-tools
+                                strong Console
+                            div.rs-scroll
+                                div#rOut
+                            div.code-info#histDashInfo
+                        div.rs-pane
+                            div.rs-tools
+                                strong Plots
+                                button#histPrev(type="button", aria-label="Ảnh trước") ◀
+                                button#histNext(type="button", aria-label="Ảnh sau") ▶
+                                span#histPlotNo
+                            div#histPlot
             div(class="code-right")
                 div(class="code-panel-title") Màn hình (screen) khi chạy
                 div(class="code-term")

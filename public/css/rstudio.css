@@ -1,0 +1,46 @@
+.rs{--bg:#fff;--bar:#f1f3f4;--line:#d6dadc;--ink:#1f2328;--dim:#6b7280;--accent:#2f6fb3;color:var(--ink);background:var(--bar);height:calc(100vh - 3.5rem);display:flex;flex-direction:column;font-size:13px}
+.rs-top,.rs-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:4px 8px;border-bottom:1px solid var(--line)}
+.rs button,.rs label.rs-btn{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:4px;padding:2px 9px;cursor:pointer}
+.rs button:disabled{opacity:.45;cursor:default}
+.rs-grid{flex:1;min-height:0;display:grid;grid-template:minmax(0,3fr) minmax(0,2fr)/minmax(0,1.2fr) minmax(0,1fr);gap:6px;padding:6px}
+.rs-pane{display:flex;flex-direction:column;min-height:0;background:var(--bg);border:1px solid var(--line);border-radius:5px;overflow:hidden}
+.rs-tools{background:var(--bar)}
+.rs button.on{border-color:var(--accent);color:var(--accent);font-weight:600}
+.rs-scroll{flex:1;min-height:0;overflow:auto;padding:6px 8px}
+.rs [hidden]{display:none!important}
+#rEditor{flex:1;min-height:0}
+#rEditor .CodeMirror{height:100%;font-size:14px;background:var(--bg);color:var(--ink)}
+#rEditor .CodeMirror-gutters{background:var(--bar);border-color:var(--line)}
+#rEditor .CodeMirror-cursor{border-color:var(--ink)}
+.rs pre,#rOut,#rInput{font-family:Consolas,Menlo,monospace;white-space:pre-wrap;margin:0}
+#rOut .err{color:#c0392b}#rOut .warn{color:#b26a00}#rOut .meta{color:var(--dim)}
+.rs-prompt{display:flex;gap:6px}#rInput{flex:1;border:0;outline:0;background:transparent;color:var(--ink)}
+#rPlot{height:100%;display:flex;align-items:center;justify-content:center;background:#fff}
+#rPlot canvas{max-width:100%;max-height:100%}
+.rs table{border-collapse:collapse;width:100%}.rs td,.rs th{border-bottom:1px solid var(--line);padding:2px 8px;text-align:left;white-space:nowrap}
+#rViewer>div{min-height:300px}
+html.dark .rs,html[data-theme=dark] .rs{--bg:#1e2227;--bar:#282d34;--line:#3b424c;--ink:#dfe3e8;--dim:#9aa3ae;--accent:#74aee8}
+@media(max-width:800px){.rs{height:auto}.rs-grid{display:flex;flex-direction:column}.rs-pane{height:60vh}}
+#rStdin{border:0;border-bottom:1px solid var(--line);padding:4px 8px;resize:vertical;background:var(--bg);color:var(--ink);font-family:Consolas,Menlo,monospace}
+/* màu trình soạn theo theme TextMate (sáng) và Tomorrow Night (tối) của RStudio */
+.rs{--ed:#fff;--fg:#000;--gut:#f0f0f0;--sel:#b5d5ff;--kw:#00f;--str:#036a07;--num:#0000cd;--atom:#585cf6;--com:#4c886b;--op:#687687;--fn:#3c4c72}
+html.dark .rs,html[data-theme=dark] .rs{color-scheme:dark;--ed:#1d1f21;--fg:#c5c8c6;--gut:#25282c;--sel:#373b41;--kw:#b294bb;--str:#b5bd68;--num:#de935f;--atom:#de935f;--com:#969896;--op:#8abeb7;--fn:#81a2be}
+#rEditor .CodeMirror{background:var(--ed);color:var(--fg)}
+#rEditor .CodeMirror-gutters{background:var(--gut)}
+#rEditor .CodeMirror-linenumber{color:var(--dim)}
+#rEditor .CodeMirror-cursor{border-color:var(--fg)}
+#rEditor .CodeMirror-selected,#rEditor .CodeMirror-focused .CodeMirror-selected{background:var(--sel)}
+#rEditor .CodeMirror-line::selection,#rEditor .CodeMirror-line>span::selection,#rEditor .CodeMirror-line>span>span::selection{background:var(--sel)}
+#rEditor .CodeMirror-scrollbar-filler,#rEditor .CodeMirror-gutter-filler{background:var(--ed)}
+#rEditor .cm-keyword{color:var(--kw)}#rEditor .cm-string{color:var(--str)}#rEditor .cm-number{color:var(--num)}#rEditor .cm-atom{color:var(--atom)}
+#rEditor .cm-comment{color:var(--com)}#rEditor .cm-operator,#rEditor .cm-arrow,#rEditor .cm-arg-is{color:var(--op)}#rEditor .cm-builtin{color:var(--fn)}
+#rEditor .cm-variable,#rEditor .cm-variable-2,#rEditor .cm-variable-3,#rEditor .cm-def{color:var(--fg)}
+.rs a.rs-hist{background:#f59e0b;color:#111827;font-weight:700;border-radius:5px;padding:3px 12px;text-decoration:none}
+.rs a.rs-hist:hover{background:#fbbf24}
+/* xem lịch sử dạng bốn khung như trang chạy R */
+#histDash{flex:1;min-width:0;height:auto}
+#histDash .rs-grid{grid-template-rows:minmax(0,3fr) minmax(0,2fr)}
+#histPlot{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#fff}
+#histPlot img{max-width:100%;max-height:100%}
+@media(max-width:800px){#histDash{flex:none}}
+#histApp [hidden]{display:none!important}

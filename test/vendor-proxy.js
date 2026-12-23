@@ -1,5 +1,6 @@
 // node test/vendor-proxy.js — proxy vendor (Tailwind/Lucide) + proxy GraphQL Wasmer: gộp request, dùng lại bản cũ khi CDN lỗi, kiểm tra đầu vào, giới hạn tần suất.
 const assert = require('assert');
+process.env.VENDOR_CACHE_DIR = 'off';
 const vendor = require('../utils/vendorProxy');
 const wasmer = require('../services/wasmerProxy');
 

@@ -85,11 +85,33 @@ exports.createFile = wrap(async (req, res) => {
     res.json({ ok: true, file: name });
 });
 
+// R: file .r/.csv/.txt cùng thư mục → nạp sẵn vào thư mục làm việc để read.csv(), source() đọc được (tổng tối đa 2MB)
+async function rSiblings(req, lang, dir, file, online) {
+    if (online) return [];
+    const out = [];
+    try {
+        const { files } = await store.list(uidOf(req), lang.key, dir);
+        let size = 0;
+        for (const name of files.filter((f) => f !== file && /\.(r|csv|txt)$/i.test(f)).slice(0, 30)) {
+            const content = await store.readFile(uidOf(req), lang.key, dir, name);
+            if (content === null || (size += content.length) > 2 * 1024 * 1024) continue;
+            out.push({ name, content });
+        }
+    } catch (e) { console.error('[r] nạp file cùng thư mục:', e.message); }
+    return out;
+}
+
 // Dựng trang trình soạn (dùng chung cho file của tôi và code xem trên mạng)
 function renderEditor(req, res, { lang, dir, file, content, results, online, githubUrl, shareLabel, folderUrl, dbDir, contentUrl }) {
     const runnable = (lang.runExts || [lang.runExt]).some((e) => file.toLowerCase().endsWith('.' + e));
     const cppMode = lang.key === 'cpp' ? CPP_RUN_MODE : null;
     let coep = null, sdkUrl = null;
+    if (lang.key === 'r' && runnable) {      // R có giao diện riêng kiểu RStudio
+        // cô lập origin: cho phép nút Dừng ngắt R và browser()/debug() tạm dừng (Safari dùng require-corp); ?coep=off để tắt
+        const coep = req.query.coep === 'off' ? null : isolation.apply(req, res);
+        return rSiblings(req, lang, dir, file, online).then((siblings) => res.render('code/rstudio', { title: file, user: req.user, dir, file, online: online || null,
+            payloadJson: JSON.stringify({ dir, file, content, online: online || null, siblings, coep }).replace(/</g, '\\u003c') }));
+    }
     // Chế độ JS thuần (public/js/cppJs.js) không cần SharedArrayBuffer hay COOP/COEP → chạy ổn định trên Chrome, Safari, Firefox
     const payload = { lang: lang.key, dir, file, runnable, content, mode: lang.editorMode, results, cppMode, online: online || null, coep, sdkUrl, dbDir, contentUrl };
     res.render('code/editor', { cppMode, coep, sdkUrl, title: file, user: req.user, lang, dir, file, runnable, online: online || null, githubUrl, shareLabel, folderUrl: folderUrl || null, payloadJson: JSON.stringify(payload).replace(/</g, '\\u003c') });
@@ -479,7 +501,7 @@ exports.saveClientResult = wrap(async (req, res) => {   // kết quả chạy tr
         };
         return res.json({ ok: true, saved: await store.saveResult(uidOf(req), 'emu8086', e8) });
     }
-    if (!['cpp', 'java', 'python', 'sql'].includes(lang.key)) throw Object.assign(new Error('Ngôn ngữ này không hỗ trợ lưu kết quả trên trình duyệt'), { status: 400 });
+    if (!['cpp', 'java', 'python', 'sql', 'r'].includes(lang.key)) throw Object.assign(new Error('Ngôn ngữ này không hỗ trợ lưu kết quả trên trình duyệt'), { status: 400 });
     const r = {
         lang: lang.key, file: String(b.file || '').slice(0, 200), dir: String(b.dir || '').slice(0, 500), ...(originOf(b.origin) ? { origin: originOf(b.origin) } : {}), source: String(b.source || '').slice(0, 200 * 1024),
         kind: lang.key + '-browser', status: b.error ? 'error' : 'ok', console: String(b.console || '').slice(0, 1024 * 1024),
@@ -495,6 +517,12 @@ exports.saveClientResult = wrap(async (req, res) => {   // kết quả chạy tr
         }));
         if (JSON.stringify(tables).length <= 1024 * 1024) r.tables = tables;
     }
+    if (lang.key === 'r' && Array.isArray(b.images)) {   // đồ thị (JPEG thu nhỏ) để mở lại từ lịch sử
+        let size = 0;
+        r.images = b.images.slice(0, 30).filter((s) => typeof s === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s) && (size += s.length) <= 1.5 * 1024 * 1024);
+    }
+    // Environment sau lần chạy (mỗi dòng "tên\tmô tả"): có trường này thì trang lịch sử hiện dạng bốn khung như RStudio
+    if (lang.key === 'r' && Array.isArray(b.env)) r.env = b.env.slice(0, 500).map((x) => String(x).slice(0, 300));
     // Số đo tốc độ (chỉ lưu khi trình duyệt gửi số hợp lệ; các lần chạy cũ không có các trường này → không lưu null)
     const m = (v) => { const n = Number(v); return v != null && v !== '' && Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : undefined; };
     for (const [k, v] of [['durationMs', m(b.durationMs)], ['runMs', m(b.runMs)], ['waitMs', m(b.waitMs)], ['steps', m(b.steps)]]) if (v !== undefined) r[k] = v;

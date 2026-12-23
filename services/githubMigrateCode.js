@@ -9,7 +9,7 @@
 // Trả về { scanned, moved: [{path, from}], skipped: [{path, reason}], errors: [{path, error}], truncated, apply }.
 'use strict';
 
-const DEFAULT_EXTS = ['java', 'py', 'sql', 'asm', 'inc'];      // java/python/sql + emu8086 (asm, inc)
+const DEFAULT_EXTS = ['java', 'py', 'sql', 'asm', 'inc', 'r', 'rmd', 'net'];      // java/python/sql + emu8086 (asm, inc) + R + sơ đồ Cisco (net)
 const BATCH_FILES = 25;
 const BATCH_BYTES = 12 * 1024 * 1024;
 

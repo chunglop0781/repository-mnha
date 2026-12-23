@@ -1,0 +1,80 @@
+extends ../layout
+
+block content
+    link(rel="stylesheet", href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css", crossorigin="anonymous")
+    link(rel="stylesheet", href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/foldgutter.min.css", crossorigin="anonymous")
+    link(rel="stylesheet", href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.css", crossorigin="anonymous")
+    link(rel="stylesheet", href="/css/rstudio.css")
+    div.rs
+        div.rs-top
+            strong #{online ? "[online] " + file : "r/" + (dir ? dir + "/" : "") + file}
+            span#rDirty(hidden) ● unsaved
+            if !online
+                button#rSave(type="button") Save (Ctrl+S)
+            button#rRun(type="button", title="Ctrl+Enter") Run
+            button#rSource(type="button", title="F5 / Ctrl+Shift+Enter") Source
+            button#rStop(type="button") ■ Stop
+            button#rFold(type="button") Collapse All
+            button#rUnfold(type="button") Expand All
+            a(href="/code/r") Files
+            a.rs-hist(href="/code/r/history") 🕘 Xem lịch sử
+            span#rStatus(role="status")
+        div.rs-grid
+            div.rs-pane
+                div#rEditor
+            div.rs-pane
+                div.rs-tools
+                    button(type="button", data-tab="Environment", class="on") Environment
+                    button(type="button", data-tab="History") Lịch sử
+                    button#rBroom(type="button") Clear Objects
+                div.rs-scroll(data-view="Environment")
+                    table: tbody#rEnv
+                div.rs-scroll#rHist(data-view="History", hidden)
+            div.rs-pane
+                div.rs-tools
+                    strong Console
+                    button#rClear(type="button") Clear Console
+                textarea#rStdin(rows="2", placeholder="Input for readline(), one value per line", aria-label="Input for readline()")
+                div.rs-scroll
+                    div#rOut
+                    div.rs-prompt
+                        span#rPrompt >
+                        input#rInput(aria-label="R console", autocomplete="off", spellcheck="false")
+            div.rs-pane
+                div.rs-tools
+                    button(type="button", data-tab="Plots", class="on") Plots
+                    button(type="button", data-tab="Files") Files
+                    button(type="button", data-tab="Packages") Packages
+                    button(type="button", data-tab="Help") Help
+                    button(type="button", data-tab="Viewer") Viewer
+                div.rs-tools(data-view="Plots")
+                    button#rPrev(type="button", aria-label="Previous plot") ◀
+                    button#rNext(type="button", aria-label="Next plot") ▶
+                    span#rPlotNo
+                    button#rZoom(type="button") Zoom
+                    button#rExport(type="button") Export
+                    button#rClearPlots(type="button") Clear All
+                div.rs-scroll(data-view="Plots")
+                    div#rPlot
+                div.rs-scroll(data-view="Files", hidden)
+                    label.rs-btn Upload
+                        input#rUpload(type="file", multiple, hidden)
+                    ul#rFiles
+                div.rs-scroll(data-view="Packages", hidden)
+                    input#rInstall(placeholder="Install package: type a name, press Enter")
+                    ul#rPkgs
+                div.rs-scroll(data-view="Help", hidden)
+                    pre#rHelp Type ?swiss or help(mean) to view help.
+                div.rs-scroll#rViewer(data-view="Viewer", hidden)
+    script#rPayload(type="application/json") !{payloadJson}
+    script(src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js", crossorigin="anonymous")
+    script(src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/r/r.min.js", crossorigin="anonymous")
+    script(src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js", crossorigin="anonymous")
+    script(src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js", crossorigin="anonymous")
+    script(src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/comment/comment.min.js", crossorigin="anonymous")
+    script(src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/foldcode.min.js", crossorigin="anonymous")
+    script(src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/foldgutter.min.js", crossorigin="anonymous")
+    script(src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/brace-fold.min.js", crossorigin="anonymous")
+    script(src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.js", crossorigin="anonymous")
+    script(src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/anyword-hint.min.js", crossorigin="anonymous")
+    script(type="module", src="/js/rStudio.js")

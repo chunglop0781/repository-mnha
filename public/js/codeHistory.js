@@ -21,6 +21,54 @@
         if (Array.isArray(r.screen) && r.screen.length) { var rows = r.screen.slice(); while (rows.length && !String(rows[rows.length - 1]).trim()) rows.pop(); return rows.join('\n'); }
         return String(r.console || '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\r/g, '');
     }
+    // Lần chạy R có lưu Environment (từ đợt 11) → bốn khung như trang chạy; lần chạy cũ giữ cách xem cũ
+    var dash = $('histDash'), editor = null, shots = [], at = 0;
+    function plotAt(i) {
+        at = Math.max(0, Math.min(i, shots.length - 1));
+        $('histPlot').textContent = '';
+        if (shots[at]) { var im = document.createElement('img'); im.src = shots[at]; im.alt = 'Đồ thị'; $('histPlot').appendChild(im); }
+        $('histPlotNo').textContent = shots.length ? (at + 1) + '/' + shots.length : 'Không có đồ thị';
+    }
+    if (dash) { $('histPrev').onclick = function () { plotAt(at - 1); }; $('histNext').onclick = function () { plotAt(at + 1); }; }
+    // CodeMirror + CSS chỉ tải khi thật sự mở khung R, và tải ngầm: CDN chậm thì trang vẫn hiện, code xem dạng chữ thường trước.
+    var CM = 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/', cmLoading = null;
+    function addCss(href) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; if (/^https:/.test(href)) l.crossOrigin = 'anonymous'; document.head.appendChild(l); }
+    function addJs(src) {
+        return new Promise(function (ok, fail) { var s = document.createElement('script'); s.src = src; s.crossOrigin = 'anonymous'; s.onload = ok; s.onerror = fail; document.head.appendChild(s); });
+    }
+    function loadEditor() {
+        if (!cmLoading) cmLoading = (window.CodeMirror ? Promise.resolve() : addJs(CM + 'codemirror.min.js')).then(function () { return addJs(CM + 'mode/r/r.min.js'); });
+        return cmLoading;
+    }
+    if (dash) { addCss(CM + 'codemirror.min.css'); addCss('/css/rstudio.css'); loadEditor().catch(function () { }); }
+    var source = '';
+    function paintEditor() {
+        if (editor) { editor.setValue(source); editor.refresh(); return; }
+        $('rEditor').textContent = source; $('rEditor').style.whiteSpace = 'pre';
+        loadEditor().then(function () {
+            if (editor) return;
+            $('rEditor').textContent = ''; $('rEditor').style.whiteSpace = '';
+            editor = CodeMirror($('rEditor'), { mode: 'r', readOnly: true, lineNumbers: true, value: source });
+        }).catch(function () { });
+    }
+    function showDash(r) {
+        var on = !!(dash && Array.isArray(r.env));
+        if (dash) dash.hidden = !on;
+        codeEl.parentElement.hidden = on; out.closest('.code-right').hidden = on;
+        if (!on) return false;
+        source = String(r.source || '');
+        paintEditor();
+        var con = $('rOut'); con.textContent = screenText(r);
+        if (r.error && con.textContent.indexOf(r.error) < 0) { var e = document.createElement('div'); e.className = 'err'; e.textContent = r.error; con.appendChild(e); }
+        var body = $('histEnv'); body.textContent = '';
+        (r.env.length ? r.env : ['Environment trống']).forEach(function (v) {
+            var p = String(v).split('\t'), tr = body.insertRow();
+            p.forEach(function (t, i) { var c = document.createElement(i ? 'td' : 'th'); c.textContent = t; tr.appendChild(c); });
+        });
+        shots = (r.images || []).filter(function (u) { return /^data:image\/jpeg;base64,/.test(u); });
+        plotAt(0);
+        return true;
+    }
     function show(ts, r) {
         Object.keys(items).forEach(function (k) { items[k].classList.toggle('on', k === String(ts)); });
         var src = r.source == null ? '' : String(r.source);
@@ -35,8 +83,13 @@
             var tb = Array.isArray(r.tables) && r.tables.length ? r.tables : window.SqlGrid.fromText(r.console);
             if (tb) { out.textContent = ''; tb.forEach(function (t) { out.appendChild(window.SqlGrid.grid(t)); }); }
         }
+        (r.images || []).forEach(function (u) {   // đồ thị của R
+            if (!/^data:image\/jpeg;base64,/.test(u)) return;
+            var im = document.createElement('img'); im.src = u; im.alt = 'Đồ thị'; im.style.cssText = 'display:block;max-width:100%;margin-top:8px'; out.appendChild(im);
+        });
         var link = safeLink(r.origin);
-        info.innerHTML = 'File: <b>' + esc(r.file || '') + '</b> · ' + esc(new Date(r.timestamp || ts).toLocaleString('vi-VN')) + ' · ' +
+        var infoEl = showDash(r) ? $('histDashInfo') : info;
+        infoEl.innerHTML = 'File: <b>' + esc(r.file || '') + '</b> · ' + esc(new Date(r.timestamp || ts).toLocaleString('vi-VN')) + ' · ' +
             (r.status === 'ok' ? '<span class="ok">chạy xong</span>' : '<span class="bad">có lỗi</span>') +
             (r.exitCode != null ? ' (mã thoát ' + esc(r.exitCode) + ')' : '') +
             perfText(r) +
@@ -52,22 +105,29 @@
         if (steps != null && steps > 0) { parts.push(steps.toLocaleString('vi-VN') + ' lệnh'); if (run != null) parts.push('≈ ' + (Math.round(run * 1000 / steps * 100) / 100) + ' µs/lệnh'); }
         return parts.length ? ' · ' + parts.join(' · ') : '';
     }
-    function open(ts) {
-        if (detail[ts]) return show(ts, detail[ts]);
-        info.textContent = 'Đang tải...';
-        api('/code/' + lang + '/results/' + ts).then(function (r) { detail[ts] = r; label(ts, r); show(ts, r); })
-            .catch(function (e) { info.innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; });
+    // Mỗi lần chạy chỉ tải MỘT lần (bấm và nạp trước dùng chung 1 yêu cầu)
+    var pending = {}, wanted = null;
+    function load(ts) {
+        if (detail[ts]) return Promise.resolve(detail[ts]);
+        if (!pending[ts]) pending[ts] = api('/code/' + lang + '/results/' + ts)
+            .then(function (r) { detail[ts] = r; delete pending[ts]; label(ts, r); return r; },
+                function (e) { delete pending[ts]; throw e; });
+        return pending[ts];
     }
-    // nạp trước nhãn (tên file + trạng thái) của vài lần chạy gần nhất, mỗi lúc 3 yêu cầu
+    function open(ts) {
+        wanted = ts;
+        Object.keys(items).forEach(function (k) { items[k].classList.toggle('on', k === String(ts)); });   // sáng mục ngay khi bấm
+        if (!detail[ts]) info.textContent = 'Đang tải...';
+        return load(ts).then(function (r) { if (wanted === ts) show(ts, r); })       // bấm nhanh nhiều mục: chỉ vẽ mục bấm sau cùng
+            .catch(function (e) { if (wanted === ts) info.innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; });
+    }
+    // nạp trước nhãn của vài lần chạy gần nhất, tối đa 2 yêu cầu cùng lúc để không tranh mạng với mục đang xem
     function preload(tsList) {
-        var q = tsList.slice(0, 12), running = 0;
+        var q = tsList.slice(1, 8), running = 0;
         (function next() {
-            while (running < 3 && q.length) {
-                (function (ts) {
-                    running++;
-                    api('/code/' + lang + '/results/' + ts).then(function (r) { detail[ts] = r; label(ts, r); })
-                        .catch(function () { }).then(function () { running--; next(); });
-                })(q.shift());
+            while (running < 2 && q.length) {
+                running++;
+                load(q.shift()).catch(function () { }).then(function () { running--; next(); });
             }
         })();
     }
@@ -80,8 +140,7 @@
             b.onclick = function () { open(ts); };
             items[ts] = b; label(ts, null); list.appendChild(b);
         });
-        preload(j.results);
-        open(j.results[0]);
+        open(j.results[0]).then(function () { preload(j.results); });
     }).catch(function (e) { list.innerHTML = '<span class="bad" style="padding:10px;display:block">' + esc(e.message) + '</span>'; });
     if (window.lucide) lucide.createIcons();
 })();
