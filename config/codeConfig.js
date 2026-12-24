@@ -14,6 +14,7 @@ const UPLOAD_EXTS = { image: ASSET_EXTS.image, audio: [], video: [] };
 //     • ngôn ngữ cần cách dò riêng (thụt lề, BEGIN/END...) → thêm 1 dòng vào LANG_FOLD trong foldKit.js (+ test ở test/fold-kit.js);
 //     • không cần gấp (như emu8086) → ghi vào NO_FOLD trong foldKit.js.
 //   Test `node test/run.js fold-kit` sẽ báo lỗi nếu ngôn ngữ mới chưa được xử lý đúng.
+// ★ Màu code của môi trường mới: tra trên mạng theme/grammar của VS Code rồi tô y chang (xem CLAUDE.md, public/js/vsTextmate.js).
 const LANGS = {
     emu8086: {
         key: 'emu8086', name: 'Emu8086 (Assembly 8086)', icon: 'cpu',

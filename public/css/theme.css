@@ -1,7 +1,8 @@
 /* ===== Màu code: CỐ ĐỊNH, giống nhau ở cả chế độ sáng và tối ===== */
-.hl{background:#0f172a;color:#e2e8f0}
-.hl .com{color:#7c8ba1;font-style:normal}.hl .str,.hl .atv{color:#86efac}.hl .kwd,.hl .tag{color:#c4b5fd}
-.hl .typ,.hl .atn{color:#67e8f9}.hl .lit,.hl .dec{color:#fdba74}.hl .pun{color:#94a3b8}.hl .pln{color:#e2e8f0}
+.hl{background:#121314;color:#bbbebf}
+.hl .tag{color:#7ee787!important}.hl .atn{color:#9cdcfe!important}
+.hl .com{color:#8b949e;font-style:normal}.hl .str,.hl .atv{color:#a5d6ff}.hl .kwd,.hl .tag{color:#569cd6}
+.hl .typ,.hl .atn{color:#4ec9b0}.hl .lit,.hl .dec{color:#b5cea8}.hl .pun,.hl .pln{color:#bbbebf}
 .hl-layer{position:absolute;margin:0;border:0;overflow:hidden;white-space:pre;pointer-events:none;box-sizing:border-box}
 .hl-layer span{font:inherit}
 textarea.hl-on{position:relative;z-index:1;background:transparent!important;color:transparent!important;caret-color:#f8fafc}

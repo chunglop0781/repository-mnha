@@ -23,7 +23,7 @@
 
 .hx-code{flex:1;display:flex;min-height:0}
 .hx-gutter{padding:10px 8px;text-align:right;color:#64748b;font:13px/20px ui-monospace,Menlo,Consolas,monospace;background:#0b1220;user-select:none;overflow:hidden;white-space:pre;cursor:default}
-#hxEditor{flex:1;min-width:0;background:#0f172a;color:#e2e8f0;border:0;outline:0;resize:none;padding:10px;font:13px/20px ui-monospace,Menlo,Consolas,monospace;tab-size:2;white-space:pre;overflow:auto}
+#hxEditor{flex:1;min-width:0;background:#121314;color:#bbbebf;border:0;outline:0;resize:none;padding:10px;font:13px/20px ui-monospace,Menlo,Consolas,monospace;tab-size:2;white-space:pre;overflow:auto}
 .hx-app.is-view .hx-code{display:none}
 .hx-app.is-code .hx-view{display:none}
 

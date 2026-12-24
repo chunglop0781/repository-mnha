@@ -23,11 +23,10 @@ html.dark .rs,html[data-theme=dark] .rs{--bg:#1e2227;--bar:#282d34;--line:#3b424
 @media(max-width:800px){.rs{height:auto}.rs-grid{display:flex;flex-direction:column}.rs-pane{height:60vh}}
 #rStdin{border:0;border-bottom:1px solid var(--line);padding:4px 8px;resize:vertical;background:var(--bg);color:var(--ink);font-family:Consolas,Menlo,monospace}
 /* màu trình soạn theo theme TextMate (sáng) và Tomorrow Night (tối) của RStudio */
-.rs{--ed:#fff;--fg:#000;--gut:#f0f0f0;--sel:#b5d5ff;--kw:#00f;--str:#036a07;--num:#0000cd;--atom:#585cf6;--com:#4c886b;--op:#687687;--fn:#3c4c72}
-html.dark .rs,html[data-theme=dark] .rs{color-scheme:dark;--ed:#1d1f21;--fg:#c5c8c6;--gut:#25282c;--sel:#373b41;--kw:#b294bb;--str:#b5bd68;--num:#de935f;--atom:#de935f;--com:#969896;--op:#8abeb7;--fn:#81a2be}
+.rs,html.dark .rs,html[data-theme=dark] .rs{--ed:#121314;--fg:#bbbebf;--gut:#121314;--sel:#276782;--kw:#569cd6;--str:#a5d6ff;--num:#b5cea8;--atom:#569cd6;--com:#8b949e;--op:#bbbebf;--fn:#dcdcaa}
 #rEditor .CodeMirror{background:var(--ed);color:var(--fg)}
 #rEditor .CodeMirror-gutters{background:var(--gut)}
-#rEditor .CodeMirror-linenumber{color:var(--dim)}
+#rEditor .CodeMirror-linenumber{color:#858889}
 #rEditor .CodeMirror-cursor{border-color:var(--fg)}
 #rEditor .CodeMirror-selected,#rEditor .CodeMirror-focused .CodeMirror-selected{background:var(--sel)}
 #rEditor .CodeMirror-line::selection,#rEditor .CodeMirror-line>span::selection,#rEditor .CodeMirror-line>span>span::selection{background:var(--sel)}

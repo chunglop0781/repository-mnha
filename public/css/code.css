@@ -12,7 +12,7 @@
 .code-share .code-btn{padding:3px 10px;font-size:12px;flex:none}
 .code-left{flex:1 1 52%;display:flex;min-width:0;min-height:0;overflow:hidden;border-right:1px solid #334155}
 .code-gutter{min-height:0;padding:10px 8px;text-align:right;color:#64748b;font:13px/20px ui-monospace,Menlo,Consolas,monospace;background:#0b1220;user-select:none;overflow:hidden;white-space:pre;cursor:default}
-#editor{flex:1;min-height:0;min-width:0;background:#0f172a;color:#e2e8f0;border:0;outline:0;resize:none;padding:10px;font:13px/20px ui-monospace,Menlo,Consolas,monospace;tab-size:4;white-space:pre;overflow:auto}
+#editor{flex:1;min-height:0;min-width:0;background:#121314;color:#bbbebf;border:0;outline:0;resize:none;padding:10px;font:13px/20px ui-monospace,Menlo,Consolas,monospace;tab-size:4;white-space:pre;overflow:auto}
 .code-right{flex:1 1 48%;display:flex;flex-direction:column;min-width:0;min-height:0;background:#020617;overflow:auto}
 .code-panel-title{padding:6px 12px;font-size:12px;color:#94a3b8;background:#0b1220;border-bottom:1px solid #1e293b}
 .emu-regs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px 10px;padding:8px 12px;font:12px ui-monospace,Consolas,monospace;border-bottom:1px solid #1e293b}
@@ -56,7 +56,7 @@
 .hist-item:hover{background:#1e293b}.hist-item.on{background:#1e3a5f;color:#fff}
 .hist-item .t{display:block;color:#94a3b8;font-size:11px}.hist-item .f{display:block;font-family:ui-monospace,Menlo,Consolas,monospace;word-break:break-all}
 .hist-item .ok{color:#4ade80}.hist-item .bad{color:#f87171}.hist-item .web{color:#38bdf8}
-.hist-code{flex:1;margin:0;padding:10px;overflow:auto;background:#0f172a;color:#e2e8f0;font:13px/20px ui-monospace,Menlo,Consolas,monospace;white-space:pre;tab-size:4}
+.hist-code{flex:1;margin:0;padding:10px;overflow:auto;background:#121314;color:#bbbebf;font:13px/20px ui-monospace,Menlo,Consolas,monospace;white-space:pre;tab-size:4}
 .code-info a{color:#38bdf8}
 @media (max-width:760px){.code-body{flex-direction:column}.hist-list{flex:0 0 140px;border-right:0;border-bottom:1px solid #334155}.code-left{border-right:0;min-height:200px}.code-share{flex-wrap:wrap}}
 

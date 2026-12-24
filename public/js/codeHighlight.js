@@ -16,10 +16,15 @@
     ]), ['asm']);
 
     var m = location.pathname.match(/^\/code\/([^/]+)/);
-    var lang = { emu8086: 'asm', cpp: 'cpp', java: 'java', python: 'py', sql: 'sql', html: 'html' }[m && m[1]] || null;
+    var lang = { emu8086: 'asm', cpp: 'cpp', java: 'java', python: 'py', sql: 'sql', r: 'r', html: 'html' }[m && m[1]] || null;
+
+    var fileName = null;   // đuôi file quyết định grammar (vd style.css trong trang HTML)
+    try { fileName = JSON.parse(document.getElementById('payload').textContent).file; } catch (e) {}
 
     function render(text) {
         if (text.length > MAX) return null;
+        var vs = window.VsTextmate && window.VsTextmate.render(text, m && m[1], fileName);
+        if (typeof vs === 'string') return vs;
         var esc = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         return PR.prettyPrintOne(esc, lang);
     }
@@ -52,6 +57,7 @@
             pre.innerHTML = html === null ? '' : html + '\n\n';
             place();
         }
+        window.addEventListener('vs-ready', function () { last = null; paint(); });
         ta.addEventListener('input', paint);
         ta.addEventListener('scroll', place);
         if (window.ResizeObserver) new ResizeObserver(place).observe(ta);
@@ -67,6 +73,7 @@
     var hist = document.getElementById('histCode');
     if (hist) {
         var mo = new MutationObserver(paint);
+        window.addEventListener('vs-ready', function () { paint(); });
         function paint() {
             mo.disconnect();
             var html = render(hist.textContent);
