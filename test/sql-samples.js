@@ -8,7 +8,7 @@ const samples = require(R + 'services/code/sqlSamples');
 assert.strictEqual(samples.SAMPLE_DIR, '@Example');
 assert.ok(samples.isSampleDir('@Example') && !samples.isSampleDir('Example') && !samples.isSampleDir(''), 'thư mục Example của người dùng KHÔNG bị coi là mẫu');
 const list = samples.list();
-assert.deepStrictEqual(list.map((d) => d.file), ['QLSinhVien.sql', 'SQL_2_database_MySQL_Workbench.sql', 'test123.sql']);
+assert.deepStrictEqual(list.map((d) => d.file), ['NguyenKimSao_QLSinhVien.sql', 'SQL_2_database_MySQL_Workbench.sql', 'test123.sql']);
 assert.ok(list.every((d) => d.sample && d.dir === '@Example' && d.path.startsWith('Example/') && d.tables.length));
 assert.strictEqual(samples.read('../../etc/passwd').exists, false, 'chặn đường dẫn lạ');
 assert.strictEqual(samples.read('khong-co.sql').exists, false);
