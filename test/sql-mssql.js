@@ -29,6 +29,12 @@ const initSqlJs = require(R + 'vendor/sqljs/sql-wasm.js');
   ok('begin tran; delete from t; rollback; select count(*) from t', [[[3]]]);
   ok('create procedure p @n int, @tong int output as begin set @tong = @n * 2; end\ngo\ndeclare @x int; exec p 4, @x output; select @x', [[[8]]]);
 
+  // khoảng trắng cuối không làm vỡ khoá ngoại, vẫn giữ sau khi lưu / mở lại
+  ok("create table cha([ma] [varchar](10) primary key); create table con([ma] [nvarchar](10)); insert cha values ('A'); insert con values ('A   '); alter table con with check add constraint fk_con foreign key (ma) references cha(ma)", []);
+  ok("select count(*) from con join cha on con.ma = cha.ma where con.ma = 'A'", [[[1]]]);
+  ok('drop table con; drop table cha', []);
+  // khoảng trắng thừa ở cuối được cắt khi nạp (kể cả UPDATE), khoảng trắng đầu giữ nguyên
+  ok("create table tr(a varchar(10), b nvarchar(10)); insert tr values (' x  ', N'y   '); select a, b from tr; update tr set b = N'z  '; select b from tr; drop table tr", [[[' x', 'y']], [['z']]]);
   // lô lỗi không chặn lô sau (GO), lỗi theo dạng SSMS
   let r = run('select 1\ngo\nselect * from khong_co\ngo\nselect 2');
   assert.deepStrictEqual(r.out, [[[1]], [[2]]]);

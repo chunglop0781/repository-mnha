@@ -609,6 +609,8 @@
                     rest.push(clean[j]);
                 }
                 if (identityCol) return clean[0] + ' INTEGER PRIMARY KEY AUTOINCREMENT';
+                // SQL Server bỏ qua khoảng trắng cuối khi so sánh chuỗi (=, khoá chính, khoá ngoại, JOIN): 'A' = 'A   '
+                if (/^(N?VARCHAR|N?CHAR|TEXT|NTEXT)\b/i.test(type === 'TEXT' ? type : bare(String(clean[1]))) && !rest.some(function (x) { return U(x) === 'COLLATE'; })) rest.unshift('COLLATE', 'RTRIM');
                 if (pk && !/\bNOT NULL\b/i.test(join(rest))) rest.push('NOT NULL');
                 return clean[0] + ' ' + type + ' ' + join(names(rest));
             }).join(', ');
@@ -783,6 +785,15 @@
             db.run(join(rw(t, vars)));
         }
 
+        // Cắt khoảng trắng thừa ở CUỐI chuỗi sau khi INSERT/UPDATE (giữ đủ dòng; khoảng trắng đầu và giữa giữ nguyên)
+        function trimTail(table) {
+            all('PRAGMA table_info(' + q(table) + ')').values.forEach(function (c) {
+                if (!/char|text/i.test(c[2])) return;
+                var n = q(c[1]);
+                db.run('UPDATE ' + q(table) + ' SET ' + n + ' = rtrim(' + n + ", ' ') WHERE " + n + " LIKE '% '");
+            });
+        }
+
         // ── DML + trigger AFTER ──
         function dml(sql, table, event, vars) {
             var trigs = Object.keys(meta.trigs).map(function (k) { return meta.trigs[k]; }).filter(function (g) { return low(g.table) === low(table) && (!event || g.events.indexOf(event) >= 0); });
@@ -802,6 +813,7 @@
                 var n = db.getRowsModified();
                 if (event !== 'DELETE') dates(table);
                 made.forEach(function (m) { db.run('DROP TRIGGER ' + m); }); made = [];
+                if (event !== 'DELETE') trimTail(table);      // sau khi gỡ trigger ghi inserted/deleted
                 if (trigs.length) {
                     depth++;
                     try { trigs.forEach(function (g) { runList(parse(g.body), {}); }); } finally { depth--; }
