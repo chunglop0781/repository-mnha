@@ -27,8 +27,9 @@ block content
                     button(type="button", class="code-btn", data-emu-tool="conv") Convertor
                 if runnable
                     if lang.key === "sql"
-                        select(id="sqlEngine", class="code-btn", title="Chương trình chạy SQL. MySQL Workbench: chạy cú pháp MySQL, database được lưu. SQLite: SQLite thật, database cũng được lưu như MySQL.")
+                        select(id="sqlEngine", class="code-btn", title="Chương trình chạy SQL. MySQL Workbench: cú pháp MySQL. SQL Server (SSMS): cú pháp T-SQL (GO, TOP, [cột], N'chuỗi', IDENTITY, NVARCHAR, GETDATE, ISNULL, PRINT, DECLARE...). SQLite: SQLite thật. Tất cả đều lưu database ở codes/sql-db.")
                             option(value="mysql", selected) MySQL Workbench
+                            option(value="mssql") SQL Server (SSMS)
                             option(value="sqlite") SQLite
                         a(href="/code/sql/db", target="_blank", rel="noopener", class="code-btn", style="text-decoration:none", title="Xem database (CSV) đã lưu ở codes/sql-db") Xem database
                     button(id="btnRun", class="code-btn code-btn-run") ▶ #{lang.key === "emu8086" ? "Emulate (F5)" : "Chạy (F5)"}
@@ -100,6 +101,7 @@ block content
         script(src="/js/sqlErrors.js")
         script(src="/js/sqlEngines.js")
         script(src="/js/sqliteStore.js")
+        script(src="/js/tsqlEngine.js")
         script(src="/js/sourceJs.js")
         script(src="/js/compiler/java/runtime.js")
         script(src="/js/compiler/java/compiler.js")

@@ -1,7 +1,9 @@
 'use strict';
 const assert = require('assert');
 const { runJava, runMySQL } = require('../runner/javaSqlRunner');
+const noJdk = require('child_process').spawnSync(process.env.JAVAC || 'javac', ['-version']).error;
 (async () => {
+  if (noJdk) return console.log('SKIP native JVM smoke test (máy không có javac / JDK)');
   const java = await runJava({ fileName: 'Main.java', code: 'public class Main { public static void main(String[] args) { System.out.println("NATIVE_JVM_OK"); } }' });
   assert.strictEqual(java.ok, true, 'JDK/JVM native smoke test must pass: ' + JSON.stringify(java));
   assert.match(java.stdout, /NATIVE_JVM_OK/);

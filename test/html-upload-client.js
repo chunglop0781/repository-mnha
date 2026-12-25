@@ -3,6 +3,10 @@
 //   Chạy: node -r ./test/_stubs.js test/html-upload-client.js
 process.env.SESSION_ENC_KEY = 'k'.repeat(40);
 const R = require('path').join(__dirname, '..') + '/';
+// Sản phẩm đang TẮT tải âm thanh/video (UPLOAD_EXTS). Bật lại CHỈ trong tiến trình test để vẫn kiểm đường lưu/cắt m3u8/phát media còn trong mã.
+const CC = require(R + 'config/codeConfig');
+require('assert').ok(!CC.UPLOAD_EXTS.image.some((e) => CC.ASSET_EXTS.audio.includes(e) || CC.ASSET_EXTS.video.includes(e)), 'mặc định phải chặn tải âm thanh/video');
+CC.UPLOAD_EXTS.image = [...CC.ASSET_EXTS.image, ...CC.ASSET_EXTS.audio, ...CC.ASSET_EXTS.video];   // danh sách mediaService dùng để cho phép tải
 const assert = require('assert'), crypto = require('crypto'), fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 

@@ -255,9 +255,12 @@
             $('outFiles').innerHTML = panels;
             var warnEl = $('outFiles').querySelector('[data-output-warnings]'); if (warnEl) warnEl.textContent = intermediate.warnings.join('\n');
         } else if (P.lang === 'sql') {
-            $('outFiles').innerHTML = '<details open><summary>SQL engine</summary><pre>' + (sqlEngine() === 'sqlite'
+            var _eng = sqlEngine();
+            $('outFiles').innerHTML = '<details open><summary>SQL engine</summary><pre>' + (_eng === 'sqlite'
                 ? 'SQLite (WebAssembly). Database được khôi phục từ GitHub trước khi chạy và lưu lại (CSV) ở codes/sql-db/, dùng chung với MySQL Workbench. Cú pháp riêng của MySQL sẽ báo lỗi.'
-                : 'MySQL Workbench (chế độ cú pháp MySQL trên engine MNHA, không phải MySQL Server thật). Hỗ trợ DELIMITER, stored procedure, function, trigger và khoá ngoại ở mức cơ bản. Database được khôi phục từ GitHub trước khi chạy và lưu lại (CSV) ở codes/sql-db/.') + '</pre></details>';
+                : (_eng === 'mssql'
+                    ? 'SQL Server (SSMS / T-SQL) MÔ PHỎNG trên SQLite, không phải SQL Server thật. Hỗ trợ GO, biến, IF/WHILE, TRY…CATCH, giao dịch, cursor, procedure/function/trigger/view, MERGE, PIVOT, ROLLUP/CUBE, JSON, hàm SQL Server 2022. View hệ thống, DBCC và quyền chỉ mô phỏng một phần. Database được khôi phục từ GitHub trước khi chạy và lưu lại (CSV) ở codes/sql-db/.'
+                    : 'MySQL Workbench (chế độ cú pháp MySQL trên engine MNHA, không phải MySQL Server thật). Hỗ trợ DELIMITER, stored procedure, function, trigger và khoá ngoại ở mức cơ bản. Database được khôi phục từ GitHub trước khi chạy và lưu lại (CSV) ở codes/sql-db/.')) + '</pre></details>';
         }
         var output = '', sqlTables = [];
         var engine = P.lang === 'sql' && window.SqlEngines ? sqlEngine() : null;

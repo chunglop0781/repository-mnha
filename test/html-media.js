@@ -3,6 +3,10 @@
 process.env.SESSION_ENC_KEY = 'k'.repeat(40);
 process.env.MEDIA_DIRECT = 'off';      // file này kiểm ĐƯỜNG DỰ PHÒNG (máy chủ giải mã); đường trình duyệt tự giải mã: test/html-keys.js
 const R = require('path').join(__dirname, '..') + '/';
+// Sản phẩm đang TẮT tải âm thanh/video (UPLOAD_EXTS). Bật lại CHỈ trong tiến trình test để vẫn kiểm đường lưu/cắt m3u8/phát media còn trong mã.
+const CC = require(R + 'config/codeConfig');
+require('assert').ok(!CC.UPLOAD_EXTS.image.some((e) => CC.ASSET_EXTS.audio.includes(e) || CC.ASSET_EXTS.video.includes(e)), 'mặc định phải chặn tải âm thanh/video');
+CC.UPLOAD_EXTS.image = [...CC.ASSET_EXTS.image, ...CC.ASSET_EXTS.audio, ...CC.ASSET_EXTS.video];   // danh sách mediaService dùng để cho phép tải
 const assert = require('assert');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -287,7 +291,7 @@ async function uploadHls(dir, name, file, { batch = 3, stopAfter = null, uploadI
   await assert.rejects(ms.putSeg(UID, { dir: '', name: 'x.mp3', uploadId: 'a'.repeat(32), i: 0 }, Buffer.from('không phải ts')), /MPEG-TS/);
   await assert.rejects(ms.commit(UID, { dir: '', name: 'x.mp3', uploadId: 'b'.repeat(32), src: { size: MEDIA.DIRECT_MAX + 1 }, segs: [{ i: 0, dur: 1, plainSize: 188, sha: seg.sha, size: seg.size, receipt: 'f'.repeat(40) }], final: true }), /Biên nhận/);
   await assert.rejects(ms.init(UID, { dir: '', name: 'x.wav', size: MEDIA.DIRECT_MAX + 5 }), /chỉ cắt \(m3u8\) được/);
-  await assert.rejects(ms.init(UID, { dir: '', name: 'x.exe', size: 10 }), /Đuôi file/);
+  await assert.rejects(ms.init(UID, { dir: '', name: 'x.exe', size: 10 }), /Chỉ được tải ảnh lên/);
   await assert.rejects(ms.init(UID, { dir: '../..', name: 'x.png', size: 10 }), /Tên thư mục|không hợp lệ/);
   console.log('✔ chặn đoạn không phải TS, biên nhận giả, đuôi lạ (wav lớn), đuôi .exe, thoát thư mục');
 

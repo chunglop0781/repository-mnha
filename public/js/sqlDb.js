@@ -62,7 +62,7 @@
         });
         var schema = { v: 1, db: { v: st.v, tables: tables, indexes: st.indexes || {}, views: st.views || {}, seq: st.seq || {} } };
         var routines = 0;
-        ['triggers', 'procs', 'funcs', 'events', 'users', 'dbs'].forEach(function (x) { var n = Object.keys(st[x] || {}).length; if (n) { schema.db[x] = st[x]; routines += n; } });
+        ['triggers', 'procs', 'funcs', 'events', 'users', 'dbs', 'tsql'].forEach(function (x) { var n = x === 'tsql' ? Object.keys(st[x] || {}).reduce(function (a, k) { return a + Object.keys(st[x][k]).length; }, 0) : Object.keys(st[x] || {}).length; if (n) { schema.db[x] = st[x]; routines += n; } });
         var ov = Array.isArray(st.overrides) ? st.overrides.filter(function (x) { return typeof x === 'string'; }) : [];   // database mẫu đã được chép nguyên sang database này
         if (ov.length) schema.db.overrides = ov;
         return { schema: schema, csv: csv, empty: !keys.length && !Object.keys(st.views || {}).length && !routines && !ov.length };
@@ -80,7 +80,7 @@
             tables[k] = t;
         });
         var out = { v: d.v, tables: tables, indexes: d.indexes || {}, views: d.views || {}, seq: d.seq || {} };
-        ['triggers', 'procs', 'funcs', 'events', 'users', 'dbs'].forEach(function (x) { if (d[x]) out[x] = d[x]; });
+        ['triggers', 'procs', 'funcs', 'events', 'users', 'dbs', 'tsql'].forEach(function (x) { if (d[x]) out[x] = d[x]; });
         if (Array.isArray(d.overrides) && d.overrides.length) out.overrides = d.overrides;
         return JSON.stringify(out);
     }

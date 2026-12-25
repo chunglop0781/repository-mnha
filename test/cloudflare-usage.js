@@ -10,6 +10,30 @@ const crypto = require('crypto');
 const http = require('http');
 const { resolveObjectURL } = require('buffer');
 
+// ---------------- MongoDB giả (usage.flush ghi vào đây, archive() mới chốt sang GitHub) ----------------
+const tables = {};
+const match = (d, f) => Object.entries(f).every(([k, v]) => (v && typeof v === 'object'
+    ? Object.entries(v).every(([op, x]) => (op === '$in' ? x.includes(d[k]) : op === '$lt' ? d[k] < x : op === '$lte' ? (d[k] || 0) <= x : d[k] >= x))
+    : d[k] === v));
+function collection(name) {
+    const docs = tables[name] || (tables[name] = []);
+    const updateOne = async (f, u, o = {}) => {
+        let d = docs.find((x) => match(x, f));
+        if (!d) { if (!o.upsert) return; if (docs.some((x) => x._id === f._id)) throw Object.assign(new Error('dup'), { code: 11000 }); d = { _id: f._id }; docs.push(d); }
+        for (const [k, v] of Object.entries(u.$inc || {})) d[k] = (d[k] || 0) + v;
+        Object.assign(d, u.$set || {});
+    };
+    return {
+        updateOne,
+        findOne: async (f) => docs.find((x) => match(x, f)) || null,
+        find: (f) => ({ toArray: async () => docs.filter((x) => match(x, f)).map((x) => ({ ...x })) }),
+        bulkWrite: async (ops) => { for (const op of ops) await updateOne(op.updateOne.filter, op.updateOne.update); },
+        deleteMany: async (f) => { for (let i = docs.length - 1; i >= 0; i--) if (match(docs[i], f)) docs.splice(i, 1); }
+    };
+}
+const mg = require.resolve('mongoose', { paths: [R] });
+require.cache[mg] = { id: mg, filename: mg, loaded: true, exports: { connection: { readyState: 1, collection } } };
+
 // ---------------- GitHub giả (repo chính + repo dự phòng qua createClient) ----------------
 function store() {
     const files = new Map(), blobs = new Map();
@@ -161,16 +185,24 @@ t('đếm GB: ghi/đọc R2 + ghi dự phòng → lưu theo tuần, cloudSummary
     await cloudflare.fallbackWriteBinary(fbSt, 'u/1/c.bin', crypto.randomBytes(700));
     const r = await usage.flush({ force: true });
     assert(r.ok, 'flush: ' + JSON.stringify(r));
-    const wk = JSON.parse(main.blobs.get(main.files.get(usage.weekPath(usage.weekNo(Date.now())))).toString());
-    const row = Object.values(wk.nodes)[0].days[new Date().toISOString().slice(0, 10)];
-    assert.strictEqual(row.cfUp, 3500); assert.strictEqual(row.cfDown, 1000); assert.strictEqual(row.fbUp, 700);
-    assert(row.cfReq >= 3);
+    assert.strictEqual(r.storage, 'mongodb');
     const cs = await usage.cloudSummary();
     assert.strictEqual(cs.today.cfUp, 3500); assert.strictEqual(cs.week.cfUp, 3500); assert.strictEqual(cs.all.cfUp, 3500);
     assert.strictEqual(cs.days30.cfDown, 1000); assert.strictEqual(cs.all.fbUp, 700);
     assert.strictEqual(cs.days.length, 7); assert.strictEqual(cs.days.find((d) => d.today).cfUp, 3500);
     // flush lần 2 không nhân đôi
     await usage.flush({ force: true });
+    assert.strictEqual((await usage.cloudSummary()).all.cfUp, 3500);
+    // chốt ngày: ngày đã qua chuyển từ MongoDB sang file tuần GitHub, tổng không đổi
+    const yesterday = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+    for (const c of Object.values(tables)) for (const d of c) if (d.day) d.day = yesterday;
+    const ar = await usage.archive();
+    assert(ar.ok && ar.archivedDocs === 1, 'archive: ' + JSON.stringify(ar));
+    const wk = JSON.parse(main.blobs.get(main.files.get(usage.weekPath(usage.weekNo(Date.parse(yesterday))))).toString());
+    const row = Object.values(wk.nodes)[0].days[yesterday];
+    assert.strictEqual(row.cfUp, 3500); assert.strictEqual(row.cfDown, 1000); assert.strictEqual(row.fbUp, 700);
+    assert(row.cfReq >= 3);
+    assert.strictEqual(Object.values(tables).flat().filter((d) => d.day).length, 0, 'đã chốt thì xoá khỏi MongoDB');
     assert.strictEqual((await usage.cloudSummary()).all.cfUp, 3500);
     // GB làm tròn 2 số lẻ
     assert.strictEqual(usage.bytesToGb(5 * 1024 ** 3 + 512 * 1024 ** 2), 5.5);

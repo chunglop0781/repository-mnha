@@ -33,6 +33,11 @@ const fakeGh = {
 const gp = require.resolve(R + 'services/githubService.js');
 require.cache[gp] = { id: gp, filename: gp, loaded: true, exports: fakeGh };
 
+// Dạng Word đang gỡ khỏi web (không có LANGS.word, route chưa nối). Khai báo CHỈ trong tiến trình test để vẫn kiểm mã services/word.
+const CC = require(R + 'config/codeConfig');
+assert(!CC.LANGS.word, 'LANGS.word đã bật lại thì bỏ đoạn khai báo tạm này');
+CC.LANGS.word = { key: 'word', name: 'Word (DOCX)', runExt: 'docx', exts: ['docx'] };
+
 const { htmlToDocx } = require(R + 'services/word/htmlToDocx');
 const { convertDocx } = require(R + 'services/word/docxToHtml');
 const { readZip } = require(R + 'services/word/zip');
@@ -71,7 +76,7 @@ const SAMPLE = '<h1>Báo cáo tháng 10</h1>' +
     assert(/Courier/.test(back.html), 'phải giữ phông');
     assert(/<table/.test(back.html) && /colspan="2"/.test(back.html), 'phải giữ bảng + gộp cột');
     assert(/<img [^>]*src="data:image\/png;base64,/.test(back.html), 'phải giữ ảnh dạng data URI');
-    assert(/<ul>/.test(back.html) && /<ol>/.test(back.html), 'phải giữ danh sách');
+    assert(/<ul[ >]/.test(back.html) && /<ol[ >]/.test(back.html), 'phải giữ danh sách');   // <ul>/<ol> nay kèm style thụt lề
     assert(/word-pagebreak/.test(back.html), 'phải giữ ngắt trang');
     assert.strictEqual(back.page.size, 'A4');
     assert.strictEqual(back.page.margin, 'normal');
@@ -205,7 +210,7 @@ const SAMPLE = '<h1>Báo cáo tháng 10</h1>' +
     const up = await store.finishDocx('u1', { dir: '', file: 'Tai len.docx', uploadId: upId, parts: upParts });
     assert(up.ok && up.converted, 'phải chuyển .docx → HTML');
     const upRead = await store.readDoc('u1', '', 'Tai len.docx');
-    assert(/Tài liệu tải lên/.test(upRead.html) && /<strong>(?:<span[^>]*>)?đậm/.test(upRead.html) && /<li>(?:<p[^>]*>|<span[^>]*>)*A/.test(upRead.html), 'chuyển đúng nội dung');
+    assert(/Tài liệu tải lên/.test(upRead.html) && /<strong>(?:<span[^>]*>)?đậm/.test(upRead.html) && /<li[^>]*>(?:<p[^>]*>|<span[^>]*>)*A/.test(upRead.html), 'chuyển đúng nội dung');
     assert.strictEqual(upRead.meta.title, 'Tải lên');
     assert(files.has('u1/file-word/Tai len/anh-001-logo.png'), 'tải .docx lên cũng tách ảnh ra file riêng');
     assert(/anh-001-logo\.png/.test(upRead.html), 'mô tả ảnh trong .docx thành tên file');
@@ -228,7 +233,7 @@ const SAMPLE = '<h1>Báo cáo tháng 10</h1>' +
     try {
         const real = require('fs').readFileSync(require('path').join(__dirname, 'fixtures', 'real-style-list.docx'));
         const rh = convertDocx(real).html;
-        assert(/<ul><li>/.test(rh) && /<ol><li>/.test(rh), 'danh sách kiểu List Bullet/List Number phải thành <ul>/<ol>');
+        assert(/<ul[^>]*><li[^>]*>/.test(rh) && /<ol[^>]*><li[^>]*>/.test(rh), 'danh sách kiểu List Bullet/List Number phải thành <ul>/<ol>');
         assert(!/<(?:p|span)[^>]*>(?:<span[^>]*>)?<hr/.test(rh), 'ngắt trang không được nằm trong <p>/<span>');
     } catch (e) { if (e.code !== 'ENOENT') throw e; }
 

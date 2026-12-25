@@ -200,7 +200,14 @@
         if (a === 'SHOW' && b === 'TABLES') return { show: 'tables' };
         if (a === 'SHOW' && b === 'TRIGGERS') return { show: 'triggers' };
         if (a === 'SHOW' && (b === 'PROCEDURE' || b === 'FUNCTION') && up(t[2]) === 'STATUS') return { show: b === 'PROCEDURE' ? 'procs' : 'funcs' };
-        if (a === 'DESCRIBE' || a === 'DESC') return 'PRAGMA table_info ( ' + t[1] + ' )';
+        if (a === 'EXPLAIN' || a === 'DESCRIBE' || a === 'DESC') {
+            // EXPLAIN <câu lệnh> → kế hoạch thực thi (không chạy câu lệnh); EXPLAIN <bảng> = DESCRIBE
+            if (!/^(SELECT|WITH|INSERT|REPLACE|UPDATE|DELETE|FORMAT|ANALYZE|\()$/.test(b)) return 'PRAGMA table_info ( ' + t[1] + ' )';
+            var k = 1;
+            if (b === 'FORMAT' && t[2] === '=') k = 4;
+            if (b === 'ANALYZE') return 'EXPLAIN ' + join(t.slice(1));
+            return join(['EXPLAIN'].concat(t.slice(1, k), [translateOne(t.slice(k), schemas)]));
+        }
         if (a === 'ALTER') t = alterTypes(t);
         if (a === 'INSERT' && b === 'IGNORE') t.splice(1, 1, 'OR', 'IGNORE');
         if (a === 'INSERT' || a === 'REPLACE') t = onDuplicate(t);
@@ -264,6 +271,7 @@
     // câu lệnh cần một database đang được chọn?
     function needsDb(t) {
         var a = up(t[0]), b = up(t[1]), i;
+        if (a === 'EXPLAIN') { var k = b === 'FORMAT' ? 4 : 1; return needsDb(t.slice(k)); }
         if (a === 'SELECT' || a === 'WITH') { for (i = 0; i < t.length; i++) if (up(t[i]) === 'FROM' && t[i + 2] !== '.') return true; return false; }
         if (/^(INSERT|REPLACE|UPDATE|DELETE|TRUNCATE|DESCRIBE|DESC|RENAME)$/.test(a)) return t.indexOf('.') < 0;
         if (a === 'SHOW' && /^(TABLES|COLUMNS|INDEX|CREATE|TRIGGERS)$/.test(b)) return true;
@@ -579,6 +587,23 @@
         } finally { db.close(); }
     }
 
+
+    // ───── SQL Server (SSMS / T-SQL): thông dịch ở tsqlEngine.js, truy vấn chạy trên SQLite (WASM) ─────
+    function runMssql(SQL, src, emit, log) {
+        var reg = dbRegistry();
+        var errors = root.TSql.run(SQL, src, {
+            emit: emit,
+            log: function (t, kind) { if (log) log(t, kind); },
+            db: DEFAULT_DB,
+            use: function (n) { if (!reg.has(n)) reg.store[n.toLowerCase()] = n; },
+            create: function (n) { reg.store[n.toLowerCase()] = n; },
+            drop: function (n) { reg.store[n.toLowerCase()] = 0; },
+            hasDb: function (n) { n = String(n); return n.toLowerCase() === 'master' || !!reg.has(n); },
+            databases: function () { return reg.names(); }
+        });
+        return errors;
+    }
+
     // cùng dạng gọi với SourceJs.run
     function run(engine, opts) {
         var start, count = 0;
@@ -589,9 +614,17 @@
             opts.done({ ok: !err, error: err || null, durationMs: performance.now() - start });
         }
         function go(fn) { start = performance.now(); try { fn(); } catch (e) { return done(e.message || String(e)); } done(); }
+        if (engine === 'mssql') return loadSqlite().then(function (SQL) {
+            // lỗi của từng lô đã được in ra; các lô sau GO vẫn chạy như SSMS
+            start = performance.now();
+            var errors;
+            try { errors = runMssql(SQL, opts.source, emit, opts.log); } catch (e) { return done(e.message || String(e)); }
+            if (!errors.length) return done();
+            opts.done({ ok: false, error: errors[0], durationMs: performance.now() - start });
+        }, function (e) { start = performance.now(); done(e.message); });
         if (engine !== 'sqlite') return go(function () { runMysql(opts.source, emit); });
         loadSqlite().then(function (SQL) { go(function () { runSqlite(SQL, opts.source, emit); }); }, function (e) { start = performance.now(); done(e.message); });
     }
 
-    root.SqlEngines = { run: run, translate: translate, statements: statements, runSqlite: runSqlite };
+    root.SqlEngines = { run: run, translate: translate, statements: statements, runSqlite: runSqlite, runMssql: runMssql };
 })(typeof window !== 'undefined' ? window : globalThis);
