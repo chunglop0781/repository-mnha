@@ -37,5 +37,59 @@ const initSqlJs = require(R + 'vendor/sqljs/sql-wasm.js');
   assert.ok(/^Msg 50001/.test(r.errors[0]) && !r.out.length, String(r.errors));
   r = run("select ltrim('a' from 'ab')");
   assert.ok(/^Msg 156/.test(r.errors[0]), String(r.errors));
+  // script do SSMS "Generate Scripts" sinh ra: WITH (PAD_INDEX = …) ON [PRIMARY], ALTER TABLE … WITH CHECK ADD CONSTRAINT, CHECK CONSTRAINT
+  saved = null;
+  r = run(require('fs').readFileSync(__dirname + '/fixtures/ssms-qlsinhvien.sql', 'utf8'));
+  assert.deepStrictEqual(r.errors, []);
+  ok('select count(*) from DMKhoa; select count(*) from DMMonHoc; select count(*) from DSSinhVien; select count(*) from KetQua', [[[4]], [[5]], [[12]], [[18]]]);
+  const bad = (src, num) => { const x = run(src); assert.ok(x.errors.length && x.errors[0].startsWith('Msg ' + num + ','), src + ' → ' + x.errors[0]); };
+  bad("insert KetQua values ('Z99', '01', 1, 5)", 547);                 // khoá ngoại còn hiệu lực sau khi lưu / mở lại
+  bad("delete DMKhoa where MaKhoa = 'TH'", 547);
+  bad("insert DMKhoa values ('TH', N'trùng')", 2627);
+  bad("alter table DSSinhVien add constraint DMKhoa_MaKhoa_fk check (HocBong >= 0)", 2714);
+  bad('alter table DSSinhVien add constraint ck check (HocBong > 100000)', 547);
+  ok('alter table DSSinhVien add constraint ck_hb check (HocBong >= 0), constraint df_ns default (N\'Hà Nội\') for NoiSinh', []);
+  bad("update DSSinhVien set HocBong = -1 where MaSV = 'A01'", 547);
+  ok("insert DSSinhVien (MaSV, HoSV, TenSV, NgaySinh) values ('C01', N'Lý', N'An', '2005-01-01'); select NoiSinh from DSSinhVien where MaSV = 'C01'", [[['Hà Nội']]]);
+  ok("alter table DSSinhVien drop constraint ck_hb, df_ns; update DSSinhVien set HocBong = -1 where MaSV = 'C01'; select count(*) from DSSinhVien", [[[13]]]);
+  bad('alter table DSSinhVien drop constraint ck_hb', 3728);
+  ok('alter table KetQua drop constraint KetQua_MaSV_fk; insert KetQua values (\'Z99\', \'01\', 1, 5); select count(*) from KetQua', [[[19]]]);
+  bad('alter table KetQua add constraint KetQua_MaSV_fk foreign key (MaSV) references DSSinhVien(MaSV)', 547);
+  ok("alter table KetQua with nocheck add constraint KetQua_MaSV_fk foreign key (MaSV) references DSSinhVien(MaSV) on delete cascade", []);
+  // khoá chính / UNIQUE thêm sau, cột IDENTITY kèm CONSTRAINT khoá chính, index có WITH (…) ON [PRIMARY]
+  saved = null;
+  ok(`CREATE TABLE [dbo].[p]([id] [int] IDENTITY(1,1) NOT NULL, [ten] [nvarchar](max) COLLATE Vietnamese_CI_AS NULL,
+       CONSTRAINT [PK_p] PRIMARY KEY CLUSTERED ([id] ASC) WITH (PAD_INDEX = OFF) ON [PRIMARY]) ON [PRIMARY] TEXTIMAGE_ON [PRIMARY]
+      GO
+      create table k(ma char(2) not null, ten nvarchar(10), n int null)
+      insert k values ('a', N'x', 1)
+      alter table k add constraint pk_k primary key (ma)
+      alter table k add constraint uq_k unique nonclustered (ten) with (fillfactor = 80) on [primary]
+      CREATE NONCLUSTERED INDEX [ix] ON [dbo].[k] ([n] ASC) WITH (PAD_INDEX = OFF) ON [PRIMARY]
+      insert p(ten) values (N'y'); select id, ten from p; select * from k`, [[[1, 'y']], [['a', 'x', 1]]]);
+  bad("insert k values ('a', N'z', 2)", 2627);
+  bad("insert k values ('b', N'x', 2)", 2627);
+  bad('alter table k add primary key (ma)', 1779);
+  bad('alter table k add constraint pk2 primary key (n)', 1779);
+  ok("alter table k drop constraint pk_k; alter table k drop constraint uq_k; insert k values ('a', N'x', 2); select count(*) from k", [[[2]]]);
+  bad('alter table k add primary key (ma)', 2627);
+  // không có ';': lệnh đứng sau CREATE TABLE / ALTER TABLE / INSERT không được bị nuốt mất
+  saved = null;
+  ok(`create table m(id int identity primary key, ten nvarchar(9))
+      insert m(ten) values (N'a')
+      select ten from m
+      alter table m add n int
+      update m set n = 1
+      alter table m
+        add constraint ck_m check (n > 0)
+      alter table m
+        drop constraint ck_m
+      create table c(id int primary key, m int)
+      alter table c add constraint fk_c foreign key (m) references m(id)
+        on delete
+        set null
+      insert c values (1, 1)
+      delete m
+      select id, m from c`, [[['a']], [[1, null]]]);
   console.log('sql-mssql: đạt');
 })().catch((e) => { console.error(e); process.exit(1); });

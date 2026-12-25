@@ -118,9 +118,22 @@
             if (JOINERS.test(prev)) return false;
             if (/^(DECLARE|PRINT|USE|WHILE|EXEC|THROW)$/.test(w)) return true;
             if (w === 'IF') return peek(1).u !== 'EXISTS';
+            // CREATE TABLE (…) / ALTER TABLE … ADD … đã đủ → lệnh ở dòng sau (không có ';') là lệnh mới
+            if (ddlDone(t) && /^(SELECT|INSERT|UPDATE|DELETE|CREATE|DROP|ALTER|SET)$/.test(w)) return !(w === 'SET' && /^(NULL|DEFAULT)$/.test(peek(1).u));
+            // INSERT … VALUES (…) đã đủ → SELECT ở dòng sau là lệnh mới
+            if (w === 'SELECT' && a === 'INSERT' && prev === ')' && find(t, 'VALUES') >= 0) return true;
             if (w === 'SELECT') return /^(SELECT|PRINT|SET|DECLARE|USE|DELETE|UPDATE)$/.test(a) && !(a === 'DECLARE' && find(t, 'CURSOR') >= 0 && prev === 'FOR');
             if (w === 'SET') return !/^(UPDATE|ALTER|MERGE|WITH)$/.test(a);
             if (/^(INSERT|UPDATE|DELETE|CREATE|DROP|ALTER)$/.test(w)) return !/^(MERGE|GRANT|CREATE|ALTER|WITH|DENY|REVOKE)$/.test(a);
+            return false;
+        }
+        function ddlDone(t) {
+            var a = U(t[0]);
+            if (a === 'CREATE' && find(t, 'INDEX') > 0) return t.indexOf('(') > 0;
+            if (U(t[1]) !== 'TABLE') return false;
+            if (a === 'CREATE') return find(t, 'AS') < 0 && t[t.length - 1] !== 'TABLE' && t.indexOf('(') > 0;
+            if (a !== 'ALTER') return false;
+            for (var i = 3; i < t.length - 1; i++) if (/^(ADD|DROP|ALTER|CHECK|NOCHECK|ENABLE|DISABLE|SWITCH|REBUILD)$/.test(U(t[i]))) return true;
             return false;
         }
         return { list: list };
@@ -216,6 +229,7 @@
     function register(db) {
         function fn(name, f, variadic) { if (variadic) Object.defineProperty(f, 'length', { value: -1 }); db.create_function(name, f); }
         function nul(f) { return function (a) { return a === null ? null : f(a); }; }
+        fn('fulltextserviceproperty', function () { return 0; }, true);      // script SSMS xuất kèm database có gọi hàm này
         fn('upper', nul(function (a) { return String(a).toUpperCase(); }));
         fn('lower', nul(function (a) { return String(a).toLowerCase(); }));
         fn('ts_len', nul(function (a) { return String(a).replace(/ +$/, '').length; }));
@@ -548,8 +562,32 @@
         }
 
         // ── CREATE TABLE ──
+        // Bỏ các tuỳ chọn lưu trữ mà SSMS tự sinh khi "Generate Scripts": WITH (PAD_INDEX = OFF, …), ON [PRIMARY], TEXTIMAGE_ON,
+        // FILLFACTOR, NOT FOR REPLICATION, COLLATE <collation của SQL Server>. ON DELETE / ON UPDATE của khoá ngoại được giữ.
+        function storage(d) {
+            var out = [];
+            for (var i = 0; i < d.length; i++) {
+                var u = U(d[i]);
+                if (u === 'WITH' && d[i + 1] === '(') { i = close(d, i + 1); continue; }
+                if ((u === 'ON' && !/^(DELETE|UPDATE)$/.test(U(d[i + 1]))) || u === 'TEXTIMAGE_ON' || u === 'FILESTREAM_ON') { i++; if (d[i + 1] === '(') i = close(d, i + 1); continue; }
+                if (u === 'FILLFACTOR' && d[i + 1] === '=') { i += 2; continue; }
+                if (u === 'NOT' && U(d[i + 1]) === 'FOR' && U(d[i + 2]) === 'REPLICATION') { i += 2; continue; }
+                if (u === 'COLLATE' && /_(CI|CS|AI|AS|BIN2?|UTF8|SC)(_|$)/i.test(bare(d[i + 1]))) { i++; continue; }
+                out.push(d[i]);
+            }
+            return out;
+        }
+        function keyColumns(d) {      // PRIMARY KEY (a ASC, b) → ['a', 'b']
+            var at = d.indexOf('(');
+            return at < 0 ? [] : split(d.slice(at + 1, close(d, at))).map(function (x) { return low(x[0]); });
+        }
         function columnDefs(defs, vars) {
-            return split(defs).map(function (d) {
+            var list = split(defs).map(storage);
+            var identity = list.filter(function (d) { return d.some(function (x) { return U(x) === 'IDENTITY'; }); }).map(function (d) { return low(d[0]); });
+            return list.filter(function (d) {      // cột IDENTITY đã là PRIMARY KEY trong SQLite: bỏ ràng buộc khoá chính trùng
+                var k = U(d[0]) === 'CONSTRAINT' ? 2 : 0;
+                return !(U(d[k]) === 'PRIMARY' && identity.length && keyColumns(d).join() === identity.join());
+            }).map(function (d) {
                 var head = U(d[0]) === 'CONSTRAINT' ? U(d[2]) : U(d[0]);
                 var clean = d.filter(function (x) { return !/^(CLUSTERED|NONCLUSTERED|ROWGUIDCOL|SPARSE)$/i.test(x); });
                 if (/^(PRIMARY|UNIQUE|FOREIGN|CHECK)$/.test(head)) return join(names(clean));
@@ -586,6 +624,163 @@
                 var n = q(c[1]);
                 db.run('UPDATE ' + q(table) + ' SET ' + n + ' = substr(' + n + ',1,4) || \'-\' || substr(' + n + ',5,2) || \'-\' || substr(' + n + ',7,2) WHERE length(' + n + ") = 8 AND " + n + " NOT GLOB '*[^0-9]*'");
             });
+        }
+
+        // ── ALTER TABLE … ADD / DROP CONSTRAINT ──
+        // SQLite không có lệnh này: sửa câu CREATE TABLE đã lưu (CHECK, FOREIGN KEY, DEFAULT), tạo index (UNIQUE) hoặc dựng lại bảng (PRIMARY KEY).
+        var SQLTOK = /'(?:''|[^'])*'|"(?:""|[^"])*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?\*\/|[\w$\u0080-\uffff]+|\S/g;
+        function tableInfo(name) {
+            var found = null;
+            ['sqlite_master', 'sqlite_temp_master'].forEach(function (m) {
+                if (found) return;
+                var r = all('SELECT name, sql FROM ' + m + " WHERE type = 'table' AND lower(name) = lower(" + lit(bare(name)) + ')').values[0];
+                if (r) found = { master: m, name: r[0], sql: r[1] };
+            });
+            if (!found) throw err(4902, 'Cannot find the object "' + bare(name) + '" because it does not exist or you do not have permissions.');
+            return found;
+        }
+        // tách câu CREATE TABLE thành { head, defs: [văn bản từng cột / ràng buộc], tail }
+        function parts(sql) {
+            var re = new RegExp(SQLTOK.source, 'g'), m, d = 0, open = -1, from = 0, defs = [];
+            while ((m = re.exec(sql))) {
+                if (m[0] === '(') { if (!d++ && open < 0) { open = m.index; from = m.index + 1; } }
+                else if (m[0] === ')') { if (!--d) { defs.push(sql.slice(from, m.index).trim()); return { head: sql.slice(0, open), defs: defs, tail: sql.slice(m.index + 1) }; } }
+                else if (m[0] === ',' && d === 1) { defs.push(sql.slice(from, m.index).trim()); from = m.index + 1; }
+            }
+            throw err(102, 'Không đọc được định nghĩa bảng.');
+        }
+        function build(p) { return p.head + '(' + p.defs.join(', ') + ')' + p.tail; }
+        function words(text) { return text.match(new RegExp(SQLTOK.source, 'g')) || []; }
+        function rewrite(info, sql) {
+            db.run('PRAGMA writable_schema = ON');
+            try { db.run('UPDATE ' + info.master + " SET sql = ? WHERE type = 'table' AND name = ?", [sql, info.name]); }
+            finally { db.run('PRAGMA writable_schema = RESET'); }
+        }
+        function rebuild(info, sql) {      // đổi khoá chính / UNIQUE: tạo lại bảng rồi chép dữ liệu (giữ index và trigger)
+            var extra = all('SELECT sql FROM ' + info.master + " WHERE type IN ('index', 'trigger') AND tbl_name = " + lit(info.name) + ' AND sql IS NOT NULL').values;
+            var cols = all('PRAGMA table_info(' + q(info.name) + ')').values.map(function (c) { return q(c[1]); }).join(', ');
+            db.run('PRAGMA foreign_keys = OFF'); db.run('PRAGMA legacy_alter_table = ON'); db.run('SAVEPOINT ts_rebuild');
+            try {
+                db.run('ALTER TABLE ' + q(info.name) + ' RENAME TO ts_old');
+                db.run(info.master === 'sqlite_temp_master' ? sql.replace(/^CREATE\s+TABLE/i, 'CREATE TEMP TABLE') : sql);
+                db.run('INSERT INTO ' + q(info.name) + ' (' + cols + ') SELECT ' + cols + ' FROM ts_old');
+                db.run('DROP TABLE ts_old');
+                extra.forEach(function (x) { db.run(x[0]); });
+                db.run('RELEASE ts_rebuild');
+            } catch (e) { db.run('ROLLBACK TO ts_rebuild'); db.run('RELEASE ts_rebuild'); throw e; }
+            finally { db.run('PRAGMA legacy_alter_table = OFF'); db.run('PRAGMA foreign_keys = ON'); }
+        }
+        function addConstraint(table, name, d, nocheck, vars) {
+            var info = tableInfo(table), p = parts(info.sql), head = U(d[0]), label = name ? 'CONSTRAINT ' + q(bare(name)) + ' ' : '';
+            var columns = all('PRAGMA table_info(' + q(info.name) + ')').values;
+            var shown = name ? bare(name) : head;
+            if (name && constraintAt(info, bare(name))) throw err(2714, "There is already an object named '" + bare(name) + "' in the database.");
+            function need(cols) { cols.forEach(function (c) { if (!columns.some(function (x) { return low(x[1]) === c; })) throw err(1911, "Column name '" + c + "' does not exist in the target table or view."); }); }
+            if (head === 'PRIMARY') {
+                var pk = keyColumns(d); need(pk);
+                if (columns.some(function (c) { return c[5]; })) throw err(1779, "Table '" + info.name + "' already has a primary key defined on it.");
+                pk.forEach(function (c) { columns.forEach(function (x) { if (low(x[1]) === c && !x[3]) throw err(8111, "Cannot define PRIMARY KEY constraint on nullable column in table '" + info.name + "'."); }); });
+                p.defs.push(label + 'PRIMARY KEY (' + pk.map(q).join(', ') + ')');
+                return rebuild(info, build(p));
+            }
+            if (head === 'UNIQUE') {
+                var un = keyColumns(d); need(un);
+                var ix = name ? bare(name) : 'UQ_' + info.name + '_' + un.join('_');
+                return db.run('CREATE UNIQUE INDEX ' + (info.master === 'sqlite_temp_master' ? 'temp.' : '') + q(ix) + ' ON ' + q(info.name) + ' (' + un.map(q).join(', ') + ')');
+            }
+            if (head === 'DEFAULT') {
+                var f = find(d, 'FOR'); if (f < 0) throw err(102, "Incorrect syntax near 'DEFAULT'.");
+                var col = low(d[f + 1]); need([col]);
+                var ex = d.slice(1, f), fnName = U(join(ex).replace(/[() ]/g, ''));
+                var value = /^(GETDATE|SYSDATETIME|CURRENT_TIMESTAMP)$/.test(fnName) ? "(datetime('now','localtime'))" : '(' + join(rw(ex, vars)) + ')';
+                var at = -1;
+                p.defs.forEach(function (def, n) { if (low(words(def)[0]) === col) at = n; });
+                if (words(p.defs[at]).some(function (w) { return U(w) === 'DEFAULT'; })) throw err(1781, 'Column already has a DEFAULT bound to it.');
+                p.defs[at] += ' ' + label + 'DEFAULT ' + value;
+                return rewrite(info, build(p));
+            }
+            var text;
+            if (head === 'FOREIGN') {
+                need(keyColumns(d));
+                var r = find(d, 'REFERENCES'); if (r < 0) throw err(102, "Incorrect syntax near 'FOREIGN'.");
+                var parent = tableInfo(d[r + 1]);
+                text = label + join(names(d));
+                p.defs.push(text); rewrite(info, build(p));
+                var bad;
+                try { bad = !nocheck && all('PRAGMA foreign_key_check(' + q(info.name) + ')').values.some(function (v) { return low(v[2]) === low(parent.name); }); }
+                catch (e) {
+                    rewrite(info, info.sql);
+                    throw err(1776, "There are no primary or candidate keys in the referenced table '" + parent.name + "' that match the referencing column list in the foreign key '" + shown + "'.");
+                }
+                if (bad) { rewrite(info, info.sql); throw err(547, 'The ALTER TABLE statement conflicted with the FOREIGN KEY constraint "' + shown + '".'); }
+                return;
+            }
+            var open = d.indexOf('('), expr = join(rw(d.slice(open, close(d, open) + 1), vars));
+            p.defs.push(label + 'CHECK ' + expr);
+            if (!nocheck && all('SELECT 1 FROM ' + q(info.name) + ' WHERE NOT ' + expr + ' LIMIT 1').values.length) throw err(547, 'The ALTER TABLE statement conflicted with the CHECK constraint "' + shown + '".');
+            rewrite(info, build(p));
+        }
+        // tìm ràng buộc đặt tên trong câu CREATE TABLE
+        function constraintAt(info, name) {
+            var p = parts(info.sql), hit = null;
+            p.defs.forEach(function (def, n) {
+                var w = words(def);
+                for (var i = 0; i < w.length - 1; i++) if (U(w[i]) === 'CONSTRAINT' && low(w[i + 1]) === low(name)) hit = { p: p, def: n, word: w[i], name: w[i + 1], whole: i === 0, kind: U(w[i + 2]) };
+            });
+            return hit;
+        }
+        function dropConstraint(table, name, ifExists) {
+            var info = tableInfo(table), hit = constraintAt(info, name);
+            if (!hit) {
+                var ix = all('SELECT name FROM ' + info.master + " WHERE type = 'index' AND tbl_name = " + lit(info.name) + ' AND lower(name) = lower(' + lit(name) + ')').values[0];
+                if (ix) return db.run('DROP INDEX ' + q(ix[0]));
+                if (ifExists) return;
+                throw err(3728, "'" + name + "' is not a constraint.");
+            }
+            if (hit.whole) hit.p.defs.splice(hit.def, 1);
+            else {      // ràng buộc nằm trong định nghĩa cột: cắt từ CONSTRAINT đến hết mệnh đề
+                var def = hit.p.defs[hit.def], at = def.search(new RegExp('\\bCONSTRAINT\\s+["\\[`]?' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'));
+                var rest = def.slice(at), next = /\s(CONSTRAINT|NOT\s+NULL|NULL|REFERENCES|CHECK|UNIQUE|PRIMARY|DEFAULT)\b/ig, n, cut = rest.length;
+                var skip = rest.search(/\b(DEFAULT|CHECK|REFERENCES|UNIQUE|PRIMARY)\b/i);
+                next.lastIndex = skip + 7;
+                if ((n = next.exec(rest))) cut = n.index;
+                hit.p.defs[hit.def] = (def.slice(0, at) + rest.slice(cut)).trim();
+            }
+            var sql = build(hit.p);
+            if (hit.kind === 'PRIMARY' || hit.kind === 'UNIQUE') rebuild(info, sql); else rewrite(info, sql);
+        }
+        function alterTable(t, vars) {
+            var w = names(t), table = w[2], i = 3, nocheck = false;
+            if (U(w[i]) === 'WITH') { nocheck = U(w[i + 1]) === 'NOCHECK'; i += 2; }
+            var verb = U(w[i]);
+            if ((verb === 'CHECK' || verb === 'NOCHECK') && U(w[i + 1]) === 'CONSTRAINT') {
+                tableInfo(table);
+                if (verb === 'NOCHECK') io.log('NOCHECK CONSTRAINT: chế độ mô phỏng vẫn giữ ràng buộc.\n');
+                return;
+            }
+            if (verb === 'ADD') {
+                split(w.slice(i + 1)).forEach(function (item) {
+                    item = storage(item);
+                    var name = null;
+                    if (U(item[0]) === 'CONSTRAINT') { name = item[1]; item = item.slice(2); }
+                    if (/^(PRIMARY|UNIQUE|FOREIGN|CHECK|DEFAULT)$/.test(U(item[0]))) addConstraint(table, name, item.filter(function (x) { return !/^(CLUSTERED|NONCLUSTERED)$/i.test(x); }), nocheck, vars);
+                    else db.run('ALTER TABLE ' + q(tableInfo(table).name) + ' ADD ' + columnDefs(item, vars));
+                });
+                return;
+            }
+            if (verb === 'DROP') {
+                var kind = U(w[i + 1]) === 'COLUMN' ? 'COLUMN' : 'CONSTRAINT', j = i + 1;
+                if (U(w[j]) === kind) j++;
+                var ifx = U(w[j]) === 'IF'; if (ifx) j += 2;
+                split(w.slice(j)).forEach(function (x) {
+                    if (kind === 'CONSTRAINT') return dropConstraint(table, bare(x[0]), ifx);
+                    var info = tableInfo(table);
+                    if (ifx && !all('PRAGMA table_info(' + q(info.name) + ')').values.some(function (c) { return low(c[1]) === low(x[0]); })) return;
+                    db.run('ALTER TABLE ' + q(info.name) + ' DROP COLUMN ' + q(bare(x[0])));
+                });
+                return;
+            }
+            db.run(join(rw(t, vars)));
         }
 
         // ── DML + trigger AFTER ──
@@ -839,6 +1034,8 @@
             if (a === 'CREATE') {
                 var w = names(t).filter(function (x) { return !/^(CLUSTERED|NONCLUSTERED)$/i.test(x); }), inc2 = find(w, 'INCLUDE');
                 if (inc2 >= 0) w.splice(inc2, close(w, inc2 + 1) - inc2 + 1);
+                var paren = w.indexOf('(');
+                if (U(w[1]) !== 'TABLE' && find(w, 'INDEX') >= 0 && paren > 0) { var end = close(w, paren); w = w.slice(0, end + 1).concat(storage(w.slice(end + 1))); }
                 db.run(join(w)); return;
             }
             if (a === 'DROP') {
@@ -854,7 +1051,7 @@
                 });
                 return;
             }
-            if (a === 'ALTER' && b === 'TABLE') { db.run(join(rw(t, vars))); return; }
+            if (a === 'ALTER' && b === 'TABLE') return alterTable(t, vars);
             if (a === 'ALTER' && b === 'INDEX' || a === 'UPDATE' && b === 'STATISTICS') { io.log(a + ' ' + b + ': không cần trong chế độ mô phỏng.\n'); return; }
             if (a === 'SELECT' && t[1] && t[1][0] === '@' && t[2] === '=') {
                 var items = split(t.slice(1, find(t, 'FROM') < 0 ? t.length : find(t, 'FROM'))), tail = find(t, 'FROM') < 0 ? [] : t.slice(find(t, 'FROM'));
