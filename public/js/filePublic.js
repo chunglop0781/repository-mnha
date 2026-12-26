@@ -64,6 +64,7 @@
                 var o = document.createElement('a'); o.className = 'btn'; o.href = url; o.target = '_blank'; o.rel = 'noopener'; o.textContent = 'Mở PDF toàn màn hình'; o.style.cssText = 'display:inline-block;margin-bottom:10px';
                 view.insertBefore(o, f);
             }
+            if (window.PdfSlide) window.PdfSlide.attach(view, bl, { height: 'calc(100vh - 210px)' });   // PDF toàn trang ngang → thêm lựa chọn "PDF slide"
         }
     }
     if (pdfBtn) pdfBtn.onclick = function () {      // Tải PDF: hộp thoại In (chọn "Lưu dưới dạng PDF"), khổ giấy + lề đúng như file Word
