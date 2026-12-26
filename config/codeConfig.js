@@ -66,6 +66,11 @@ const LANGS = {
         exts: ['html', 'htm', 'css', 'js', 'json', 'svg', 'txt'], editorMode: 'html',
         assetExts: ASSET_EXTS,
         template: ['<!DOCTYPE html>', '<html lang="vi">', '<head>', '  <meta charset="UTF-8">', '  <meta name="viewport" content="width=device-width, initial-scale=1">', '  <title>Trang của tôi</title>', '  <!-- CSS riêng: tạo file style.css cùng thư mục rồi bỏ comment dòng dưới -->', '  <!-- <link rel="stylesheet" href="style.css"> -->', '  <style>', '    body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #f8fafc; color: #0f172a; }', '    h1 { color: #4f46e5; }', '  </style>', '</head>', '<body>', '  <h1>Xin chào, MNHA!</h1>', '  <p>Sửa code ở tab Code, bấm View để xem trang.</p>', '  <!-- Ảnh đã tải lên (cùng thư mục) nhúng như bình thường: -->', '  <!-- <img src="anh.png" alt="" width="300"> -->', '</body>', '</html>', ''].join('\n')
+    },
+    // Sơ đồ ER SQL: trang riêng /code/er-sql, chỉ mượn codeStore để lưu lên GitHub (disabled = ẩn khỏi trang soạn code chung)
+    'er-sql': {
+        key: 'er-sql', name: 'Sơ đồ ER SQL', disabled: true,
+        runExt: 'json', exts: ['sql', 'json'], editorMode: 'text', template: ''
     }
 };
 

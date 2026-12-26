@@ -1,0 +1,177 @@
+extends ../layout
+
+block content
+    link(rel="stylesheet", href="/css/er-sql.css")
+    - var base = "/code/er-sql"
+    - var parts = dir ? dir.split("/") : []
+
+    div(class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8", id="erSqlApp", data-dir=dir)
+        div(class="flex flex-wrap items-center justify-between gap-3")
+            div
+                a(href="/code", class="text-sm text-indigo-600 hover:underline inline-flex items-center gap-1")
+                    i(data-lucide="arrow-left", class="w-4 h-4")
+                    | Quay lại Lập trình & Công cụ
+                h1(class="mt-2 text-2xl font-bold text-gray-900 inline-flex items-center gap-2")
+                    i(data-lucide="network", class="w-6 h-6 text-indigo-600")
+                    | Vẽ sơ đồ ER SQL
+                p(class="mt-1 text-sm text-gray-500") Quản lý thư mục và file giống Lưu trữ file, nhưng <b>chỉ lưu sơ đồ SQL</b> (<code>.ersql.json</code> hoặc <code>.sql</code>).
+            div(class="flex flex-wrap gap-2")
+                button(type="button", id="btnToggleView", class="px-4 py-2 rounded-lg bg-white border border-gray-300 text-sm font-medium hover:bg-gray-50")
+                    | Chuyển sang Trình vẽ
+
+        div(id="erToast", class="mt-4 hidden rounded-xl px-4 py-2.5 text-sm font-medium")
+
+        //- ========== CHẾ ĐỘ 1: QUẢN LÝ FILE SƠ ĐỒ (như Lưu trữ file) ==========
+        section(id="erFileManager", class="mt-6")
+            nav(class="text-sm text-gray-600 flex flex-wrap items-center gap-1")
+                a(href=base, class="text-indigo-600 hover:underline font-mono") codes/er-sql
+                each p, i in parts
+                    span /
+                    a(href=base + "?dir=" + encodeURIComponent(parts.slice(0, i + 1).join("/")), class="text-indigo-600 hover:underline font-mono")= p
+
+            div(class="mt-4 flex flex-wrap gap-2.5")
+                button(type="button", id="btnNewDiagram", class="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 inline-flex items-center gap-1.5")
+                    i(data-lucide="plus", class="w-4 h-4")
+                    | Sơ đồ ER mới
+                button(type="button", id="btnNewFolder", class="px-4 py-2 rounded-lg bg-white border border-gray-300 text-sm font-medium hover:bg-gray-50 inline-flex items-center gap-1.5")
+                    i(data-lucide="folder-plus", class="w-4 h-4")
+                    | Thư mục mới
+                label(class="px-4 py-2 rounded-lg bg-white border border-emerald-300 text-emerald-700 text-sm font-medium hover:bg-emerald-50 inline-flex items-center gap-1.5 cursor-pointer", title="Chỉ nhận file .ersql.json hoặc .sql")
+                    i(data-lucide="upload", class="w-4 h-4")
+                    | Tải lên sơ đồ (.sql / .ersql.json)
+                    input(type="file", id="inputUploadSql", accept=".sql,.ersql.json,application/json,text/plain", class="hidden")
+                if dir
+                    button(type="button", id="btnRenFolder", class="px-4 py-2 rounded-lg bg-white border border-gray-300 text-sm font-medium hover:bg-gray-50") Đổi tên thư mục
+                    button(type="button", id="btnDelFolder", class="px-4 py-2 rounded-lg bg-white border border-red-300 text-red-600 text-sm font-medium hover:bg-red-50") Xoá thư mục này
+
+            div(class="mt-4 relative max-w-md")
+                i(data-lucide="search", class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2")
+                input(type="search", id="erSearch", placeholder="Tìm thư mục hoặc sơ đồ SQL...", autocomplete="off", class="w-full rounded-lg border border-gray-300 bg-white pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300")
+
+            div(class="mt-4 bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100", id="erFileList")
+                if dir
+                    - var up = parts.slice(0, -1).join("/")
+                    a(href=base + (up ? "?dir=" + encodeURIComponent(up) : ""), class="flex items-center gap-3 px-4 py-3 hover:bg-gray-50 text-gray-600")
+                        i(data-lucide="corner-left-up", class="w-4 h-4")
+                        | ..
+                each f in folders
+                    div(class="er-list-row flex items-center gap-3 px-4 py-3 hover:bg-gray-50", data-name=f)
+                        i(data-lucide="folder", class="w-4 h-4 text-amber-500 shrink-0")
+                        a(href=base + "?dir=" + encodeURIComponent((dir ? dir + "/" : "") + f), class="flex-1 font-medium text-gray-900 hover:text-indigo-600 truncate")= f
+                        button(type="button", class="text-xs text-gray-600 hover:underline", data-ren-folder=(dir ? dir + "/" : "") + f) Đổi tên
+                        button(type="button", class="text-xs text-red-600 hover:underline", data-del-folder=(dir ? dir + "/" : "") + f) Xoá
+                each f in files
+                    div(class="er-list-row flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-gray-50", data-name=f.name)
+                        span(class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium " + (f.kind === "sql" ? "bg-sky-50 text-sky-700" : "bg-indigo-50 text-indigo-700"))
+                            i(data-lucide=(f.kind === "sql" ? "database" : "network"), class="w-3.5 h-3.5")
+                            | #{f.kind === "sql" ? "SQL" : "ER SQL"}
+                        button(type="button", class="flex-1 min-w-[10rem] text-left font-medium text-gray-900 hover:text-indigo-600 truncate", data-open-file=f.name)= f.name
+                        button(type="button", class="text-xs text-indigo-600 hover:underline", data-open-file=f.name) Mở vẽ
+                        button(type="button", class="text-xs text-gray-600 hover:underline", data-ren-file=f.name) Đổi tên
+                        button(type="button", class="text-xs text-red-600 hover:underline", data-del-file=f.name) Xoá
+                if !folders.length && !files.length
+                    div(class="px-6 py-10 text-center text-sm text-gray-500")
+                        | Thư mục này chưa có sơ đồ SQL nào. Bấm <b>+ Sơ đồ ER mới</b> để bắt đầu vẽ hoặc <b>Tải lên sơ đồ (.sql / .ersql.json)</b>.
+
+        //- ========== CHẾ ĐỘ 2: TRÌNH VẼ SƠ ĐỒ ER SQL ==========
+        section(id="erEditorSection", class="mt-6 hidden")
+            div(class="bg-white border border-gray-200 rounded-2xl p-3 flex flex-wrap items-center gap-2")
+                input(type="text", id="erFileName", placeholder="ten-so-do.ersql.json", class="px-3 py-1.5 rounded-lg border border-gray-300 text-sm font-mono w-56 focus:outline-none focus:ring-2 focus:ring-indigo-300")
+                button(type="button", id="btnSaveDiagram", class="px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 inline-flex items-center gap-1")
+                    i(data-lucide="save", class="w-4 h-4")
+                    | Lưu sơ đồ
+                button(type="button", id="btnAddTable", class="px-3 py-1.5 rounded-lg bg-white border border-gray-300 text-sm font-medium hover:bg-gray-50") + Bảng
+                button(type="button", id="btnAddRel", class="px-3 py-1.5 rounded-lg bg-white border border-gray-300 text-sm font-medium hover:bg-gray-50") + Quan hệ
+                button(type="button", id="btnAutoLayout", class="px-3 py-1.5 rounded-lg bg-white border border-gray-300 text-sm font-medium hover:bg-gray-50") Tự sắp xếp
+                button(type="button", id="btnLoadSample", class="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-700 text-sm font-medium hover:bg-amber-50") Mẫu SV
+                button(type="button", id="btnImportDdl", class="px-3 py-1.5 rounded-lg bg-white border border-sky-300 text-sky-700 text-sm font-medium hover:bg-sky-50") Nhập SQL DDL
+                button(type="button", id="btnExportDdl", class="px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-700 text-sm font-medium hover:bg-emerald-50") Xuất SQL
+                button(type="button", id="btnDownloadJson", class="px-3 py-1.5 rounded-lg bg-white border border-gray-300 text-sm font-medium hover:bg-gray-50") Tải .ersql.json
+                button(type="button", id="btnBackToFiles", class="ml-auto px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 text-sm font-medium hover:bg-gray-200") Danh sách file
+
+            div(class="mt-4 er-workspace")
+                //- Bảng điều khiển bên trái: thuộc tính bảng / cột / quan hệ
+                aside(class="bg-white border border-gray-200 rounded-2xl p-4 flex flex-col gap-4 max-h-[75vh] overflow-y-auto")
+                    div
+                        h2(class="text-sm font-bold text-gray-900") Danh sách bảng
+                        ul(id="erSidebarTables", class="mt-2 space-y-1 text-sm")
+                    div(id="erInspector", class="border-t border-gray-100 pt-3 hidden")
+                        div(class="flex items-center justify-between gap-2")
+                            h3(class="text-sm font-bold text-gray-900") Chỉnh sửa bảng
+                            button(type="button", id="btnDeleteTable", class="text-xs text-red-600 hover:underline") Xoá bảng
+                        label(class="block mt-2 text-xs text-gray-600") Tên bảng
+                        input(type="text", id="inspTableName", class="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-gray-300 text-sm font-mono")
+                        div(class="mt-3 flex items-center justify-between")
+                            span(class="text-xs font-semibold text-gray-700") Các cột
+                            button(type="button", id="btnAddCol", class="text-xs text-indigo-600 font-medium hover:underline") + Thêm cột
+                        div(id="inspCols", class="mt-2 space-y-2")
+                    div(class="border-t border-gray-100 pt-3")
+                        h3(class="text-sm font-bold text-gray-900") Quan hệ (FK)
+                        ul(id="erSidebarRels", class="mt-2 space-y-1.5 text-xs text-gray-700")
+
+                //- Vùng vẽ chính
+                div(class="er-stage er-mode-table", id="erStage")
+                    div(class="er-viewbar")
+                        div(class="er-group", role="group", aria-label="Dạng nhìn")
+                            button(type="button", id="btnViewTable", aria-pressed="true") Dạng bảng
+                            button(type="button", id="btnViewChen", aria-pressed="false") Dạng ER (Chen)
+                        div(class="er-group", role="group", aria-label="Thu phóng")
+                            button(type="button", id="btnZoomOut", aria-label="Thu nhỏ") −
+                            button(type="button", id="btnZoomReset", title="Về 100%") 100%
+                            button(type="button", id="btnZoomIn", aria-label="Phóng to") +
+                            button(type="button", id="btnZoomFit") Vừa khung
+                        div(class="er-group")
+                            button(type="button", id="btnFull") Toàn màn hình
+                            button(type="button", id="btnPrint") In sơ đồ
+                    div(class="er-canvas-wrap", id="erCanvasWrap")
+                        div(id="erSizer")
+                            div(class="er-canvas", id="erCanvas")
+                                svg(class="er-svg-layer", id="erSvgLayer")
+                                div(id="erTablesLayer")
+                                svg(id="erChen", xmlns="http://www.w3.org/2000/svg")
+
+        //- Modal Nhập/Xuất SQL DDL
+        div(id="erDdlModal", class="er-modal-backdrop hidden")
+            div(class="bg-white rounded-2xl border border-gray-200 shadow-xl w-full max-w-2xl p-5")
+                div(class="flex items-center justify-between gap-2")
+                    h3(id="erDdlModalTitle", class="text-lg font-bold text-gray-900") SQL DDL
+                    button(type="button", id="btnCloseDdlModal", class="text-gray-500 hover:text-gray-800 text-xl leading-none") &times;
+                textarea(id="erDdlText", rows="14", class="mt-3 w-full rounded-xl border border-gray-300 p-3 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-indigo-300")
+                div(class="mt-3 flex flex-wrap justify-end gap-2")
+                    button(type="button", id="btnDdlCopy", class="px-3.5 py-1.5 rounded-lg bg-white border border-gray-300 text-sm font-medium hover:bg-gray-50") Sao chép
+                    button(type="button", id="btnDdlDownload", class="px-3.5 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-700 text-sm font-medium hover:bg-emerald-50") Tải .sql
+                    button(type="button", id="btnDdlApply", class="px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700") Tạo sơ đồ từ SQL
+
+        //- Modal thêm quan hệ
+        div(id="erRelModal", class="er-modal-backdrop hidden")
+            div(class="bg-white rounded-2xl border border-gray-200 shadow-xl w-full max-w-md p-5")
+                div(class="flex items-center justify-between")
+                    h3(class="text-lg font-bold text-gray-900") Thêm mối quan hệ
+                    button(type="button", id="btnCloseRelModal", class="text-gray-500 hover:text-gray-800 text-xl leading-none") &times;
+                div(class="mt-3 space-y-3 text-sm")
+                    div
+                        label(class="block text-xs text-gray-600") Bảng nguồn (PK/cha)
+                        select(id="relFromTable", class="mt-1 w-full rounded-lg border border-gray-300 px-2.5 py-1.5")
+                    div
+                        label(class="block text-xs text-gray-600") Cột nguồn
+                        select(id="relFromCol", class="mt-1 w-full rounded-lg border border-gray-300 px-2.5 py-1.5")
+                    div
+                        label(class="block text-xs text-gray-600") Bảng đích (FK/con)
+                        select(id="relToTable", class="mt-1 w-full rounded-lg border border-gray-300 px-2.5 py-1.5")
+                    div
+                        label(class="block text-xs text-gray-600") Cột đích
+                        select(id="relToCol", class="mt-1 w-full rounded-lg border border-gray-300 px-2.5 py-1.5")
+                    div
+                        label(class="block text-xs text-gray-600") Kiểu quan hệ
+                        select(id="relType", class="mt-1 w-full rounded-lg border border-gray-300 px-2.5 py-1.5")
+                            option(value="1:N") 1:N (Một - Nhiều)
+                            option(value="1:1") 1:1 (Một - Một)
+                            option(value="N:M") N:M (Nhiều - Nhiều)
+                div(class="mt-4 flex justify-end gap-2")
+                    button(type="button", id="btnCancelRel", class="px-3.5 py-1.5 rounded-lg bg-white border border-gray-300 text-sm") Huỷ
+                    button(type="button", id="btnConfirmRel", class="px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700") Thêm
+
+    script(src="/js/erSqlParse.js")
+    script(src="/js/erChen.js")
+    script(src="/js/erView.js")
+    script(src="/js/erSql.js")

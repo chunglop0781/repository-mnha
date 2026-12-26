@@ -86,6 +86,18 @@ router.post('/sql/db/save', ctrl.sqlDbSave);
 router.post('/sql/db/delete', ctrl.sqlDbDelete);
 router.post('/sql/db/clone', ctrl.sqlDbClone);
 
+// Vẽ sơ đồ ER SQL — đặt TRƯỚC /:lang (quản lý như lưu trữ file, chỉ lưu sơ đồ SQL)
+const erSql = require('../controllers/erSql.controller');
+router.get('/er-sql', erSql.page);
+router.get('/er-sql/list', erSql.list);
+router.get('/er-sql/load', erSql.load);
+router.post('/er-sql/save', erSql.save);
+router.post('/er-sql/delete', erSql.remove);
+router.post('/er-sql/rename', erSql.rename);
+router.post('/er-sql/folder', erSql.createFolder);
+router.post('/er-sql/folder/rename', erSql.renameFolder);
+router.post('/er-sql/folder/delete', erSql.removeFolder);
+
 router.get('/:lang', ctrl.files);
 router.get('/:lang/edit', ctrl.edit);
 router.get('/:lang/warmup', ctrl.warmup);

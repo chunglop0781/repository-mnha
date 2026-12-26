@@ -1,0 +1,266 @@
+/* public/css/er-sql.css — Giao diện trình vẽ sơ đồ ER SQL */
+.er-workspace {
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    gap: 1rem;
+    min-height: 640px;
+}
+
+@media (max-width: 1024px) {
+    .er-workspace {
+        grid-template-columns: 1fr;
+    }
+}
+
+.er-canvas-wrap {
+    position: relative;
+    overflow: auto;
+    border-radius: 1rem;
+    border: 1px solid #e5e7eb;
+    background-color: #f8fafc;
+    background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+    background-size: 20px 20px;
+    min-height: 580px;
+    max-height: 75vh;
+}
+
+.er-canvas {
+    position: relative;
+    width: 2400px;
+    height: 1600px;
+    transform-origin: 0 0;
+}
+
+.er-svg-layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    overflow: visible;
+}
+
+.er-rel-path {
+    fill: none;
+    stroke: #6366f1;
+    stroke-width: 2;
+    pointer-events: stroke;
+    cursor: pointer;
+}
+
+.er-rel-path:hover {
+    stroke: #4338ca;
+    stroke-width: 3;
+}
+
+.er-rel-label {
+    font-size: 11px;
+    font-weight: 600;
+    fill: #3730a3;
+    background: #ffffff;
+    pointer-events: auto;
+    cursor: pointer;
+}
+
+.er-table-card {
+    color: #0f172a; /* giao diện tối đặt chữ sáng → phải ghi rõ màu trên thẻ trắng */
+    position: absolute;
+    width: 240px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 0.75rem;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+    overflow: hidden;
+    user-select: none;
+    transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.er-table-card.selected {
+    border-color: #6366f1;
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18), 0 8px 20px rgba(15, 23, 42, 0.12);
+    z-index: 20;
+}
+
+.er-table-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.5rem 0.75rem;
+    background: #4f46e5;
+    color: #ffffff;
+    font-weight: 600;
+    font-size: 0.875rem;
+    cursor: grab;
+}
+
+.er-table-header:active {
+    cursor: grabbing;
+}
+
+.er-table-cols {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.er-col-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.35rem 0.75rem;
+    border-top: 1px solid #f1f5f9;
+    font-size: 0.8rem;
+}
+
+.er-col-row:hover {
+    background: #f8fafc;
+}
+
+.er-badge {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 4px;
+    border-radius: 4px;
+    margin-right: 4px;
+    line-height: 1.2;
+}
+
+.er-badge-pk {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.er-badge-fk {
+    background: #dbeafe;
+    color: #1e40af;
+}
+
+.er-badge-uq {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.er-col-type {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: #64748b;
+    white-space: nowrap;
+}
+
+.er-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+    padding: 1rem;
+}
+
+.er-modal-backdrop.hidden {
+    display: none;
+}
+
+.er-col-type {
+    min-width: 0;
+    max-width: 55%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.er-rel-mark {
+    fill: none;
+    stroke: #6366f1;
+    stroke-width: 2;
+}
+
+.er-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.er-viewbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.er-group {
+    display: flex;
+    border: 1px solid #94a3b8;
+    border-radius: 0.5rem;
+    overflow: hidden;
+}
+
+.er-group button {
+    padding: 0.35rem 0.75rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    background: #ffffff;
+    color: #1e293b;
+    cursor: pointer;
+}
+
+.er-group button + button {
+    border-left: 1px solid #cbd5e1;
+}
+
+.er-group button[aria-pressed="true"] {
+    background: #4f46e5;
+    color: #ffffff;
+}
+
+.er-canvas-wrap {
+    cursor: grab;
+}
+
+.er-canvas-wrap.panning {
+    cursor: grabbing;
+}
+
+#erSizer {
+    position: relative;
+    overflow: hidden;
+}
+
+#erChen {
+    position: absolute;
+    left: 0;
+    top: 0;
+    user-select: none;
+    font-family: system-ui, sans-serif;
+}
+
+.er-chen-node {
+    cursor: move;
+}
+
+.er-mode-table #erChen,
+.er-mode-chen #erSvgLayer,
+.er-mode-chen #erTablesLayer {
+    display: none;
+}
+
+.er-stage:fullscreen,
+.er-stage.er-full {
+    background: #0f172a;
+    padding: 0.75rem;
+}
+
+.er-stage.er-full {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+}
+
+.er-stage:fullscreen .er-canvas-wrap,
+.er-stage.er-full .er-canvas-wrap {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+}

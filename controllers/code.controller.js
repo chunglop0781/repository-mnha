@@ -48,7 +48,10 @@ exports.ciscoDownload = wrap(async (req, res) => {
 exports.hub = wrap(async (req, res) => {
     res.render('code/hub', {
         title: 'Lập trình', user: req.user, langs: Object.values(LANGS).filter((l) => !l.disabled),
-        tools: [{ href: '/code/files', name: 'Lưu trữ file', icon: 'folder-archive', description: 'Lưu tài liệu Word, Excel, PowerPoint, PDF và ảnh (mã hoá; file nặng tự chia nhỏ qua các repo).' }]
+        tools: [
+            { href: '/code/files', name: 'Lưu trữ file', icon: 'folder-archive', description: 'Lưu tài liệu Word, Excel, PowerPoint, PDF và ảnh (mã hoá; file nặng tự chia nhỏ qua các repo).' },
+            { href: '/code/er-sql', name: 'Vẽ sơ đồ ER SQL', icon: 'network', description: 'Thiết kế, chỉnh sửa và quản lý các sơ đồ ER SQL theo thư mục. Chỉ lưu file sơ đồ SQL (.ersql.json, .sql).' }
+        ]
     });
 });
 
