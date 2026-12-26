@@ -91,6 +91,11 @@ const erSql = require('../controllers/erSql.controller');
 router.get('/er-sql', erSql.page);
 router.get('/er-sql/list', erSql.list);
 router.get('/er-sql/load', erSql.load);
+router.get('/er-sql/online', erSql.online);                   // xem sơ đồ từ link GitHub/GitLab (trang hoặc JSON, không lưu)
+const erOnline = (req, res, next) => { req.erOnline = true; next(); };
+router.get('/er-sql/online/folder', erOnline, ctrl.onlineFolder);
+router.get('/er-sql/online/tree', erOnline, ctrl.onlineTree);
+router.get('/er-sql/online/download', erOnline, ctrl.onlineDownload);
 router.post('/er-sql/save', erSql.save);
 router.post('/er-sql/delete', erSql.remove);
 router.post('/er-sql/rename', erSql.rename);

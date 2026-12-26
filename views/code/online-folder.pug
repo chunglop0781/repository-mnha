@@ -19,7 +19,7 @@ block content
                 button(type="button", id="btnDownloadAll", class="px-4 py-2 rounded-lg bg-white border border-indigo-300 text-indigo-700 text-sm font-medium hover:bg-indigo-50 inline-flex items-center gap-1")
                     i(data-lucide="download", class="w-4 h-4")
                     | Tải tất cả file về#{list.some(function (x) { return x.type === "dir"; }) ? " (kèm thư mục con)" : ""}
-        p(class="mt-2 text-xs text-gray-500") Chỉ hiện file liên quan tới #{lang.name}: #{extList}. Bấm tên file để xem code (chỉ xem, vẫn chạy được).
+        p(class="mt-2 text-xs text-gray-500") Chỉ hiện file liên quan tới #{lang.name}: #{extList}. Bấm tên file để xem (chỉ xem#{lang.runExts && !lang.runExts.length ? "" : ", vẫn chạy được"}).
         div(class="mt-5 bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100")
             if !list.length
                 div(class="px-4 py-10 text-center text-gray-500 text-sm") Thư mục này không có file #{extList} hoặc thư mục con nào.

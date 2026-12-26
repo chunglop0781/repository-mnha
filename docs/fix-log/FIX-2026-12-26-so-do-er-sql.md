@@ -8,3 +8,5 @@
 - Hình vẽ: đường nối vuông góc né bảng, ký hiệu chân chim, xếp bảng con gần bảng cha.
 - Thêm: dạng ER (Chen), thu phóng, kéo lướt, toàn màn hình, in sơ đồ một trang A4 (public/js/erChen.js, erView.js).
 - Sửa: giao diện tối làm tên cột trắng trên nền trắng (.er-table-card color).
+- Thêm: xem sơ đồ từ link GitHub/GitLab (/code/er-sql?url=…, route /er-sql/online, file ≤ 4MB).
+- Trang xem trên mạng giống emu8086: `/code/er-sql/online` (xem tệp chỉ đọc, đọc thư mục, tải file / tải tất cả zip). Link cũ `?url=` tự chuyển sang trang này.

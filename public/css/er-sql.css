@@ -264,3 +264,10 @@
     min-height: 0;
     max-height: none;
 }
+
+/* Xem trên mạng: chỉ xem → ẩn mọi công cụ sửa / lưu / quản lý file */
+.er-readonly #btnToggleView, .er-readonly #erFileManager, .er-readonly #erFileName,
+.er-readonly #btnSaveDiagram, .er-readonly #btnAddTable, .er-readonly #btnAddRel,
+.er-readonly #btnLoadSample, .er-readonly #btnImportDdl, .er-readonly #btnBackToFiles,
+.er-readonly .er-workspace > aside { display: none !important; }
+.er-readonly .er-workspace { grid-template-columns: 1fr; }

@@ -215,11 +215,20 @@ exports.onlineSqlRaw = wrap(async (req, res) => {
     res.end();
 });
 
+// Sơ đồ ER SQL dùng chung "đọc thư mục / tải về" (không phải ngôn ngữ trong LANGS; đuôi kép .ersql.json nên cần accepts riêng)
+const ER_ONLINE = { key: 'er-sql', name: 'Sơ đồ ER SQL', exts: ['sql', 'ersql.json'], runExts: [], maxBytes: 4 * 1024 * 1024, accepts: (n) => /.\.(sql|ersql\.json)$/i.test(n) };
+const onlineLang = (req) => (req.erOnline ? ER_ONLINE : langOf(req));
+const accepts = (lang, n) => {
+    if (lang.accepts) return lang.accepts(String(n));
+    const i = String(n).lastIndexOf('.');
+    return i > 0 && lang.exts.includes(String(n).slice(i + 1).toLowerCase());
+};
+
 exports.onlineFolder = wrap(async (req, res) => {
-    const lang = langOf(req);
+    const lang = onlineLang(req);
     const base = '/code/' + lang.key;
     const url = String(req.query.url || '').trim();
-    const form = (error, status = 400) => res.status(status).render('code/online', { title: 'Xem code trên mạng', user: req.user, lang, url: '', folderUrl: url, error, errorFor: 'folder' });
+    const form = (error, status = 400) => res.status(status).render(req.erOnline ? 'code/er-sql-online' : 'code/online', { title: 'Xem code trên mạng', user: req.user, lang, url: '', folderUrl: url, error, errorFor: 'folder' });
     if (!url) return form('Hãy dán link thư mục.');
     let f, items;
     try { f = await remoteSource.resolveRef(remoteSource.parseFolderUrl(url)); items = await remoteSource.listFolder(f); }
@@ -230,7 +239,7 @@ exports.onlineFolder = wrap(async (req, res) => {
     for (const x of items) {
         const o = remoteSource.otherRepo(f, x), fx = o ? remoteSource.withRepo(f, o) : f, other = o ? o.repo : null;     // mục nằm ở repo khác của app → link repo đó
         if (x.type === 'dir') { list.push({ name: x.name, type: 'dir', href: base + '/online/folder?url=' + encodeURIComponent(remoteSource.treeWeb(fx, [...f.dirSegs, x.name])), other }); continue; }
-        if (!lang.exts.includes(extOf(x.name))) { hidden++; continue; }
+        if (!accepts(lang, x.name)) { hidden++; continue; }
         const web = remoteSource.fromParts(fx, [...f.dirSegs, x.name]).web;
         list.push({ name: x.name, type: 'file', size: x.size, runnable: (lang.runExts || [lang.runExt]).includes(extOf(x.name)), href: base + '/online?url=' + encodeURIComponent(web), web, other });
     }
@@ -251,7 +260,7 @@ exports.tree = wrap(async (req, res) => {
 // Cả cây thư mục trên mạng (GitHub / GitLab, gồm thư mục con) cho nút "Tải tất cả file về": chỉ file thuộc dạng code này.
 // Giới hạn: tối đa 60 thư mục, 400 file, sâu 8 cấp (mỗi thư mục = 1 lần gọi API) — vượt thì báo truncated.
 exports.onlineTree = wrap(async (req, res) => {
-    const lang = langOf(req);
+    const lang = onlineLang(req);
     const f = await remoteSource.resolveRef(remoteSource.parseFolderUrl(String(req.query.url || '').trim()));
     const extOf = (n) => { const i = String(n).lastIndexOf('.'); return i > 0 ? String(n).slice(i + 1).toLowerCase() : ''; };
     const MAX_DIRS = 60, MAX_FILES = 400, MAX_DEPTH = 8;
@@ -273,7 +282,7 @@ exports.onlineTree = wrap(async (req, res) => {
                 queue.push({ f: { ...fx, dirSegs: [...cur.f.dirSegs, x.name] }, rel: [...cur.rel, x.name], depth: cur.depth + 1 });
                 continue;
             }
-            if (!lang.exts.includes(extOf(x.name))) continue;
+            if (!accepts(lang, x.name)) continue;
             if (files.length >= MAX_FILES) { truncated = true; continue; }
             files.push({ dir: cur.rel.join('/'), name: x.name, web: remoteSource.fromParts(fx, [...cur.f.dirSegs, x.name]).web });
         }
@@ -285,11 +294,10 @@ exports.onlineTree = wrap(async (req, res) => {
 // Tải 1 file văn bản của "Đọc thư mục trên mạng" về máy (link GitHub/GitLab công khai; máy chủ tải hộ, đã qua danh sách host + giới hạn 200KB của remoteSource).
 // Nút "Tải tất cả" ở trang đó gọi lần lượt từng file rồi gói zip ở trình duyệt.
 exports.onlineDownload = wrap(async (req, res) => {
-    const lang = langOf(req);
+    const lang = onlineLang(req);
     const parsed = remoteSource.parseSourceUrl(String(req.query.url || '').trim());
-    const ext = (parsed.last.lastIndexOf('.') > 0 ? parsed.last.slice(parsed.last.lastIndexOf('.') + 1) : '').toLowerCase();
-    if (!lang.exts.includes(ext)) throw Object.assign(new Error('File này không thuộc dạng code ' + lang.name), { status: 400 });
-    const content = await remoteSource.fetchText(parsed);
+    if (!accepts(lang, parsed.last)) throw Object.assign(new Error('File này không thuộc dạng code ' + lang.name), { status: 400 });
+    const content = await remoteSource.fetchText(parsed, { maxBytes: lang.maxBytes });
     res.set({
         'Content-Type': 'text/plain; charset=utf-8',
         'Content-Disposition': `attachment; filename="${parsed.last.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(parsed.last)}`,

@@ -5,6 +5,8 @@
 
     const currentDir = app.dataset.dir || '';
     const API = '/code/er-sql';
+    const onlineUrl = app.dataset.online || '';        // trang xem trên mạng: chỉ xem
+    const readOnly = !!onlineUrl;
 
     // DOM elements
     const toastEl = document.getElementById('erToast');
@@ -81,6 +83,12 @@
     });
 
     // ========== QUẢN LÝ FILE & THƯ MỤC ==========
+    const btnCopyFolderLink = document.getElementById('btnCopyFolderLink');
+    if (btnCopyFolderLink) btnCopyFolderLink.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(document.getElementById('ghFolderLink').href); showToast('Đã sao chép link thư mục', 'ok'); }
+        catch (_) { showToast('Không sao chép được, hãy copy trên link', 'error'); }
+    });
+
     const searchInput = document.getElementById('erSearch');
     if (searchInput) {
         searchInput.addEventListener('input', () => {
@@ -186,6 +194,47 @@
         });
     });
 
+    function openContent(file, content) {
+        fileNameInput.value = file;
+        let note = '';
+        lossyFile = '';
+        if (file.toLowerCase().endsWith('.sql')) {
+            state = parseSqlDdl(content);
+            note = skippedNote(state);
+            if (state.ignored || state.missing.length) lossyFile = file;
+        } else {
+            const parsed = JSON.parse(content || '{}');
+            state = {
+                quote: parsed.quote,
+                chen: parsed.chen,
+                relNames: parsed.relNames,
+                tables: Array.isArray(parsed.tables) ? parsed.tables : [],
+                relations: Array.isArray(parsed.relations) ? parsed.relations : []
+            };
+        }
+        selectedTableId = state.tables[0] ? state.tables[0].id : null;
+        setMode(true);
+        showToast(`Đã mở ${file}${note}`, 'ok');
+    }
+
+    // ========== XEM SƠ ĐỒ TỪ LINK TRÊN MẠNG (GitHub / GitLab) ==========
+    async function openOnline(url) {
+        try {
+            showToast('Đang tải từ link…');
+            const res = await fetch(`${API}/online?url=${encodeURIComponent(url)}`, { headers: { Accept: 'application/json' } });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.ok) throw new Error(data.error || 'Không tải được link');
+            openContent(data.file, data.content);
+        } catch (err) {
+            showToast(err.message, 'error');
+        }
+    }
+    const btnCopyShare = document.getElementById('btnCopyShare');
+    if (btnCopyShare) btnCopyShare.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(window.location.href); showToast('Đã sao chép link', 'ok'); }
+        catch (_) { showToast('Không sao chép được, hãy copy trên thanh địa chỉ', 'error'); }
+    });
+
     document.querySelectorAll('[data-open-file]').forEach((btn) => {
         btn.addEventListener('click', async () => {
             const file = btn.dataset.openFile;
@@ -195,26 +244,7 @@
                 });
                 const data = await res.json();
                 if (!res.ok || !data.ok) throw new Error(data.error || 'Không mở được file');
-                fileNameInput.value = data.file;
-                let note = '';
-                lossyFile = '';
-                if (data.file.toLowerCase().endsWith('.sql')) {
-                    state = parseSqlDdl(data.content);
-                    note = skippedNote(state);
-                    if (state.ignored || state.missing.length) lossyFile = data.file;
-                } else {
-                    const parsed = JSON.parse(data.content || '{}');
-                    state = {
-                        quote: parsed.quote,
-                        chen: parsed.chen,
-                        relNames: parsed.relNames,
-                        tables: Array.isArray(parsed.tables) ? parsed.tables : [],
-                        relations: Array.isArray(parsed.relations) ? parsed.relations : []
-                    };
-                }
-                selectedTableId = state.tables[0] ? state.tables[0].id : null;
-                setMode(true);
-                showToast(`Đã mở ${data.file}${note}`, 'ok');
+                openContent(data.file, data.content);
             } catch (err) {
                 showToast(err.message, 'error');
             }
@@ -552,6 +582,7 @@
             title.textContent = `${a.t.name}.${r.fromCol} → ${b.t.name}.${r.toCol} (${r.type || '1:N'})`;
             path.appendChild(title);
             path.addEventListener('click', () => {
+                if (readOnly) return;
                 if (confirm(`Xoá quan hệ ${title.textContent}?`)) {
                     state.relations = state.relations.filter((x) => x.id !== r.id);
                     render();
@@ -728,4 +759,5 @@
     }
 
     const viewer = ErView({ state: () => state, render });
+    if (readOnly) openOnline(onlineUrl);
 })();

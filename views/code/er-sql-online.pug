@@ -1,0 +1,38 @@
+extends ../layout
+
+block content
+    div(class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8")
+        a(href="/code/er-sql", class="text-sm text-indigo-600 hover:underline inline-flex items-center gap-1")
+            i(data-lucide="arrow-left", class="w-4 h-4")
+            | Quay lại codes/er-sql
+        h1(class="mt-3 text-2xl font-bold text-gray-900") Xem sơ đồ ER SQL trên mạng
+        p(class="mt-1 text-sm text-gray-600") Chỉ XEM được sơ đồ, không sửa và không lưu vào thư mục của bạn.
+
+        //- 1) xem tệp code (như cũ)
+        form(method="get", action="/code/er-sql/online", class="mt-5 bg-white rounded-2xl border border-gray-200 p-5")
+            label(for="srcUrl", class="block text-sm font-medium text-gray-800") Xem tệp sơ đồ — link FILE .sql / .ersql.json trên github.com hoặc gitlab.com
+            div(class="mt-2 flex flex-col sm:flex-row gap-2")
+                input(id="srcUrl", name="url", type="url", required, value=url, autocomplete="off", spellcheck="false", placeholder="https://github.com/ten-ban/ten-repo/blob/main/qlsv.sql", class="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-300")
+                button(type="submit", class="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700") Xem sơ đồ
+            if error && errorFor !== "folder"
+                div(class="mt-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2")= error
+
+        //- 2) đọc thư mục (chỉ hiện file liên quan tới dạng code này)
+        form(method="get", action="/code/er-sql/online/folder", class="mt-5 bg-white rounded-2xl border border-gray-200 p-5")
+            label(for="folderUrl", class="block text-sm font-medium text-gray-800") Đọc thư mục — link THƯ MỤC (hoặc cả repo); chỉ hiện file .sql / .ersql.json
+            div(class="mt-2 flex flex-col sm:flex-row gap-2")
+                input(id="folderUrl", name="url", type="url", required, value=folderUrl, autocomplete="off", spellcheck="false", placeholder="https://github.com/ten-ban/ten-repo/tree/main/thu-muc", class="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-300")
+                button(type="submit", class="px-5 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700") Đọc thư mục
+            if error && errorFor === "folder"
+                div(class="mt-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2")= error
+
+        div(class="mt-5 bg-white rounded-2xl border border-gray-200 p-5 text-sm text-gray-700")
+            h2(class="font-semibold text-gray-900") Cách lấy link
+            p(class="mt-2") Mở file hoặc thư mục trên GitHub / GitLab rồi copy link trên thanh địa chỉ.
+            code(class="mt-2 block text-xs bg-gray-50 border border-gray-200 rounded px-2 py-1 break-all") https://github.com/&lt;user&gt;/&lt;repo&gt;/blob/&lt;nhánh&gt;/qlsv.sql
+            code(class="mt-1 block text-xs bg-gray-50 border border-gray-200 rounded px-2 py-1 break-all") https://gitlab.com/&lt;nhóm&gt;/&lt;dự-án&gt;/-/blob/&lt;nhánh&gt;/qlsv.sql
+            ul(class="mt-3 list-disc pl-5 space-y-1 text-xs text-gray-500")
+                li Repo phải công khai (public). Mỗi file tối đa 4MB.
+                li Tên nhánh có dấu "/" chưa hỗ trợ.
+    script.
+        if (window.lucide) lucide.createIcons();
