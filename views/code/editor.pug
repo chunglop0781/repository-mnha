@@ -67,9 +67,10 @@ block content
                     div(class="code-term-out", id="termOut")
                     form(id="inputRow", class="code-input hidden")
                         span(id="inputPrompt", class="code-prompt") &gt;
-                        input(id="inputBox", type="text", autocomplete="off", spellcheck="false")
+                        textarea(id="inputBox", rows="1", wrap="off", autocomplete="off", spellcheck="false", placeholder=(lang.key === "emu8086" ? "" : "Enter: xuống dòng · Enter 2 lần: gửi"))
                         button(type="submit", class="code-btn") Gửi
                         button(type="button", class="code-btn", id="eofBtn", title="Báo hết dữ liệu nhập (Ctrl+D) để vòng lặp while(scanf(...)==1) / while(cin>>x) kết thúc") EOF
+                div(id="inputHint", class="code-hint hidden", role="status")
                 div(id="termInfo", class="code-info")
                 div(id="outFiles", class="code-files")
                 details(class="code-history")

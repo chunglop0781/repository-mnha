@@ -23,7 +23,7 @@
 .code-term-out .t-err{color:#f87171}.code-term-out .t-in{color:#fde047}
 .code-input{display:flex;gap:6px;align-items:center;margin-top:6px}
 .code-prompt{color:#4ade80}
-#inputBox{flex:1;background:#0f172a;border:1px solid #4ade80;color:#fde047;border-radius:4px;padding:4px 8px;font:13px ui-monospace,Consolas,monospace;outline:0}
+#inputBox{flex:1;min-width:0;resize:none;overflow:auto;line-height:1.5;background:#0f172a;border:1px solid #4ade80;color:#fde047;border-radius:4px;padding:4px 8px;font:13px ui-monospace,Consolas,monospace;outline:0}
 .code-info{padding:6px 12px;font-size:12px;color:#94a3b8}.code-info .bad{color:#f87171}.code-info .ok{color:#4ade80}
 .code-files{padding:0 12px}.code-files .f{margin:8px 0;border:1px solid #334155;border-radius:6px}
 .code-files .fh{display:flex;justify-content:space-between;padding:4px 8px;background:#1e293b;font-size:12px}
@@ -128,3 +128,6 @@
 .nav-legend{display:flex;flex-wrap:wrap;gap:6px 14px;border-top:1px solid #334155;padding-top:8px;color:#94a3b8;font-size:12px}
 .nav-key{display:inline-flex;align-items:center;gap:5px}
 #navPanel.hidden{display:none}
+.code-hint{margin-top:4px;font-size:12px;color:#94a3b8}
+.code-hint.ready{color:#fde047;font-weight:600}
+.code-hint.hidden{display:none}
