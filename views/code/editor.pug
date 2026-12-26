@@ -41,10 +41,12 @@ block content
                         div(class="code-tabs")
                             button(type="button", id="tabCode", class="code-tab on") Gõ code
                             button(type="button", id="tabRoot", class="code-tab", title="Chọn Source Root: dòng package phải khớp đường dẫn từ gốc này tới file") Source Root
+                            button(type="button", id="tabNav", class="code-tab", title="Cây lớp / phương thức / thuộc tính của file (như Navigator của NetBeans)") Navigator
                         div(class="code-edit", id="codeEdit")
                             div(class="code-gutter", id="gutter")
                             textarea(id="editor", spellcheck="false", wrap="off")
                         div(class="dbp hidden", id="rootPick")
+                        div(class="dbp hidden", id="navPanel")
                 else if lang.key === "sql" && runnable
                     div(class="code-lwrap")
                         div(class="code-tabs")
@@ -97,6 +99,7 @@ block content
         script(src="/js/sqlDbTree.js")
         script(src="/js/sqlDbPick.js")
         script(src="/js/javaSrcRoot.js")
+        script(src="/js/javaNavigator.js")
         script(src="/js/sqlRoutines.js")
         script(src="/js/sqlErrors.js")
         script(src="/js/sqlEngines.js")

@@ -1,0 +1,1 @@
+- 2026-12-26: Java có tab Navigator (public/js/javaNavigator.js, test/java-navigator.js).

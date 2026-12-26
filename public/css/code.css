@@ -117,3 +117,14 @@
 .dbt-empty{padding:14px;color:var(--mut)}
 .dbp-tree{margin:6px 0}
 .dbp .dbt-list{max-height:none}
+
+/* Navigator của Java (javaNavigator.js) */
+.nav-search{flex:1;min-width:150px;background:#111c33;color:#e2e8f0;border:1px solid #334155;border-radius:6px;padding:5px 8px}
+.nav-opt{display:inline-flex;align-items:center;gap:3px;font-size:12px;color:#cbd5e1;cursor:pointer}
+.nav-tree{margin:8px 0}
+.nav-row{display:flex;align-items:center;gap:7px;width:100%;text-align:left;background:transparent;border:0;color:#e2e8f0;padding:3px 8px;font-family:ui-monospace,Consolas,monospace;font-size:13px;cursor:pointer;border-radius:4px}
+.nav-row svg{flex:none}.nav-row span{white-space:pre-wrap;word-break:break-word}.nav-row.abs span{font-style:italic}
+.nav-row:hover,.nav-row:focus-visible{background:#1e3a5f}
+.nav-legend{display:flex;flex-wrap:wrap;gap:6px 14px;border-top:1px solid #334155;padding-top:8px;color:#94a3b8;font-size:12px}
+.nav-key{display:inline-flex;align-items:center;gap:5px}
+#navPanel.hidden{display:none}

@@ -12,6 +12,14 @@
     var dbDir = P.dbDir != null ? P.dbDir : (P.dir || '');
     function text() { return bigText !== null ? bigText : fold ? fold.getText() : ed.value; }
     if (window.JavaSrcRoot && P.lang === 'java' && P.runnable) JavaSrcRoot.init(P, text);   // tab "Source Root" (như chọn database của SQL)
+    if (window.JavaNavigator && P.lang === 'java' && P.runnable) JavaNavigator.init(text, function (line, name) {      // tab "Navigator": nhảy tới dòng khai báo
+        if (fold) fold.unfoldAll();
+        var rows = ed.value.split('\n'), start = 0;
+        for (var i = 0; i < line - 1 && i < rows.length; i++) start += rows[i].length + 1;
+        var col = Math.max(0, (rows[line - 1] || '').indexOf(name));
+        ed.focus(); ed.setSelectionRange(start + col, start + col + name.length);
+        ed.scrollTop = Math.max(0, (line - 4) * (parseFloat(getComputedStyle(ed).lineHeight) || 20)); gutter.scrollTop = ed.scrollTop;
+    });
     if (P.contentUrl) {
         ed.value = 'Đang tải file lớn...';
         fetch(P.contentUrl).then(function (r) { if (!r.ok) throw new Error('lỗi ' + r.status); return r.text(); }).then(function (t) {
