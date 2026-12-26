@@ -4,7 +4,8 @@
     window.ErView = function (app) {
         const $ = (id) => document.getElementById(id);
         const stage = $('erStage'), wrap = $('erCanvasWrap'), sizer = $('erSizer'), canvas = $('erCanvas'), chenSvg = $('erChen');
-        const view = { mode: 'table', zoom: 1 };
+        const view = { mode: 'table', zoom: 1, notation: 'color' };
+        try { if (localStorage.getItem('erNotation') === 'classic') view.notation = 'classic'; } catch (_) { /* */ }
         let model = null;
         let base = { width: 2400, height: 1600 };
 
@@ -49,7 +50,7 @@
         }
 
         function paintChen() {
-            chenSvg.innerHTML = ErChen.toSvg(model);
+            chenSvg.innerHTML = ErChen.toSvg(model, view.notation);
             const s = ErChen.size(model);
             chenSvg.setAttribute('width', s.width);
             chenSvg.setAttribute('height', s.height);
@@ -72,6 +73,18 @@
         }
         $('btnViewTable').addEventListener('click', () => setMode('table'));
         $('btnViewChen').addEventListener('click', () => setMode('chen'));
+
+        // 2 kiểu ký hiệu của dạng ER (Chen)
+        const setNotation = (n) => {
+            view.notation = n;
+            $('btnNoteColor').setAttribute('aria-pressed', String(n === 'color'));
+            $('btnNoteClassic').setAttribute('aria-pressed', String(n === 'classic'));
+            try { localStorage.setItem('erNotation', n); } catch (_) { /* */ }
+            if (view.mode === 'chen' && model) paintChen();
+        };
+        $('btnNoteColor').addEventListener('click', () => setNotation('color'));
+        $('btnNoteClassic').addEventListener('click', () => setNotation('classic'));
+        setNotation(view.notation);
 
         $('btnZoomIn').addEventListener('click', () => setZoom(view.zoom * 1.2));
         $('btnZoomOut').addEventListener('click', () => setZoom(view.zoom / 1.2));

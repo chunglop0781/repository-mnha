@@ -287,6 +287,8 @@
         }
         const isSql = name.toLowerCase().endsWith('.sql');
         if (name === lossyFile && !confirm(`"${name}" có nội dung mà sơ đồ không giữ được (INSERT, VIEW, chú thích…). Ghi đè sẽ mất phần đó. Vẫn lưu?`)) return;
+        if (isSql && state.tables.some((t) => t.weak || t.columns.some((c) => c.mv))
+            && !confirm('File .sql không lưu được "Thực thể yếu" và "Đa trị". Muốn giữ các hình viền đôi hãy lưu dạng .ersql.json. Vẫn lưu .sql?')) return;
         const content = isSql ? generateSqlDdl() : JSON.stringify(state, null, 2);
         try {
             const r = await postJson(`${API}/save`, { dir: currentDir, file: name, content });
@@ -348,6 +350,30 @@
 
     document.getElementById('btnLoadSample').addEventListener('click', loadSample);
 
+    // mẫu minh hoạ đủ 1-1, 1-N, M-N, thực thể yếu, thuộc tính đa trị
+    const COMPANY_SQL = `
+        CREATE TABLE PhongBan (MaPhong CHAR(5) PRIMARY KEY, TenPhong NVARCHAR(50), TruongPhong CHAR(5) UNIQUE REFERENCES NhanVien(MaNV));
+        CREATE TABLE DuAn (MaDuAn CHAR(5) PRIMARY KEY, TenDuAn NVARCHAR(80), DiaDiem NVARCHAR(80), MaPhong CHAR(5) REFERENCES PhongBan(MaPhong));
+        CREATE TABLE NhanVien (MaNV CHAR(5) PRIMARY KEY, TenNV NVARCHAR(80), Luong INT, DiaChi NVARCHAR(100), SoThich NVARCHAR(100), MaPhong CHAR(5) REFERENCES PhongBan(MaPhong));
+        CREATE TABLE ThanNhan (MaNV CHAR(5) REFERENCES NhanVien(MaNV), Ten NVARCHAR(50), GioiTinh NVARCHAR(5), NgaySinh DATE, MoiQuanHe NVARCHAR(30), PRIMARY KEY (MaNV, Ten));
+        CREATE TABLE ThamGia (MaNV CHAR(5) REFERENCES NhanVien(MaNV), MaDuAn CHAR(5) REFERENCES DuAn(MaDuAn), PRIMARY KEY (MaNV, MaDuAn));`;
+    function loadCompany() {
+        state = parseSqlDdl(COMPANY_SQL);
+        const table = (n) => state.tables.find((t) => t.name === n);
+        table('ThanNhan').weak = true;
+        table('NhanVien').columns.find((c) => c.name === 'SoThich').mv = true;
+        state.relations.forEach((r) => { if (r.fromCol === 'MaNV' && r.toCol === 'TruongPhong') r.type = '1:1'; });
+        state.relNames = {
+            'r:NhanVien:PhongBan:TruongPhong': 'quản lý', 'r:PhongBan:DuAn:MaPhong': 'giám sát',
+            'r:PhongBan:NhanVien:MaPhong': 'giám sát', 'r:NhanVien:ThanNhan:MaNV': 'Có', 'j:ThamGia': 'tham gia'
+        };
+        selectedTableId = state.tables[0].id;
+        render();
+        requestAnimationFrame(() => requestAnimationFrame(viewer.fit));
+        showToast('Đã nạp mẫu Công ty', 'ok');
+    }
+    document.getElementById('btnLoadCompany').addEventListener('click', loadCompany);
+
     function autoLayout() {
         if (viewer.view.mode === 'chen') delete state.chen;
         else ErSqlDdl.layout(state);
@@ -386,6 +412,13 @@
         const t = state.tables.find((x) => x.id === selectedTableId);
         if (!t) return;
         t.name = inspTableName.value;
+        renderCanvasAndSidebarLists();
+    });
+
+    document.getElementById('inspWeak').addEventListener('change', (e) => {
+        const t = state.tables.find((x) => x.id === selectedTableId);
+        if (!t) return;
+        t.weak = e.target.checked;
         renderCanvasAndSidebarLists();
     });
 
@@ -612,7 +645,7 @@
             // Card on canvas
             const card = document.createElement('div');
             card.id = `card_${t.id}`;
-            card.className = 'er-table-card' + (t.id === selectedTableId ? ' selected' : '');
+            card.className = 'er-table-card' + (t.weak ? ' weak' : '') + (t.id === selectedTableId ? ' selected' : '');
             card.style.left = `${t.x}px`;
             card.style.top = `${t.y}px`;
 
@@ -630,6 +663,7 @@
                 if (c.pk) badges += '<span class="er-badge er-badge-pk">PK</span>';
                 if (c.fk) badges += '<span class="er-badge er-badge-fk">FK</span>';
                 if (c.uq && !c.pk) badges += '<span class="er-badge er-badge-uq">UQ</span>';
+                if (c.mv) badges += '<span class="er-badge er-badge-uq">Đa trị</span>';
                 row.innerHTML = `<span class="truncate">${badges}${esc(c.name)}</span><span class="er-col-type">${esc(c.type)}</span>`;
                 ul.appendChild(row);
             });
@@ -716,6 +750,7 @@
         }
         inspector.classList.remove('hidden');
         inspTableName.value = t.name;
+        document.getElementById('inspWeak').checked = !!t.weak;
         inspCols.innerHTML = '';
         t.columns.forEach((c) => {
             const wrap = document.createElement('div');
@@ -730,6 +765,7 @@
                     <label class="inline-flex items-center gap-1"><input type="checkbox" class="col-pk" ${c.pk ? 'checked' : ''}> PK</label>
                     <label class="inline-flex items-center gap-1"><input type="checkbox" class="col-fk" ${c.fk ? 'checked' : ''}> FK</label>
                     <label class="inline-flex items-center gap-1"><input type="checkbox" class="col-uq" ${c.uq ? 'checked' : ''}> UQ</label>
+                    <label class="inline-flex items-center gap-1" title="Thuộc tính đa trị: elip viền đôi ở dạng ER (Chen)"><input type="checkbox" class="col-mv" ${c.mv ? 'checked' : ''}> Đa trị</label>
                 </div>
             `;
             wrap.querySelector('.col-name').addEventListener('input', (e) => {
@@ -744,6 +780,7 @@
             wrap.querySelector('.col-pk').addEventListener('change', (e) => { c.pk = e.target.checked; renderCanvasAndSidebarLists(); });
             wrap.querySelector('.col-fk').addEventListener('change', (e) => { c.fk = e.target.checked; renderCanvasAndSidebarLists(); });
             wrap.querySelector('.col-uq').addEventListener('change', (e) => { c.uq = e.target.checked; renderCanvasAndSidebarLists(); });
+            wrap.querySelector('.col-mv').addEventListener('change', (e) => { c.mv = e.target.checked; renderCanvasAndSidebarLists(); });
             wrap.querySelector('.col-del').addEventListener('click', () => {
                 t.columns = t.columns.filter((x) => x.id !== c.id);
                 state.relations = state.relations.filter((r) => !(r.fromTable === t.id && r.fromCol === c.name) && !(r.toTable === t.id && r.toCol === c.name));

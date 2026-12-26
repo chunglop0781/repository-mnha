@@ -52,3 +52,15 @@ assert.deepStrictEqual(j.nodes.filter((n) => n.kind === 'entity').map((n) => n.l
 assert.deepStrictEqual(j.nodes.filter((n) => n.kind === 'rel').map((n) => n.label), ['ab']);
 assert.deepStrictEqual(j.nodes.filter((n) => n.kind === 'attr').map((n) => n.label).sort(), ['d', 'x', 'y']);
 console.log('Chen OK');
+
+// hình viền đôi: thực thể yếu, quan hệ xác định, thuộc tính đa trị, khoá bộ phận gạch đứt
+const w = parse('CREATE TABLE NhanVien(MaNV INT PRIMARY KEY, SoThich VARCHAR(50)); CREATE TABLE ThanNhan(MaNV INT REFERENCES NhanVien, Ten VARCHAR(50), PRIMARY KEY(MaNV,Ten));');
+w.tables.find((t) => t.name === 'ThanNhan').weak = true;
+w.tables[0].columns[1].mv = true;
+const wm = Chen.build(w);
+assert(wm.nodes.find((n) => n.kind === 'rel').identifying);
+assert(wm.nodes.find((n) => n.label === 'SoThich').mv);
+assert(wm.nodes.find((n) => n.label === 'Ten').partial);
+const svg = Chen.toSvg(wm);
+assert(svg.includes('stroke-dasharray') && (svg.match(/<rect /g) || []).length === 3);
+console.log('Viền đôi OK');

@@ -10,3 +10,5 @@
 - Sửa: giao diện tối làm tên cột trắng trên nền trắng (.er-table-card color).
 - Thêm: xem sơ đồ từ link GitHub/GitLab (/code/er-sql?url=…, route /er-sql/online, file ≤ 4MB).
 - Trang xem trên mạng giống emu8086: `/code/er-sql/online` (xem tệp chỉ đọc, đọc thư mục, tải file / tải tất cả zip). Link cũ `?url=` tự chuyển sang trang này.
+- Dạng Chen: hình viền đôi cho thực thể yếu, quan hệ xác định, thuộc tính đa trị; khoá bộ phận gạch đứt (public/js/erChen.js, erSql.js).
+- Dạng Chen có 2 kiểu ký hiệu (Màu · chân chim / Đen trắng · 1–N–M, đường đôi tham gia toàn phần); nút Mẫu Công ty.

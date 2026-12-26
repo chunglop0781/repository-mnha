@@ -19,7 +19,7 @@
             const mine = fks.filter((g) => g[0].toTable === t.id && g[0].fromTable !== t.id);
             const cols = new Set(mine.flatMap((g) => g.map((r) => r.toCol)));
             const pks = t.columns.filter((c) => c.pk);
-            return mine.length > 1 && !referenced.has(t.id) && pks.length > 0 && pks.every((c) => cols.has(c.name));
+            return !t.weak && mine.length > 1 && !referenced.has(t.id) && pks.length > 0 && pks.every((c) => cols.has(c.name));
         }).map((t) => t.id));
 
         const nodes = [], edges = [];
@@ -32,10 +32,11 @@
             return n;
         };
         const attributes = (t, owner, skip) => t.columns.filter((c) => !skip.has(c.name)).forEach((c) => {
-            const a = node('attr', `a:${owner.key}:${c.name}`, c.name, { pk: c.pk, onRel: owner.kind === 'rel', owner });
+            const a = node('attr', `a:${owner.key}:${c.name}`, c.name, { pk: c.pk, mv: !!c.mv, partial: !!(c.pk && owner.kind === 'entity' && t.weak), onRel: owner.kind === 'rel', owner });
+            if (a.mv) { a.w += 10; a.h += 4; }
             edges.push({ a: owner, b: a });
         });
-        const fkCols = (t) => new Set(rels.filter((r) => r.toTable === t.id).map((r) => r.toCol));
+        const fkCols = (t) => new Set(rels.filter((r) => r.toTable === t.id && r.type !== 'N:M').map((r) => r.toCol));   // N:M không giấu cột (tránh mất khoá chính)
 
         const entity = new Map();
         state.tables.forEach((t) => {
@@ -48,7 +49,7 @@
             if (!junction.has(t.id)) return;
             const d = node('rel', `j:${t.name}`, (state.relNames || {})[`j:${t.name}`] || t.name, { table: t });
             attributes(t, d, fkCols(t));
-            fks.filter((g) => g[0].toTable === t.id).forEach((g) => edges.push({ a: entity.get(g[0].fromTable), b: d, card: 'many' }));
+            fks.filter((g) => g[0].toTable === t.id).forEach((g, i) => edges.push({ a: entity.get(g[0].fromTable), b: d, card: 'many', letter: 'MNPQ'[i] || 'N' }));
         });
         let count = 0;
         fks.forEach((g) => {
@@ -56,9 +57,13 @@
             if (junction.has(r.toTable)) return;
             const child = byId.get(r.toTable);
             const key = `r:${byId.get(r.fromTable).name}:${child.name}:${g.map((x) => x.toCol).join('+')}`;
-            const d = node('rel', key, (state.relNames || {})[key] || `Thuộc ${++count}`, {});
-            edges.push({ a: entity.get(r.fromTable), b: d, card: r.type === 'N:M' ? 'many' : 'one', side: -1 });
-            edges.push({ a: entity.get(r.toTable), b: d, card: r.type === '1:1' ? 'one' : 'many', side: 1 });
+            // quan hệ xác định (hình thoi viền đôi): nối thực thể yếu với thực thể chủ. Có khoá ngoại nằm trong khoá chính thì chỉ tính quan hệ đó.
+            const inPk = (x) => child.columns.some((c) => c.pk && c.name === x.toCol);
+            const owners = fks.filter((o) => o[0].toTable === child.id && o[0].fromTable !== child.id);
+            const identifying = !!child.weak && r.fromTable !== child.id && (g.some(inPk) || !owners.some((o) => o.some(inPk)));
+            const d = node('rel', key, (state.relNames || {})[key] || `Thuộc ${++count}`, { identifying });
+            edges.push({ a: entity.get(r.fromTable), b: d, card: r.type === 'N:M' ? 'many' : 'one', letter: r.type === 'N:M' ? 'M' : '1', side: -1 });
+            edges.push({ a: entity.get(r.toTable), b: d, card: r.type === '1:1' ? 'one' : 'many', letter: r.type === '1:1' ? '1' : 'N', side: 1, total: identifying });
         });
         layout(nodes, edges, state.chen || {});
         return { nodes, edges };
@@ -134,28 +139,48 @@
         return `<path d="${d}" transform="translate(${x} ${y}) rotate(${angle})" fill="none" stroke="#3f6ea6" stroke-width="1.8"/>`;
     }
 
-    function toSvg(model) {
+    // notation: 'color' (màu, chân chim) | 'classic' (đen trắng, ghi 1 – N – M như sách giáo khoa)
+    function toSvg(model, notation) {
+        const bw = notation === 'classic';
+        const ink = '#111827', fillMain = bw ? '#fff' : '#4a7ebb', strokeMain = bw ? ink : '#2f5a8f', inner = bw ? ink : '#fff';
         const out = [];
+        const line = (x1, y1, x2, y2, stroke) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="1.4"/>`;
         model.edges.forEach((e) => {
-            out.push(`<line x1="${e.a.x}" y1="${e.a.y}" x2="${e.b.x}" y2="${e.b.y}" stroke="${e.card ? '#5b87bd' : '#1f2937'}" stroke-width="1.4"/>`);
+            const stroke = bw ? ink : e.card ? '#5b87bd' : '#1f2937';
+            const dx = e.b.x - e.a.x, dy = e.b.y - e.a.y, d = Math.hypot(dx, dy) || 1;
+            // tham gia toàn phần (thực thể yếu ↔ quan hệ xác định): đường đôi
+            const offs = e.total ? [-3, 3] : [0];
+            offs.forEach((o) => out.push(line(e.a.x - (dy / d) * o, e.a.y + (dx / d) * o, e.b.x - (dy / d) * o, e.b.y + (dx / d) * o, stroke)));
         });
-        model.edges.filter((e) => e.card).forEach((e) => out.push(mark(e)));
+        model.edges.filter((e) => e.card).forEach((e) => {
+            if (!bw) return out.push(mark(e));
+            const [x, y] = border(e.a, e.b.x, e.b.y);
+            const dx = e.b.x - e.a.x, dy = e.b.y - e.a.y, d = Math.hypot(dx, dy) || 1;
+            out.push(`<text class="er-card" x="${x + (dx / d) * 14 + (dy / d) * 11}" y="${y + (dy / d) * 14 - (dx / d) * 11}" dy="0.35em" text-anchor="middle" font-size="14" fill="${ink}">${e.letter}</text>`);
+        });
         model.nodes.forEach((n) => {
             const { x, y, w, h } = n;
-            let shape, color = '#fff', style = '';
+            let shape, color = bw ? ink : '#fff', style = '';
             if (n.kind === 'entity') {
-                shape = `<rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" fill="#4a7ebb" stroke="#2f5a8f" stroke-width="2"/>`;
-                style = 'font-weight="700"';
+                shape = `<rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" fill="${fillMain}" stroke="${strokeMain}" stroke-width="${bw ? 1.4 : 2}"/>`;
+                if (!bw) style = 'font-weight="700"';
+                if (n.table.weak) shape += `<rect x="${x - w / 2 + 4}" y="${y - h / 2 + 4}" width="${w - 8}" height="${h - 8}" fill="none" stroke="${inner}" stroke-width="1.6"/>`;
             } else if (n.kind === 'rel') {
-                shape = `<path d="M${x - w / 2} ${y}L${x} ${y - h / 2}L${x + w / 2} ${y}L${x} ${y + h / 2}Z" fill="#4a7ebb" stroke="#2f5a8f" stroke-width="2"/>`;
-                color = '#8b0000';
-                style = 'font-weight="700" stroke="#fff" stroke-width="3" paint-order="stroke"';
+                shape = `<path d="M${x - w / 2} ${y}L${x} ${y - h / 2}L${x + w / 2} ${y}L${x} ${y + h / 2}Z" fill="${fillMain}" stroke="${strokeMain}" stroke-width="${bw ? 1.4 : 2}"/>`;
+                if (!bw) color = '#8b0000';
+                if (n.identifying) shape += `<path d="M${x - w / 2 + 10} ${y}L${x} ${y - h / 2 + 6}L${x + w / 2 - 10} ${y}L${x} ${y + h / 2 - 6}Z" fill="none" stroke="${inner}" stroke-width="1.6"/>`;
+                if (!bw) style = 'font-weight="700" stroke="#fff" stroke-width="3" paint-order="stroke"';
             } else {
-                const fill = n.onRel ? '#fff' : '#4a7ebb';
-                shape = `<ellipse cx="${x}" cy="${y}" rx="${w / 2}" ry="${h / 2}" fill="${fill}" stroke="${n.onRel ? '#f0932b' : '#2f5a8f'}" stroke-width="2"/>`;
+                const fill = n.onRel ? '#fff' : fillMain;
+                const edge = bw ? ink : n.onRel ? '#f0932b' : '#2f5a8f';
+                shape = `<ellipse cx="${x}" cy="${y}" rx="${w / 2}" ry="${h / 2}" fill="${fill}" stroke="${edge}" stroke-width="${bw ? 1.4 : 2}"/>`;
                 if (n.onRel) color = '#1f2937';
-                if (n.pk) style = 'text-decoration="underline" font-style="italic"';
+                // thuộc tính đa trị: elip viền đôi
+                if (n.mv) shape += `<ellipse cx="${x}" cy="${y}" rx="${w / 2 - 4}" ry="${h / 2 - 4}" fill="none" stroke="${bw ? ink : n.onRel ? '#f0932b' : '#fff'}" stroke-width="1.5"/>`;
+                // khoá bộ phận của thực thể yếu: gạch chân nét đứt
+                if (n.pk && !n.partial) style = bw ? 'text-decoration="underline"' : 'text-decoration="underline" font-style="italic"';
             }
+            if (n.partial) shape += `<line x1="${x - textW(n.label) / 2}" y1="${y + 10}" x2="${x + textW(n.label) / 2}" y2="${y + 10}" stroke="${color}" stroke-width="1.2" stroke-dasharray="4 3"/>`;
             out.push(`<g class="er-chen-node" data-key="${esc(n.key)}">${shape}<text x="${x}" y="${y}" dy="0.35em" text-anchor="middle" font-size="13" fill="${color}" ${style}>${esc(n.label)}</text></g>`);
         });
         return out.join('');

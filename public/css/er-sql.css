@@ -271,3 +271,9 @@
 .er-readonly #btnLoadSample, .er-readonly #btnImportDdl, .er-readonly #btnBackToFiles,
 .er-readonly .er-workspace > aside { display: none !important; }
 .er-readonly .er-workspace { grid-template-columns: 1fr; }
+
+/* thực thể yếu ở dạng bảng: viền đôi */
+.er-table-card.weak { border-style: double; border-width: 5px; }
+
+.er-mode-table .er-notation { display: none; }
+.er-readonly #btnLoadCompany { display: none !important; }
