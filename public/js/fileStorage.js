@@ -345,7 +345,7 @@
                     .catch(function (e) { if (e.code === 'RAW' || e.code === 'NO_RAW' || e.code === 'NO_CRYPTO') return viaServer(); throw e; });
             }
             return viaServer();
-        }).then(function (ab) { return new TextDecoder('utf-8').decode(ab); });
+        }).then(function (ab) { return new TextDecoder('utf-8', { ignoreBOM: true }).decode(ab); });
     }
     document.querySelectorAll('[data-edit]').forEach(function (b) {
         b.onclick = function () {
@@ -568,7 +568,7 @@
     function addFiles(files) {
         Array.prototype.slice.call(files).forEach(function (f) {
             var row = addRow(f), e = extOf(f.name);
-            if (allowed.indexOf(e) < 0) { badCount++; rowErr(row, 'Chỉ nhận file Word, Excel, PowerPoint (và file Office khác), PDF, ảnh — không nhận ".' + (e || '?') + '".'); return; }
+            if (allowed.indexOf(e) < 0) { badCount++; rowErr(row, 'Chỉ nhận file Word, Excel, PowerPoint (và file Office khác), PDF, ảnh, .txt, .csv — không nhận ".' + (e || '?') + '".'); return; }
             if (!f.size) { badCount++; rowErr(row, 'File rỗng.'); return; }
             if (f.size > P.limits.maxFile) { badCount++; rowErr(row, 'File quá lớn (tối đa ' + size(P.limits.maxFile) + ').'); return; }
             queue.push({ file: f, row: row });

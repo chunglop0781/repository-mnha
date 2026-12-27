@@ -44,7 +44,7 @@ async function download(uid, dir, name) {
 (async () => {
   // 1) đuôi được nhận / bị từ chối
   for (const ok of ['ghi chu.txt', 'NOTE.TXT', 'a.docx', 'Báo cáo tháng 10.DOCX', 'b.xlsx', 'c.pptx', 'd.pdf', 'e.png', 'f.vsdx']) assert.doesNotThrow(() => fs.cleanName(ok), ok);
-  for (const no of ['a.exe', 'b.js', 'c.html', 'd.zip', 'e.md', 'f.svg', 'g.csv', 'h.html', 'g', '.docx', 'a:b.docx', 'mnha-files.json']) assert.throws(() => fs.cleanName(no), no);
+  for (const no of ['a.exe', 'b.js', 'c.html', 'd.zip', 'e.md', 'f.svg', 'h.html', 'g', '.docx', 'a:b.docx', 'mnha-files.json']) assert.throws(() => fs.cleanName(no), no);
   assert.throws(() => fs.cleanDir('_data'), /dành riêng/);
   assert.throws(() => fs.cleanDir('../x'), /Tên thư mục/);
   await assert.rejects(fs.init('u1', { dir: '', name: 'a.docx', size: FILES.MAX_FILE_BYTES + 1 }), /quá lớn/);

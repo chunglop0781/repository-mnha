@@ -39,7 +39,7 @@ const extOf = (n) => { const i = String(n).lastIndexOf('.'); return i > 0 ? Stri
 const pad = (n) => String(n).padStart(4, '0');
 
 const MIME = {
-    txt: 'text/plain', pdf: 'application/pdf', doc: 'application/msword', dot: 'application/msword', rtf: 'application/rtf',
+    txt: 'text/plain', csv: 'text/csv', pdf: 'application/pdf', doc: 'application/msword', dot: 'application/msword', rtf: 'application/rtf',
     docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     dotx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.template',
     docm: 'application/vnd.ms-word.document.macroEnabled.12',
@@ -81,7 +81,7 @@ function cleanName(name) {
     }
     if (n.toLowerCase() === FILES.MANIFEST) throw bad('Tên file "' + FILES.MANIFEST + '" dành riêng cho hệ thống.');
     if (!fileKind(n)) {
-        throw bad('Chỉ nhận file Word, Excel, PowerPoint (và các file Office khác), PDF, ảnh và .txt — đuôi ".' + (extOf(n) || '?') + '" không được nhận.');
+        throw bad('Chỉ nhận file Word, Excel, PowerPoint (và các file Office khác), PDF, ảnh, .txt và .csv — đuôi ".' + (extOf(n) || '?') + '" không được nhận.');
     }
     return n;
 }

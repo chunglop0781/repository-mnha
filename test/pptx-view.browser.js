@@ -18,7 +18,7 @@ const srv = http.createServer((q, s) => {
   const b = await chromium.launch(), pg = await b.newPage({ viewport: { width: 1200, height: 800 } });
   const errs = []; pg.on('pageerror', (e) => errs.push(e.message)); pg.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errs.push(m.text()); });
   await pg.goto(url);
-  assert.strictEqual(await pg.evaluate(() => [PptxView.canView('a.PPTX'), PptxView.canView('a.ppsx'), PptxView.canView('a.ppt'), PptxView.canView('a.odp')].join()), 'true,true,false,false');
+  assert.strictEqual(await pg.evaluate(() => [PptxView.canView('a.PPTX'), PptxView.canView('a.ppsx'), PptxView.canView('a.ppt'), PptxView.canView('a.odp')].join()), 'true,true,true,true');
   await pg.evaluate(async () => { const ab = await (await fetch('/deck.pptx')).arrayBuffer(); window.__v = await PptxView.render(document.getElementById('view'), ab, { height: '600px' }); });
   const total = await pg.evaluate(() => window.__v.deck.slides.length);
   assert(total >= 2, 'đọc được nhiều slide: ' + total);

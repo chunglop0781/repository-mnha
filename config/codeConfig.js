@@ -137,7 +137,7 @@ const FILE_EXTS = {
     powerpoint: ['ppt', 'pptx', 'pps', 'ppsx', 'pptm', 'pot', 'potx', 'odp'],
     office: ['vsd', 'vsdx', 'pub', 'mpp', 'one'],           // Visio, Publisher, Project, OneNote
     pdf: ['pdf'],
-    text: ['txt'],                                           // xem + SỬA ngay trên web (UTF-8)
+    text: ['txt', 'csv'],                                           // xem + SỬA ngay trên web (UTF-8)
     image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico', 'tif', 'tiff', 'heic']
 };
 const FILES = {

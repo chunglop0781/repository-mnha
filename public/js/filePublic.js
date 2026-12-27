@@ -4,7 +4,7 @@
     'use strict';
     var b = document.body, msg = document.getElementById('msg'), view = document.getElementById('view'), btn = document.getElementById('btnDl'), srv = document.getElementById('aSrv');
     var kind = b.dataset.kind, size = Number(b.dataset.size) || 0, name = b.dataset.name, AUTO_MAX = 25 * 1024 * 1024, TEXT_MAX = 2 * 1024 * 1024;
-    var info = null, blob = null, isDoc = kind === 'word' && /\.(docx|docm|dotx|dotm)$/i.test(name), pdfBtn = document.getElementById('btnPdf'), isSheet = kind === 'excel' && /\.(xlsx|xlsm|xltx|xltm)$/i.test(name), isDeck = kind === 'powerpoint' && /\.(pptx|pptm|ppsx|ppsm)$/i.test(name);
+    var info = null, blob = null, isDoc = kind === 'word' && /\.(docx|docm|dotx|dotm)$/i.test(name), pdfBtn = document.getElementById('btnPdf'), isSheet = kind === 'excel' && /\.(xlsx|xlsm|xltx|xltm)$/i.test(name), isDeck = kind === 'powerpoint' && /\.(pptx|pptm|ppsx|ppsm|ppt|pps|pot|odp)$/i.test(name);
 
     function say(t, err) { msg.textContent = t; msg.className = err ? 'note err' : 'note'; msg.style.display = t ? '' : 'none'; }
     function fallback(e) {

@@ -12,7 +12,7 @@
 //   Các phím này được chặn lại để không lan ra cửa sổ cha (vd. ← → chuyển file ở trang Lưu trữ). Esc vẫn để cửa sổ cha đóng.
 (function (root) {
     'use strict';
-    var VIEW_EXTS = ['pptx', 'pptm', 'ppsx', 'ppsm'];
+    var VIEW_EXTS = ['pptx', 'pptm', 'ppsx', 'ppsm', 'ppt', 'pps', 'pot', 'odp'];
     function canView(name) { var e = String(name || '').split('.').pop().toLowerCase(); return VIEW_EXTS.indexOf(e) >= 0; }
 
     var CSS = [
@@ -102,8 +102,8 @@
             if (opts.onError) opts.onError(e);
             throw e;
         }
-        return Promise.all([loadScript(base + 'jszip.min.js', 'JSZip'), loadScript(base + 'pptxPlayer.js', 'PptxPlayer')])
-            .then(function () { return root.PptxPlayer.load(ab, root.JSZip); })
+        return Promise.all([loadScript(base + 'jszip.min.js', 'JSZip'), loadScript(base + 'pptxPlayer.js', 'PptxPlayer'), loadScript(base + 'pptReader.js', 'PptReader'), loadScript(base + 'odpReader.js', 'OdpReader')])
+            .then(function () { var R = root.PptReader; return (R.isPpt(ab) ? R.toPptx(ab, root.JSZip) : root.OdpReader.toPptx(ab, root.JSZip)).then(function (x) { return root.PptxPlayer.load(x, root.JSZip); }); })
             .then(function (deck) {
                 if (dead) return null;
                 if (!deck.slides || !deck.slides.length) throw new Error('File không có slide nào.');

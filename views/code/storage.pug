@@ -101,7 +101,7 @@ block content
                         button(type="button", class="text-xs text-indigo-600 hover:underline", data-view=f.name, data-kind=f.kind) Xem
                     if f.kind === "excel" && /\.(xlsx|xlsm|xltx|xltm)$/i.test(f.name)
                         button(type="button", class="text-xs text-emerald-700 hover:underline", data-view=f.name, data-kind="excel", title="Xem bảng tính ngay trên web, như Google Sheets") Xem bảng
-                    if f.kind === "powerpoint" && /\.(pptx|pptm|ppsx|ppsm)$/i.test(f.name)
+                    if f.kind === "powerpoint" && /\.(pptx|pptm|ppsx|ppsm|ppt|pps|pot|odp)$/i.test(f.name)
                         button(type="button", class="text-xs text-orange-600 hover:underline", data-view=f.name, data-kind="powerpoint", title="Xem / trình chiếu slide ngay trên web (có chuyển cảnh và hiệu ứng)") Xem slide
                     - var isDocx = f.kind === "word" && /\.(docx|docm|dotx|dotm)$/i.test(f.name)
                     if isDocx
@@ -126,7 +126,7 @@ block content
                         | chọn file
                         input(type="file", id="upInput", multiple, class="hidden", accept=accept)
             ul(class="mt-2 text-xs text-gray-500 list-disc pl-5 space-y-1")
-                li Nhận: Word (#{exts.word.join(", ")}), Excel (#{exts.excel.join(", ")}), PowerPoint (#{exts.powerpoint.join(", ")}), PDF, văn bản (.txt — xem và sửa được ngay trên web), ảnh (#{exts.image.join(", ")}) và một số file Office khác (#{exts.office.join(", ")}).
+                li Nhận: Word (#{exts.word.join(", ")}), Excel (#{exts.excel.join(", ")}), PowerPoint (#{exts.powerpoint.join(", ")}), PDF, văn bản (.txt, .csv — xem và sửa được ngay trên web), ảnh (#{exts.image.join(", ")}) và một số file Office khác (#{exts.office.join(", ")}).
                 li Tối đa #{fmt(limits.maxFile)} mỗi file. File được cắt thành các phần #{fmt(limits.part)}, trình duyệt mã hoá từng phần rồi mới gửi (bản rõ không rời máy bạn); đứt giữa chừng thì chọn lại đúng file đó để làm tiếp.
                 li Các phần ghi vào repo đang dùng; repo đầy thì tự tạo repo kế tiếp và ghi tiếp theo thứ tự.
             div(id="upList", class="mt-3 grid gap-2")
