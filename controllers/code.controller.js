@@ -542,7 +542,13 @@ exports.saveClientResult = wrap(async (req, res) => {   // kết quả chạy tr
             columns: Array.isArray(t && t.columns) ? t.columns.slice(0, 100).map((c) => String(c).slice(0, 200)) : [],
             values: Array.isArray(t && t.values) ? t.values.slice(0, 5000).map((row) => (Array.isArray(row) ? row.slice(0, 100).map(cell) : [])) : []
         }));
-        if (JSON.stringify(tables).length <= 1024 * 1024) r.tables = tables;
+        // giữ nguyên ô ảnh '0x…' (cắt 2000 ký tự thì ảnh hỏng) nếu tổng vẫn trong giới hạn
+        const full = tables.map((t, i) => ({ columns: t.columns, values: t.values.map((row, j) => row.map((v, k) => {
+            const raw = b.tables[i].values[j][k];
+            return typeof raw === 'string' && raw.length > 2000 && /^0x[0-9a-f]+$/i.test(raw) ? raw : v;
+        })) }));
+        if (JSON.stringify(full).length <= 1024 * 1024) r.tables = full;
+        else if (JSON.stringify(tables).length <= 1024 * 1024) r.tables = tables;
     }
     if (lang.key === 'r' && Array.isArray(b.images)) {   // đồ thị (JPEG thu nhỏ) để mở lại từ lịch sử
         let size = 0;

@@ -3,7 +3,7 @@
 // Đây là MÔ PHỎNG, không phải SQL Server: view hệ thống chỉ có một phần dữ liệu, DBCC/quyền chỉ mô phỏng.
 (function (root) {
     'use strict';
-    var RE = /(\s+)|(--[^\n]*|\/\*[\s\S]*?\*\/)|([Nn]?'(?:''|[^'])*')|(\[(?:\]\]|[^\]])*\]|"(?:""|[^"])*")|(@@\w+|[@#$]{1,2}[\w$\u0080-\uffff]+|[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*|\d+(?:\.\d+)?)|(<>|<=|>=|!=|\+=|-=|\*=|\/=|[\s\S])/g;
+    var RE = /(\s+)|(--[^\n]*|\/\*[\s\S]*?\*\/)|([Nn]?'(?:''|[^'])*')|(\[(?:\]\]|[^\]])*\]|"(?:""|[^"])*")|(@@\w+|[@#$]{1,2}[\w$\u0080-\uffff]+|[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*|0[xX][0-9A-Fa-f]*|\d+(?:\.\d+)?)|(<>|<=|>=|!=|\+=|-=|\*=|\/=|[\s\S])/g;
     function U(x) { return x === undefined ? '' : String(x).toUpperCase(); }
     function bare(x) { x = String(x === undefined ? '' : x); return /^["'\[`]/.test(x) ? x.slice(1, -1) : x; }
     function low(x) { return bare(x).toLowerCase(); }
@@ -41,6 +41,8 @@
             var x = m[0], n = x.split('\n').length - 1;
             if (m[1] || m[2]) { line += n; if (n) nl = true; continue; }
             var v = x;
+            // 0x0F → số; chuỗi nhị phân dài (ảnh) giữ dạng chữ '0x…' vì database chỉ lưu được số và chuỗi
+            if (m[5] && /^0x/i.test(x)) v = x.length <= 10 ? String(parseInt(x.slice(2) || '0', 16)) : "'" + x + "'";
             if (m[3]) v = x.replace(/^[Nn]/, '');
             else if (m[4]) v = q(x.slice(1, -1).replace(x[0] === '[' ? /\]\]/g : /""/g, x[0] === '[' ? ']' : '"'));
             else if (x[0] === '#') v = 'tmp_' + x.replace(/^#+/, '');
@@ -78,6 +80,8 @@
                 }
                 i++; return { k: 'block', body: list(true), line: line };
             }
+            // SET ROWCOUNT n là một lệnh trọn vẹn (thân procedure bị gộp dòng nên không tách được theo xuống dòng)
+            if (u === 'SET' && n === 'ROWCOUNT') { var sr = [tk[i].v, tk[i + 1].v, peek(2).v]; i += 3; return { k: 'sql', t: sr, line: line }; }
             if (u === 'IF' || u === 'WHILE') {
                 i++;
                 var cond = [], d = 0;
@@ -268,7 +272,7 @@
     // ───── view hệ thống (mô phỏng): 'tên': danh sách cột ─────
     var SYS = {
         sys_databases: 'database_id name state_desc recovery_model_desc compatibility_level user_access_desc is_read_only is_auto_close_on is_auto_shrink_on page_verify_option_desc snapshot_isolation_state_desc is_read_committed_snapshot_on is_query_store_on',
-        sys_objects: 'object_id name type type_desc is_ms_shipped', sys_tables: 'object_id name type_desc temporal_type is_tracked_by_cdc', sys_columns: 'object_id column_id name is_nullable', sys_indexes: 'object_id index_id name type_desc is_unique is_disabled',
+        sys_objects: 'object_id name type type_desc is_ms_shipped', sysobjects: 'id name type xtype sysstat', sys_tables: 'object_id name type_desc temporal_type is_tracked_by_cdc', sys_columns: 'object_id column_id name is_nullable', sys_indexes: 'object_id index_id name type_desc is_unique is_disabled',
         sys_configurations: 'configuration_id name value value_in_use description', sys_database_principals: 'principal_id name type type_desc', sys_database_permissions: 'grantee_principal_id permission_name state_desc object_name',
         sys_database_role_members: 'role_principal_id member_principal_id', sys_server_principals: 'principal_id name type_desc is_disabled create_date', sys_server_permissions: 'grantee_principal_id permission_name state_desc',
         sys_servers: 'server_id name product provider data_source is_linked', sys_master_files: 'database_id name type_desc physical_name size max_size growth', sys_database_files: 'file_id name type_desc physical_name size max_size growth', sys_filegroups: 'data_space_id name type_desc',
@@ -284,7 +288,7 @@
     function machine(db, io) {
         var meta = root.SqlJs.routines('tsql');
         ['procs', 'funcs', 'trigs', 'seqs', 'roles', 'users', 'members', 'grants'].forEach(function (k) { if (!meta[k]) meta[k] = {}; });
-        var dbName = io.db, trancount = 0, saves = [], cursors = {}, fetchStatus = 0, rowcount = 0, identity = null, lastError = null, depth = 0, steps = 0, noted = {}, tableVars = {};
+        var dbName = io.db, trancount = 0, saves = [], cursors = {}, fetchStatus = 0, rowcount = 0, identity = null, lastError = null, depth = 0, steps = 0, noted = {}, tableVars = {}, unchecked = {}, dateOrder = '';
 
         function all(sql) {
             var st = db.prepare(sql), rows = [];
@@ -428,7 +432,47 @@
             }
             return out;
         }
+        function aliasEquals(t) {      // SELECT Total = SUM(x) → SUM(x) AS Total
+            for (var s = t.length - 1; s >= 0; s--) {
+                if (U(t[s]) !== 'SELECT') continue;
+                var p = s + 1; if (/^(DISTINCT|ALL)$/i.test(t[p])) p++;
+                if (U(t[p]) === 'TOP') { p = (t[p + 1] === '(' ? close(t, p + 1) : p + 1) + 1; if (U(t[p]) === 'PERCENT') p++; if (U(t[p]) === 'WITH' && U(t[p + 1]) === 'TIES') p += 2; }
+                var e = p, d = 0;
+                for (; e < t.length; e++) {
+                    if (t[e] === '(') d++; else if (t[e] === ')') { if (!d--) break; }
+                    else if (!d && /^(FROM|INTO|WHERE|GROUP|HAVING|ORDER|UNION|EXCEPT|INTERSECT|;)$/.test(U(t[e]))) break;
+                }
+                var items = split(t.slice(p, e)), changed = false, out = [];
+                items.forEach(function (x, n) {
+                    if (x[1] === '=' && x.length > 2 && /^("(?:""|[^"])*"|[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*)$/.test(x[0])) { x = x.slice(2).concat(['AS', x[0]]); changed = true; }
+                    if (n) out.push(',');
+                    out = out.concat(x);
+                });
+                if (changed) t = t.slice(0, p).concat(out, t.slice(e));
+            }
+            return t;
+        }
+        function isoDates(t) {      // cột ngày so với '19970101' → '1997-01-01' (đúng dạng đang lưu)
+            var re = /^'((?:19|20)\d\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])'$/, cols = null;
+            function dateCol(j) {
+                while (j >= 0 && t[j] === ')') j--;
+                if (!cols) { cols = {}; all("SELECT name FROM sqlite_master WHERE type = 'table'").values.forEach(function (x) { all('PRAGMA table_info(' + q(x[0]) + ')').values.forEach(function (c) { if (/date/i.test(c[2])) cols[c[1].toLowerCase()] = 1; }); }); }
+                return j >= 0 && cols[low(t[j])] === 1;
+            }
+            return t.map(function (x, i) {
+                var m = re.exec(x); if (!m) return x;
+                var j = i - 1;
+                while (j >= 0 && /^[<>=!]+$/.test(t[j])) j--;
+                if (j === i - 1) {      // không đứng sau phép so sánh → xét BETWEEN a AND b
+                    if (U(t[j]) === 'AND') j -= 2;
+                    if (U(t[j]) !== 'BETWEEN') return x;
+                    j--; if (U(t[j]) === 'NOT') j--;
+                }
+                return dateCol(j) ? "'" + m[1] + '-' + m[2] + '-' + m[3] + "'" : x;
+            });
+        }
         function query(t, vars) {
+            t = isoDates(aliasEquals(t));
             t = exprs(t, vars);
             var opt = find(t, 'OPTION'); if (opt >= 0 && t[opt + 1] === '(') t.splice(opt, close(t, opt + 1) - opt + 1);
             t = derived(t); t = pivots(t); t = apply(t); t = grouping(t); t = offsetFetch(t); return top(t);
@@ -532,13 +576,14 @@
             if (name === 'sys_databases') return dbs.map(function (d) { return [hash(d), d, 'ONLINE', 'SIMPLE', 160, 'MULTI_USER', 0, 0, 0, 'CHECKSUM', 'OFF', 0, 0]; });
             if (name === 'sys_objects') return tabs.map(function (t) { return [hash(t[0]), t[0], t[1] === 'table' ? 'U' : 'V', t[1] === 'table' ? 'USER_TABLE' : 'VIEW', 0]; })
                 .concat(Object.keys(meta.procs).map(function (k) { return [hash(k), meta.procs[k].name, 'P', 'SQL_STORED_PROCEDURE', 0]; }), Object.keys(meta.funcs).map(function (k) { var f = meta.funcs[k]; return [hash(k), f.name, f.table ? 'IF' : 'FN', f.table ? 'SQL_INLINE_TABLE_VALUED_FUNCTION' : 'SQL_SCALAR_FUNCTION', 0]; }), Object.keys(meta.trigs).map(function (k) { return [hash(k), meta.trigs[k].name, 'TR', 'SQL_TRIGGER', 0]; }), Object.keys(meta.seqs).map(function (k) { return [hash(k), k, 'SO', 'SEQUENCE_OBJECT', 0]; }));
+            if (name === 'sysobjects') return sysRows('sys_objects').map(function (o) { return [o[0], o[1], o[2], o[2], { U: 3, V: 2, P: 4, TR: 8 }[o[2]] || 0]; });
             if (name === 'sys_tables') return tabs.filter(function (t) { return t[1] === 'table'; }).map(function (t) { return [hash(t[0]), t[0], 'USER_TABLE', 0, 0]; });
             if (name === 'sys_columns' || name === 'sys_indexes' || name === 'sys_dm_db_partition_stats') {
                 var out = [];
                 tabs.filter(function (t) { return t[1] === 'table'; }).forEach(function (t) {
                     var id = hash(t[0]);
                     if (name === 'sys_columns') all('PRAGMA table_info(' + q(t[0]) + ')').values.forEach(function (c) { out.push([id, c[0] + 1, c[1], c[3] ? 0 : 1]); });
-                    else if (name === 'sys_indexes') all('PRAGMA index_list(' + q(t[0]) + ')').values.forEach(function (x, n) { out.push([id, n + 1, x[1], 'NONCLUSTERED', x[2], 0]); });
+                    else if (name === 'sys_indexes') all('PRAGMA index_list(' + q(t[0]) + ')').values.forEach(function (x, n) { out.push([id, n + 1, x[1].split('__@')[0], 'NONCLUSTERED', x[2], 0]); });
                     else out.push([id, 1, one('SELECT count(*) FROM ' + q(t[0]))]);
                 });
                 return out;
@@ -550,7 +595,7 @@
             return [];
         }
         function systemViews(sql) {
-            (sql.match(/\b(?:sys|msdb)_\w+/gi) || []).forEach(function (n) {
+            (sql.match(/\b(?:(?:sys|msdb)_\w+|sysobjects\b)/gi) || []).filter(function (n) { return n.toLowerCase() !== 'sysobjects' || !exists('table', 'sysobjects'); }).forEach(function (n) {
                 n = n.toLowerCase();
                 if (!SYS[n]) throw err(208, "Invalid object name '" + n.replace('_', '.') + "' (view hệ thống chưa được mô phỏng).");
                 var cols = SYS[n].split(' '), rows = sysRows(n);
@@ -559,6 +604,23 @@
                 rows.forEach(function (r) { db.run('INSERT INTO temp.' + n + ' VALUES (' + r.map(lit).join(',') + ')'); });
                 if (!rows.length && !noted.sys) { noted.sys = 1; io.log('Lưu ý: các view hệ thống/DMV là mô phỏng, view không có dữ liệu sẽ trả về bảng rỗng.\n'); }
             });
+        }
+
+        // SQL Server: tên index chỉ cần khác nhau trong cùng một bảng; SQLite: khác nhau trong cả database
+        function indexOwner(name) { return one("SELECT tbl_name FROM sqlite_master WHERE type = 'index' AND lower(name) = lower(" + lit(name) + ')'); }
+        function freeName(table) {    // bảng sắp tạo trùng tên một index → đổi tên nội bộ của index đó
+            var r = all("SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL AND lower(name) = lower(" + lit(table) + ')').values[0];
+            if (!r) return;
+            db.run('DROP INDEX ' + q(r[0]));
+            db.run(r[2].replace(/(INDEX\s+)("(?:""|[^"])*"|\[[^\]]*\]|\S+)/i, function (_, head) { return head + q(r[0] + '__@' + r[1]); }));
+        }
+        function indexName(w) {
+            var at = find(w, 'INDEX'), on = find(w, 'ON');
+            if (U(w[1]) === 'TABLE' || at < 0 || on !== at + 2) return w;
+            var name = bare(w[at + 1]), table = bare(w[on + 1]), owner = indexOwner(name);
+            var taken = owner !== null ? low(owner) !== low(table) : exists('table', name) || exists('view', name);
+            if (taken) { w = w.slice(); w[at + 1] = q(name + '__@' + table); }
+            return w;
         }
 
         // ── CREATE TABLE ──
@@ -621,6 +683,15 @@
             return all('PRAGMA table_info(' + q(table) + ')').values.filter(function (c) { return !c[5]; }).map(function (c) { return q(c[1]); }).join(', ');
         }
         function dates(table) {       // '20060223' → '2006-02-23' ở cột kiểu ngày
+            if (/^(mdy|dmy)$/.test(dateOrder)) all('PRAGMA table_info(' + q(table) + ')').values.forEach(function (c) {      // '7/4/1996' theo SET DATEFORMAT
+                if (!/date/i.test(c[2])) return;
+                var n = q(c[1]);
+                all('SELECT DISTINCT ' + n + ' FROM ' + q(table) + ' WHERE ' + n + " LIKE '%/%/%'").values.forEach(function (v) {
+                    var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(.*)$/.exec(v[0]); if (!m) return;
+                    var two = function (x) { return ('0' + x).slice(-2); }, mo = dateOrder === 'mdy' ? m[1] : m[2], day = dateOrder === 'mdy' ? m[2] : m[1];
+                    db.run('UPDATE ' + q(table) + ' SET ' + n + ' = ' + lit(m[3] + '-' + two(mo) + '-' + two(day) + m[4]) + ' WHERE ' + n + ' = ' + lit(v[0]));
+                });
+            });
             all('PRAGMA table_info(' + q(table) + ')').values.forEach(function (c) {
                 if (!/date/i.test(c[2])) return;
                 var n = q(c[1]);
@@ -757,7 +828,12 @@
             var verb = U(w[i]);
             if ((verb === 'CHECK' || verb === 'NOCHECK') && U(w[i + 1]) === 'CONSTRAINT') {
                 tableInfo(table);
-                if (verb === 'NOCHECK') io.log('NOCHECK CONSTRAINT: chế độ mô phỏng vẫn giữ ràng buộc.\n');
+                // chỉ tạm bỏ kiểm tra khoá ngoại khi INSERT vào bảng này, trong phạm vi lần chạy; CHECK vẫn kiểm tra
+                var off = unchecked[low(table)] || (unchecked[low(table)] = {});
+                split(w.slice(i + 2)).forEach(function (x) {
+                    var c = low(x[0]);
+                    if (verb === 'NOCHECK') off[c] = 1; else if (c === 'all') unchecked[low(table)] = {}; else delete off[c];
+                });
                 return;
             }
             if (verb === 'ADD') {
@@ -798,6 +874,8 @@
         function dml(sql, table, event, vars) {
             var trigs = Object.keys(meta.trigs).map(function (k) { return meta.trigs[k]; }).filter(function (g) { return low(g.table) === low(table) && (!event || g.events.indexOf(event) >= 0); });
             if (trigs.length && depth > 8) throw err(217, 'Maximum stored procedure, function, trigger, or view nesting level exceeded.');
+            var fkOff = event === 'INSERT' && !trancount && Object.keys(unchecked[low(table)] || {}).length > 0;
+            if (fkOff) db.run('PRAGMA foreign_keys = OFF');     // phải đặt trước SAVEPOINT
             db.run('SAVEPOINT ts_dml');
             var made = [];
             try {
@@ -826,7 +904,7 @@
                 made.forEach(function (m) { db.run('DROP TRIGGER IF EXISTS ' + m); });
                 try { db.run('ROLLBACK TO ts_dml'); db.run('RELEASE ts_dml'); } catch (_) { }
                 throw e;
-            }
+            } finally { if (fkOff) db.run('PRAGMA foreign_keys = ON'); }
         }
         function merge(t, vars) {
             var i = 1; if (U(t[i]) === 'INTO') i++;
@@ -863,7 +941,9 @@
             if (into >= 0) { var target = names(t.slice(into + 1, find(t, 'FROM', into) < 0 ? t.length : find(t, 'FROM', into))); t = t.slice(0, into).concat(t.slice(into + 1 + (find(t, 'FROM', into) < 0 ? t.length : find(t, 'FROM', into)) - into - 1)); }
             var sql = join(rw(t, vars)); systemViews(sql);
             if (into >= 0) { db.run('CREATE ' + (/^tmp_/.test(target[0]) ? 'TEMP ' : '') + 'TABLE ' + join(target) + ' AS ' + sql); return; }
-            var r = all(sql); rowcount = r.values.length;
+            var r = all(sql);
+            if (vars['#rowcount']) r.values = r.values.slice(0, vars['#rowcount']);
+            rowcount = r.values.length;
             if (!mode) return show(r);
             var root_ = null, rowName = 'row', m;
             var text = join(tail);
@@ -977,6 +1057,8 @@
                 return;
             }
             if (a === 'SET') {
+                if (b === 'DATEFORMAT') dateOrder = low(t[2]);
+                if (b === 'ROWCOUNT') vars['#rowcount'] = Number(value(t.slice(2), vars)) || 0;
                 if (t[1][0] === '@') {
                     var vn = t[1].toLowerCase(); if (!vars[vn]) throw err(137, 'Must declare the scalar variable "' + t[1] + '".');
                     var op = t[2]; vars[vn].v = value(op === '=' ? t.slice(3) : [t[1], op[0], '('].concat(t.slice(3), [')']), vars);
@@ -1041,6 +1123,7 @@
             if (a === 'CREATE' && b === 'TABLE') {
                 var p2 = names(t.slice(2)); name = p2[0];
                 if (exists('table', bare(name))) throw err(2714, "There is already an object named '" + bare(name) + "' in the database.");
+                freeName(bare(name));
                 db.run('CREATE ' + (/^tmp_/.test(name) ? 'TEMP ' : '') + 'TABLE ' + name + ' (' + columnDefs(p2.slice(2, close(p2, 1)), vars) + ')'); return;
             }
             if (a === 'CREATE') {
@@ -1048,12 +1131,14 @@
                 if (inc2 >= 0) w.splice(inc2, close(w, inc2 + 1) - inc2 + 1);
                 var paren = w.indexOf('(');
                 if (U(w[1]) !== 'TABLE' && find(w, 'INDEX') >= 0 && paren > 0) { var end = close(w, paren); w = w.slice(0, end + 1).concat(storage(w.slice(end + 1))); }
-                db.run(join(w)); return;
+                db.run(join(indexName(w))); return;
             }
             if (a === 'DROP') {
                 var j = 2, ifx = U(t[j]) === 'IF'; if (ifx) j += 2;
                 split(names(t.slice(j))).forEach(function (x) {
-                    name = bare(x[0]); var k = name.toLowerCase();
+                    name = bare(x[0]);
+                    if (b === 'INDEX' && U(x[1]) === 'ON' && indexOwner(name + '__@' + bare(x[2])) !== null) name += '__@' + bare(x[2]);
+                    var k = name.toLowerCase();
                     var store = { PROCEDURE: meta.procs, PROC: meta.procs, FUNCTION: meta.funcs, TRIGGER: meta.trigs, SEQUENCE: meta.seqs }[b];
                     var there = store ? !!store[k] : exists(b.toLowerCase(), name);
                     if (!there) { if (ifx) return; throw err(3701, "Cannot drop the " + b.toLowerCase() + " '" + name + "', because it does not exist or you do not have permission."); }
