@@ -124,7 +124,7 @@
         // Thay biến / NEW.x / OLD.x bằng giá trị trước khi đưa cho engine
         function bind(t, f) {
             var out = [], head = up(t[0]), inCols = false, inSet = false, d = 0;
-            var selectList = head === 'SELECT';
+            var selectList = head === 'SELECT', added = [];
             for (var i = 0; i < t.length; i++) {
                 var x = t[i], w = up(x), name = bare(x).toLowerCase(), v = null;
                 if (x === '(') { d++; if ((head === 'INSERT' || head === 'REPLACE') && d === 1 && up(t[i - 2]) === 'INTO') inCols = true; }
@@ -143,8 +143,12 @@
                 else if (!skip && isWord(x)) v = find(f, name);
                 if (!v) { out.push(x); continue; }
                 out.push(lit(v.value, v.real));
-                if (selectList && !d && (up(t[i - 1]) === 'SELECT' || t[i - 1] === ',') && (t[i + 1] === undefined || t[i + 1] === ',' || /^(FROM|INTO)$/i.test(t[i + 1]))) out.push('AS', '`' + bare(x) + '`');
+                if (selectList && !d && (up(t[i - 1]) === 'SELECT' || t[i - 1] === ',') && (t[i + 1] === undefined || t[i + 1] === ',' || /^(FROM|INTO)$/i.test(t[i + 1]))) { added.push(i + 1); out.push('AS', '`' + bare(x) + '`'); }
             }
+            // bản chưa thay biến (cùng số token) để đặt tên cột như đã gõ: k+1, @a+1
+            var raw = t.slice(), pos = t.pos && t.pos.slice();
+            added.reverse().forEach(function (k) { raw.splice(k, 0, 'AS', raw[k - 1]); if (pos) pos.splice(k, 0, null, null); });
+            if (raw.length === out.length) { raw.pos = pos; raw.src = t.src; out.raw = raw; }
             return out;
         }
         function exec(tokens) {

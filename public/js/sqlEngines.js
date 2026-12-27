@@ -172,10 +172,47 @@
         }
         return head.concat(['ON', 'CONFLICT', 'DO', 'UPDATE', 'SET'], out);
     }
+    // Tên cột kết quả như MySQL: đúng đoạn người dùng gõ (count(e.id) không thành "count ( e . id )").
+    // Engine chỉ thấy các token đã ghép lại, nên đặt chú thích /*@n:tên*/ trước mỗi mục của danh sách SELECT.
+    var SEL_MOD = /^(DISTINCT|DISTINCTROW|ALL|HIGH_PRIORITY|SQL_SMALL_RESULT|SQL_BIG_RESULT|SQL_BUFFER_RESULT|SQL_NO_CACHE|SQL_CALC_FOUND_ROWS)$/;
+    var SEL_END = /^(FROM|WHERE|GROUP|HAVING|ORDER|LIMIT|UNION|INTERSECT|EXCEPT|INTO|WINDOW|FOR)$/;
+    // không còn vị trí gốc (thân procedure/trigger): ghép token gọn, không chèn dấu cách quanh ngoặc và dấu chấm
+    function compact(t) {
+        return t.reduce(function (s, x, i) {
+            var p = t[i - 1], tight = !i || x === ')' || x === ',' || x === '.' || p === '(' || p === '.' || p === '@' ||
+                (x === '(' && /^[\w@]+$/.test(p) && !/^(IN|AND|OR|NOT|EXISTS|SELECT|THEN|ELSE|WHEN|ON)$/i.test(p));
+            return s + (tight ? '' : ' ') + x;
+        }, '');
+    }
+    function columnNames(t) {
+        var marks = {};
+        if (t.indexOf("'") >= 0 || t.indexOf('"') >= 0 || t.indexOf('`') >= 0) return marks;   // thiếu dấu đóng chuỗi: giữ nguyên để báo lỗi 1064
+        for (var i = 0; i < t.length; i++) {
+            if (up(t[i]) !== 'SELECT') continue;
+            var j = i + 1;
+            while (SEL_MOD.test(up(t[j]))) j++;
+            for (var start = j, d = 0; j <= t.length; j++) {
+                var x = t[j];
+                if (x === '(') d++;
+                var end = x === undefined || (!d && (x === ')' || x === ';' || SEL_END.test(up(x))));
+                if (x === ')') d--;
+                if (!end && !(x === ',' && d === 0)) continue;
+                if (j > start && !/^\/\*@n:/.test(t[start - 1])) {
+                    var name = t.pos && t.pos[start] && t.pos[j - 1] ? t.src.slice(t.pos[start][0], t.pos[j - 1][1]) : compact(t.slice(start, j));
+                    if (j === start + 1 && t[start].charAt(0) === "'") name = t[start].slice(1, -1).replace(/''/g, "'");   // SELECT 'abc' → cột abc
+                    marks[start] = '/*@n:' + encodeURIComponent(name).replace(/\*/g, '%2A').replace(/'/g, '%27') + '*/';
+                }
+                if (end) break;
+                start = j + 1;
+            }
+        }
+        return marks;
+    }
     // Một câu lệnh MySQL (token) → câu lệnh cho engine ('' = bỏ qua)
     function translateOne(all, schemas) {
-        var t = [];
+        var t = [], marks = columnNames(all.raw || all);
         for (var i = 0; i < all.length; i++) {      // bỏ tiền tố tên database: nw.bang → bang
+            if (marks[i]) t.push(marks[i]);
             if (all[i + 1] === '.' && all[i + 2] !== undefined && schemas[bare(all[i]).toLowerCase()]) { i++; continue; }
             var w = up(all[i]);
             if (all[i] === '/') t.push('*', '1.0', '/');            // MySQL: 7/2 = 3.5

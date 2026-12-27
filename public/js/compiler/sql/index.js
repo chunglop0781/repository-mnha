@@ -749,7 +749,8 @@
             var endP = peek().p, alias = null;
             if (accKw('AS')) alias = pName();
             else if ((peek().t === 'id' && !atWindowClause()) || peek().t === 'str') alias = pName();
-            cols.push({ star: false, e: e, alias: alias, text: src.slice(st.p, endP).trim() });
+            var mk = /\/\*@n:([^*]*)\*\/\s*$/.exec(src.slice(Math.max(0, src.lastIndexOf('/*', st.p)), st.p));   // tên cột gốc do lớp MySQL gửi kèm
+            cols.push({ star: false, e: e, alias: alias, text: src.slice(st.p, endP).trim(), name: mk ? decodeURIComponent(mk[1]) : undefined });
           }
         }
       } while (accOp(','));
@@ -2370,7 +2371,7 @@
         });
         if (c.tbl && !matched) fail('no such table: ' + c.tbl, myErr(1109, '42S02', "Unknown table '" + c.tbl + "' in field list"));
       } else {
-        var name = c.alias || resultColName(c.e, c.text, src.cols);
+        var name = c.alias || resultColName(c.e, c.text, src.cols, c.name);
         outCols.push(name);
         outExprs.push(c.e);
         if (c.alias) ali[c.alias.toLowerCase()] = c.e;
@@ -2414,14 +2415,14 @@
     };
   }
 
-  function resultColName(e, rawText, srcCols) {
+  function resultColName(e, rawText, srcCols, orig) {
     if (e.k === 'col') {
       for (var i = 0; i < srcCols.length; i++) {
         if (srcCols[i].n === e.name && (!e.tbl || srcCols[i].t === e.tbl)) return srcCols[i].orig;
       }
       return e.orig;
     }
-    return rawText || '?';
+    return orig !== undefined ? orig : rawText || '?';
   }
 
   function applyOrder(res, order, outerEnv, scope) {

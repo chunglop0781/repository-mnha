@@ -39,3 +39,10 @@ rows('update e set e.name = \'x\' where e.id = 1; select name from e where id = 
 rows('delete e from e left join d on e.department_id = d.id where d.id is null; select id from e order by id', [[1], [2]]);
 rows('delete from e using e join d on e.department_id = d.id; select id from e', [[3]]);
 console.log('sql-join: đạt');
+
+// tên cột hiển thị giống MySQL: giữ đúng đoạn đã gõ
+rows('select count(e.id) from e', [[3]], ['count(e.id)']);
+rows('select COUNT( e.id ), count(*) from e', [[3, 3]], ['COUNT( e.id )', 'count(*)']);
+rows("select concat(name,'-x'), 'a b', id+1 n from e where id = 1", [['An-x', 'a b', 2]], ["concat(name,'-x')", 'a b', 'n']);
+rows('select * from (select count(id) from e) t', [[3]], ['count(id)']);
+rows('create procedure p() begin select count(e.id) from e; end; call p()', [[3]], ['count(e.id)']);
