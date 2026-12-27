@@ -774,14 +774,37 @@
       }
       return { k: 'core', distinct: dist, cols: cols, from: from, where: where, group: gb, having: having, rollup: rollup, windows: wins };
     }
+    function firstTable(f) { while (f && f.k === 'join') f = f.l; return f && f.name; }
+    // DELETE t1[.*][, t2] FROM <bảng nối> …   hoặc   DELETE FROM t1[.*][, t2] USING <bảng nối> …
+    function pMultiDelete() {
+      var start = i, hasFrom = !!accKw('FROM'), names = [];
+      do {
+        if (peek().t !== 'id') { i = start; return null; }
+        var n = pName(); if (accOp('.') && !accOp('*')) { n = pName(); if (accOp('.')) expOp('*'); }
+        names.push(n);
+      } while (accOp(','));
+      if (hasFrom ? !accKw('USING') : !accKw('FROM')) { i = start; return null; }
+      var refs = pFrom();
+      return { k: 'delete', multi: true, targets: names, from: refs, where: accKw('WHERE') ? pExpr() : null, table: firstTable(refs) };
+    }
     function pFrom() {
-      var cur = pFactor();
+      var cur = pJoins(pFactor());
+      // MySQL: JOIN ưu tiên cao hơn dấu phẩy (a, b JOIN c ON … → ON không thấy cột của a)
+      while (accOp(',')) { cur = { k: 'join', kind: 'CROSS', l: cur, r: fullGroupBy ? pJoins(pFactor()) : pFactor(), on: null, using: null }; if (!fullGroupBy) cur = pJoins(cur); }
+      return cur;
+    }
+    function pJoins(cur) {
       for (;;) {
-        if (accOp(',')) { cur = { k: 'join', kind: 'CROSS', l: cur, r: pFactor(), on: null, using: null }; continue; }
+        if (fullGroupBy && isWord('STRAIGHT_JOIN')) {
+          nextTok(); var sr = pFactor(), son = accKw('ON') ? pExpr() : null, su = null;
+          if (!son && accKw('USING')) { expOp('('); su = []; do { su.push(pName().toLowerCase()); } while (accOp(',')); expOp(')'); }
+          cur = { k: 'join', kind: 'INNER', nat: false, l: cur, r: sr, on: son, using: su };
+          continue;
+        }
         var nat = accKw('NATURAL'), kind = null;
         if (accKw('LEFT')) { accKw('OUTER'); kind = 'LEFT'; }
         else if (accKw('RIGHT')) { accKw('OUTER'); kind = 'RIGHT'; }
-        else if (accKw('FULL')) { accKw('OUTER'); kind = 'FULL'; }
+        else if (!fullGroupBy && accKw('FULL')) { accKw('OUTER'); kind = 'FULL'; }      // MySQL không có FULL [OUTER] JOIN
         else if (accKw('INNER')) kind = 'INNER';
         else if (accKw('CROSS')) kind = 'CROSS';
         if (kind || nat || isKw('JOIN')) {
@@ -790,6 +813,7 @@
           if (!nat) {
             if (accKw('ON')) on = pExpr();
             else if (accKw('USING')) { expOp('('); using = []; do { using.push(pName().toLowerCase()); } while (accOp(',')); expOp(')'); }
+            else if (fullGroupBy && (kind === 'LEFT' || kind === 'RIGHT')) synErr();       // MySQL: LEFT/RIGHT JOIN bắt buộc ON hoặc USING
           }
           cur = { k: 'join', kind: kind || 'INNER', nat: nat, l: cur, r: r, on: on, using: using };
           continue;
@@ -812,7 +836,8 @@
         if (isKw('PARTITION') && isOp('(', 1)) { nextTok(); nextTok(); node.parts = pPartNames(); expOp(')'); }
       }
       if (accKw('AS')) node.alias = pName();
-      else if (peek().t === 'id' && !atWindowClause()) node.alias = pName();
+      else if (fullGroupBy && isKw('FULL')) node.alias = String(nextTok().v);        // MySQL: FULL chỉ là bí danh (a FULL JOIN b = INNER JOIN)
+      else if (peek().t === 'id' && !atWindowClause() && !(fullGroupBy && isWord('STRAIGHT_JOIN'))) node.alias = pName();
       if (node.k === 'subtbl' && node.alias && accOp('(')) { node.colNames = []; do { node.colNames.push(pName()); } while (accOp(',')); expOp(')'); }
       if (node.k === 'subtbl' && !node.alias) fail('every derived table must have its own alias', myErr(1248, '42000', 'Every derived table must have its own alias'));
       return node;
@@ -1112,15 +1137,33 @@
         return { k: 'insert', act: act, table: it, cols: icols, rows: rows, sel: sel, defVals: defVals, upserts: upserts, ret: pReturning() };
       }
       if (accKw('UPDATE')) {
-        var uact = pOnConflict(), ut = pName(); if (accOp('.')) ut = pName();
+        var uact = pOnConflict();
+        if (fullGroupBy) {
+          var um = i, urefs = pFrom();
+          if (urefs.k !== 'tbl') {
+            expKw('SET'); var msets = [];
+            do { var mc = pName(), mt = null; if (accOp('.')) { mt = mc; mc = pName(); } expOp('='); msets.push({ tbl: mt, col: mc, e: pExpr() }); } while (accOp(','));
+            return { k: 'update', multi: true, act: uact, from: urefs, sets: msets, where: accKw('WHERE') ? pExpr() : null, table: firstTable(urefs) };
+          }
+          i = um;
+        }
+        var ut = pName(); if (accOp('.')) ut = pName();
         var ual = accKw('AS') ? pName() : (peek().t === 'id' && !isKw('SET') ? pName() : null);
         expKw('SET'); var sets2 = [];
-        do { var sc2 = pName(); expOp('='); sets2.push({ col: sc2, e: pExpr() }); } while (accOp(','));
+        do {
+          var sc2 = pName();
+          if (fullGroupBy && accOp('.')) {       // MySQL: SET bảng.cột / bí_danh.cột
+            var sq = sc2; sc2 = pName();
+            if (sq.toLowerCase() !== (ual || ut).toLowerCase()) fail('Unknown column', myErr(1054, '42S22', "Unknown column '" + sq + '.' + sc2 + "' in 'field list'"));
+          }
+          expOp('='); sets2.push({ col: sc2, e: pExpr() });
+        } while (accOp(','));
         var ufrom = accKw('FROM') ? pFrom() : null;
         var uw2 = accKw('WHERE') ? pExpr() : null;
         return { k: 'update', act: uact, table: ut, alias: ual, sets: sets2, from: ufrom, where: uw2, ret: pReturning() };
       }
       if (accKw('DELETE')) {
+        if (fullGroupBy) { var md = pMultiDelete(); if (md) return md; }
         expKw('FROM'); var dt = pName(); if (accOp('.')) dt = pName();
         var dal = accKw('AS') ? pName() : (peek().t === 'id' ? pName() : null);
         var dw = accKw('WHERE') ? pExpr() : null;
@@ -2066,9 +2109,10 @@
       var t = table(node.name), ri = ridIdx(t);
       var tcols = t.columns.map(function (c) { return { t: al, n: c.name.toLowerCase(), orig: c.name, aff: affinity(c.type), collate: c.collate || 'BINARY', star: true, tn: t.name, ta: node.alias || node.name }; });
       if (ri < 0) tcols.push({ t: al, n: 'rowid', orig: 'rowid', aff: 'I', collate: 'BINARY', star: false });
+      if (node.track) tcols.push({ t: al, n: '\u0000row', orig: '', aff: 'B', collate: 'BINARY', star: false, leaf: node });
       return {
         cols: tcols,
-        rows: partRows(t, node.parts).map(function (r) { return ri < 0 ? r.v.concat([r.r]) : r.v.slice(); })
+        rows: partRows(t, node.parts).map(function (r) { var v = ri < 0 ? r.v.concat([r.r]) : r.v.slice(); if (node.track) v.push(r); return v; })
       };
     }
     if (node.k === 'subtbl') {
@@ -2076,6 +2120,8 @@
       return { cols: derivedCols(node, sr), rows: sr.rows };
     }
     if (node.k === 'join') {
+      // MySQL: RIGHT JOIN … USING / NATURAL RIGHT JOIN = LEFT JOIN đảo hai vế (cột chung lấy theo bảng phải)
+      if (fullGroupBy && node.kind === 'RIGHT' && (node.using || node.nat)) node = { k: 'join', kind: 'LEFT', nat: node.nat, l: node.r, r: node.l, on: null, using: node.using };
       var L = loadSource(node.l, outerEnv, scope), R, latRows = null;
       if (node.r.k === 'subtbl' && node.r.lateral && node.kind !== 'RIGHT' && node.kind !== 'FULL') {       // LATERAL: chạy lại bảng dẫn xuất cho từng dòng bên trái
         var latCols = null;
@@ -2142,6 +2188,12 @@
           if (uPairs) uPairs.forEach(function (p) { combined[p[0]] = R.rows[j2][p[1]]; });
           out.push(combined);
         }
+      }
+      if (fullGroupBy && uPairs) {       // SELECT *: cột chung đứng đầu (theo thứ tự của bảng trái)
+        var head = uPairs.map(function (p) { return p[0]; }).sort(function (a, b) { return a - b; });
+        var order = head.concat(cols.map(function (_, k) { return k; }).filter(function (k) { return head.indexOf(k) < 0; }));
+        cols = order.map(function (k) { return cols[k]; });
+        out = out.map(function (r) { return order.map(function (k) { return r[k]; }); });
       }
       return { cols: cols, rows: out };
     }
@@ -2687,6 +2739,7 @@
   }
   function explain(st) {
     var rows = [], nextId = 1, dbName = 'mnha';
+    if (st.multi) st = { k: 'core', cols: [{ star: true }], from: st.from, where: st.where, group: null };      // EXPLAIN UPDATE/DELETE nhiều bảng
     if (st.k === 'insert' || st.k === 'update' || st.k === 'delete') {
       var t = table(st.table), al = st.alias || t.name;
       (st.cols || []).concat((st.sets || []).map(function (s) { return s.col; })).forEach(function (c) { if (colIdx(t, c) < 0) fail('no such column: ' + c, myErr(1054, '42S22', "Unknown column '" + c + "' in 'field list'")); });
@@ -3219,7 +3272,56 @@
     return st.ret ? { cols: retColNames(t, st.ret), rows: retRows } : null;
   }
 
-  function execUpdate(st) { divZero = false; var r = execUpdate0(st); if (fullGroupBy && divZero) { divZero = false; fail('Division by 0', myErr(1365, '22012', 'Division by 0')); } return r; }
+  // Nối bảng như SELECT, mỗi dòng kết quả nhớ các dòng gốc tạo ra nó
+  function multiRows(st) {
+    var leaves = [];
+    (function walk(f) {
+      if (f.k === 'join') { walk(f.l); walk(f.r); }
+      else { if (f.k === 'tbl' && !db.views[f.name.toLowerCase()]) f.track = true; leaves.push({ node: f, al: String(f.alias || f.name).toLowerCase() }); }
+    })(st.from);
+    var src = loadSource(st.from, null, null);
+    var envs = src.rows.map(function (v) { return { cols: src.cols, vals: v, parent: null }; });
+    if (st.where) envs = envs.filter(function (env) { return toBool(ev(st.where, { env: env, group: null, ali: null, scope: null })) === true; });
+    return { leaves: leaves, cols: src.cols, envs: envs };
+  }
+  function rowCol(cols, leaf) { for (var k = 0; k < cols.length; k++) if (cols[k].leaf === leaf.node) return k; return -1; }
+  function pickRows(m, leaf) {
+    var k = rowCol(m.cols, leaf), picked = new Map();
+    m.envs.forEach(function (env) { var row = env.vals[k]; if (row && !picked.has(row)) picked.set(row, env); });
+    return picked;
+  }
+  function execMultiUpdate(st) {
+    var m = multiRows(st), byLeaf = new Map(), total = 0;
+    st.sets.forEach(function (s) {
+      var col = s.col.toLowerCase(), want = s.tbl && s.tbl.toLowerCase(), shown = (s.tbl ? s.tbl + '.' : '') + s.col;
+      var hit = m.leaves.filter(function (l) { return (!want || l.al === want) && m.cols.some(function (c) { return c.t === l.al && c.n === col; }); });
+      if (!hit.length) fail('no such column: ' + shown, myErr(1054, '42S22', "Unknown column '" + shown + "' in 'field list'"));
+      if (hit.length > 1) fail('ambiguous column: ' + shown, myErr(1052, '23000', "Column '" + shown + "' in field list is ambiguous"));
+      if (!hit[0].node.track) fail('not updatable', myErr(1288, 'HY000', 'The target table ' + (hit[0].node.alias || hit[0].node.name) + ' of the UPDATE is not updatable'));
+      if (!byLeaf.has(hit[0])) byLeaf.set(hit[0], []);
+      byLeaf.get(hit[0]).push({ col: s.col, e: s.e });
+    });
+    byLeaf.forEach(function (sets, leaf) {
+      execUpdate({ k: 'update', act: st.act, table: leaf.node.name, sets: sets, picked: pickRows(m, leaf) });
+      total += lastChanges;
+    });
+    lastChanges = total;
+    return null;
+  }
+  function execMultiDelete(st) {
+    var m = multiRows(st), total = 0;
+    var jobs = st.targets.map(function (name) {
+      var low = name.toLowerCase(), leaf = m.leaves.filter(function (l) { return l.al === low; })[0];
+      if (!leaf) fail('unknown table', myErr(1109, '42S02', "Unknown table '" + name + "' in MULTI DELETE"));
+      if (!leaf.node.track) fail('not updatable', myErr(1288, 'HY000', 'The target table ' + name + ' of the DELETE is not updatable'));
+      return { table: leaf.node.name, rows: pickRows(m, leaf) };
+    });
+    jobs.forEach(function (j) { execDelete({ k: 'delete', table: j.table, picked: j.rows }); total += lastChanges; });
+    lastChanges = total;
+    return null;
+  }
+
+  function execUpdate(st) { if (st.multi) return execMultiUpdate(st); divZero = false; var r = execUpdate0(st); if (fullGroupBy && divZero) { divZero = false; fail('Division by 0', myErr(1365, '22012', 'Division by 0')); } return r; }
   function execUpdate0(st) {
     var _sessUpd = currentSession;
     if (innodb) { try { var _pgU = innodb.getPage(String(st.table||'t').toLowerCase(), 'data'); innodb.markDirty(_pgU, _sessUpd && _sessUpd.trxId, 'UPDATE', { table: st.table }); } catch (_e) {} }
@@ -3232,6 +3334,7 @@
     st.sets.forEach(function (s) { if (colIdx(t, s.col) < 0) fail('no such column: ' + s.col, myErr(1054, '42S22', "Unknown column '" + s.col + "' in 'field list'")); });
     var targets = [];
     t.rows.forEach(function (row) {
+      if (st.picked) { if (st.picked.has(row)) targets.push({ row: row, env: st.picked.get(row) }); return; }
       var vals = ri < 0 ? row.v.concat([row.r]) : row.v.slice();
       var env = { cols: tcols, vals: vals, parent: null };
       if (!st.where || toBool(ev(st.where, { env: env, group: null, ali: null, scope: null })) === true) targets.push({ row: row, env: env });
@@ -3262,6 +3365,7 @@
   }
 
   function execDelete(st) {
+    if (st.multi) return execMultiDelete(st);
     guardMutation(st.table);
     var t = table(st.table), ri = ridIdx(t), al = (st.alias || t.name).toLowerCase();
     var _sessDel = currentSession;
@@ -3274,7 +3378,7 @@
     t.rows.forEach(function (row) {
       var vals = ri < 0 ? row.v.concat([row.r]) : row.v.slice();
       var env = { cols: tcols, vals: vals, parent: null };
-      if (!st.where || toBool(ev(st.where, { env: env, group: null, ali: null, scope: null })) === true) {
+      if (st.picked ? st.picked.has(row) : (!st.where || toBool(ev(st.where, { env: env, group: null, ali: null, scope: null })) === true)) {
         deleted++; if (st.ret) retRows.push(evalReturning(t, row, st.ret));
         fire(bd, t, row.v, null, false); gone.push({ old: row.v, now: null });
       } else kept.push(row);
