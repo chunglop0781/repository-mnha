@@ -1247,9 +1247,10 @@
     // io: { emit, log, db, use(name), create(name), drop(name), hasDb(name), databases() }
     function run(SQL, src, io) {
         var db = new SQL.Database(), errors = [];
+        var outside = io.outside || function (fn) { return fn(); };
         try {
             register(db);
-            var ctx = root.SqliteStore.restore(db, root.SqlJs.exportState());
+            var ctx = outside(function () { return root.SqliteStore.restore(db, root.SqlJs.exportState()); });
             db.run('PRAGMA foreign_keys = ON');
             var m = machine(db, io);
             batches(src).forEach(function (b) {
@@ -1258,7 +1259,7 @@
             });
             var meta = m.finish();
             db.run('PRAGMA foreign_keys = OFF');
-            root.SqlJs.importState(root.SqliteStore.capture(db, ctx));
+            outside(function () { root.SqlJs.importState(root.SqliteStore.capture(db, ctx)); });
             var saved = root.SqlJs.routines('tsql');
             Object.keys(meta).forEach(function (k) { saved[k] = meta[k]; });
         } finally { db.close(); }

@@ -610,26 +610,28 @@
         }).catch(function (e) { sqlite = null; throw e; });
         return sqlite;
     }
-    function runSqlite(SQL, src, emit) {
+    function runSqlite(SQL, src, emit, outside) {
+        outside = outside || function (fn) { return fn(); };
         var db = new SQL.Database(), store = root.SqliteStore, ctx;
         try {
-            if (store) ctx = store.restore(db, root.SqlJs.exportState());      // database đã khôi phục (codes/sql-db), giống chế độ MySQL
+            if (store) ctx = outside(function () { return store.restore(db, root.SqlJs.exportState()); });      // database đã khôi phục (codes/sql-db), giống chế độ MySQL
             var it = db.iterateStatements(src), step;
             while (!(step = it.next()).done) {
                 var st = step.value, cols = st.getColumnNames(), rows = [];
                 while (st.step()) rows.push(st.get());
                 if (cols.length) emit([{ columns: cols, values: rows }]);
             }
-            if (store) root.SqlJs.importState(store.capture(db, ctx));          // chạy không lỗi mới ghi lại; trình soạn lưu như MySQL
+            if (store) outside(function () { root.SqlJs.importState(store.capture(db, ctx)); });          // chạy không lỗi mới ghi lại; trình soạn lưu như MySQL
         } finally { db.close(); }
     }
 
 
     // ───── SQL Server (SSMS / T-SQL): thông dịch ở tsqlEngine.js, truy vấn chạy trên SQLite (WASM) ─────
-    function runMssql(SQL, src, emit, log) {
+    function runMssql(SQL, src, emit, log, outside) {
         var reg = dbRegistry();
         var errors = root.TSql.run(SQL, src, {
             emit: emit,
+            outside: outside,
             log: function (t, kind) { if (log) log(t, kind); },
             db: DEFAULT_DB,
             use: function (n) { if (!reg.has(n)) reg.store[n.toLowerCase()] = n; },
@@ -643,24 +645,27 @@
 
     // cùng dạng gọi với SourceJs.run
     function run(engine, opts) {
-        var start, count = 0;
-        function emit(rs) { if (rs.length) { count += rs.length; opts.log(root.SqlJs.format(rs), undefined, { sql: rs }); } }
+        // Thời gian chạy CHỈ tính phần xử lý câu lệnh: trừ phần nạp/ghi database và phần vẽ kết quả ra màn hình.
+        var start, count = 0, skipped = 0;
+        function outside(fn) { var t = performance.now(); try { return fn(); } finally { skipped += performance.now() - t; } }
+        function elapsed() { return performance.now() - start - skipped; }
+        function emit(rs) { if (rs.length) { count += rs.length; outside(function () { opts.log(root.SqlJs.format(rs), undefined, { sql: rs }); }); } }
         function done(err) {
             if (err) opts.log((engine === 'sqlite' ? 'SQL Error: ' : '') + err + '\n', 'err');
             else if (!count) opts.log('SQL thực thi xong.\n');
-            opts.done({ ok: !err, error: err || null, durationMs: performance.now() - start });
+            opts.done({ ok: !err, error: err || null, durationMs: elapsed() });
         }
         function go(fn) { start = performance.now(); try { fn(); } catch (e) { return done(e.message || String(e)); } done(); }
         if (engine === 'mssql') return loadSqlite().then(function (SQL) {
             // lỗi của từng lô đã được in ra; các lô sau GO vẫn chạy như SSMS
             start = performance.now();
             var errors;
-            try { errors = runMssql(SQL, opts.source, emit, opts.log); } catch (e) { return done(e.message || String(e)); }
+            try { errors = runMssql(SQL, opts.source, emit, function (t, k) { outside(function () { opts.log(t, k); }); }, outside); } catch (e) { return done(e.message || String(e)); }
             if (!errors.length) return done();
-            opts.done({ ok: false, error: errors[0], durationMs: performance.now() - start });
+            opts.done({ ok: false, error: errors[0], durationMs: elapsed() });
         }, function (e) { start = performance.now(); done(e.message); });
         if (engine !== 'sqlite') return go(function () { runMysql(opts.source, emit); });
-        loadSqlite().then(function (SQL) { go(function () { runSqlite(SQL, opts.source, emit); }); }, function (e) { start = performance.now(); done(e.message); });
+        loadSqlite().then(function (SQL) { go(function () { runSqlite(SQL, opts.source, emit, outside); }); }, function (e) { start = performance.now(); done(e.message); });
     }
 
     root.SqlEngines = { run: run, translate: translate, statements: statements, runSqlite: runSqlite, runMssql: runMssql };

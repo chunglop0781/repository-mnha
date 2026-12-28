@@ -139,7 +139,19 @@
   Real.prototype.valueOf = function () { return this.v; };
   Real.prototype.toString = function () { return fmtReal(this.v); };
   function reviver(k, v) { return v && typeof v === 'object' && !Array.isArray(v) && '$real' in v ? new Real(v.$real) : v; }
-  function clone(x) { return JSON.parse(JSON.stringify(x), reviver); }
+  function clone(x) { return copy(x); }
+  // Chép sâu trực tiếp (cùng kết quả với JSON.parse(JSON.stringify(x), reviver) nhưng không phải dựng chuỗi): UPDATE/DELETE chép database trước mỗi câu lệnh
+  function copy(v) {
+    if (v === null || typeof v !== 'object') return typeof v === 'number' && !isFinite(v) ? null : v;
+    if (v instanceof Real) return new Real(v.v);
+    if (typeof v.toJSON === 'function') return JSON.parse(JSON.stringify(v), reviver);
+    var i, out;
+    if (Array.isArray(v)) { out = new Array(v.length); for (i = 0; i < v.length; i++) out[i] = v[i] === undefined || typeof v[i] === 'function' ? null : copy(v[i]); return out; }
+    if ('$real' in v) return new Real(v.$real);
+    var keys = Object.keys(v); out = {};
+    for (i = 0; i < keys.length; i++) { var x = v[keys[i]]; if (x !== undefined && typeof x !== 'function') out[keys[i]] = copy(x); }
+    return out;
+  }
   function mkReal(x) { return (x !== x) ? null : (Number.isInteger(x) ? new Real(x) : x); }
   function isNum(v) { return typeof v === 'number' || v instanceof Real; }
   function isRealV(v) { return v instanceof Real || (typeof v === 'number' && !Number.isInteger(v)); }
@@ -1297,6 +1309,153 @@
     }
     return undefined;
   }
+  // ───── Tối ưu: hash join, chỉ mục cho truy vấn con tương quan / EXISTS ─────
+  // Chỉ áp dụng cho điều kiện gồm cột / hằng / + - * / so sánh / AND / OR và khoá cùng kiểu (toàn số hoặc toàn chuỗi); trường hợp khác chạy vòng lặp như cũ.
+  var readOnly = false, dataVersion = 0;
+  function simpleExpr(n, ok) {
+    if (!n) return false;
+    if (n.k === 'lit') return true;
+    if (n.k === 'col') return ok(n);
+    if (n.k === 'bin') return (n.op === '+' || n.op === '-' || n.op === '*') && simpleExpr(n.l, ok) && simpleExpr(n.r, ok);
+    if (n.k === 'cmp' || n.k === 'and' || n.k === 'or') return simpleExpr(n.l, ok) && simpleExpr(n.r, ok);
+    return false;
+  }
+  function splitBy(n, k, out) { if (n.k === k) { splitBy(n.l, k, out); splitBy(n.r, k, out); } else out.push(n); return out; }
+  function colOf(e, cols) { return e.k === 'col' ? cols[resolveSrc(e, cols)] || null : null; }
+  // Thông tin để tạo khoá của phép so sánh a = b (cùng quy tắc so sánh chuỗi với cmpPair). ca / cb = cột nếu vế đó là một cột.
+  function keySpec(ca, cb) {
+    function num(c) { return !!c && (c.aff === 'I' || c.aff === 'R' || c.aff === 'N'); }
+    return { cls: 0, coll: (ca && ca.collate) || (cb && cb.collate) || 'BINARY', str: !!(ca && cb) && num(ca) === num(cb) };
+  }
+  // undefined = không dùng khoá được (lẫn số với chuỗi…); null = giá trị NULL, không khớp dòng nào
+  function hashKey(spec, v) {
+    if (v === null) return null;
+    var t = tclass(v);
+    if (!t || (spec.cls && spec.cls !== t) || (t === 2 && !spec.str)) return undefined;
+    spec.cls = t;
+    return keyOf(v, spec.coll);
+  }
+  function addTo(map, k, i) { var list = map.get(k); if (list) list.push(i); else map.set(k, [i]); }
+  // Trả về với mỗi dòng trái danh sách chỉ số dòng phải cần xét (giữ nguyên thứ tự), hoặc null nếu không dùng được hash.
+  // fromWhere: điều kiện lấy từ WHERE của phép nối bằng dấu phẩy, cột của bảng chưa nối tới đã được kiểm tra ở commaHint.
+  function hashCandidates(on, cols, L, R, outerEnv, scope, fromWhere) {
+    if (!fromWhere && !simpleExpr(on, function (c) { return resolveSrc(c, cols) >= 0; })) return null;
+    var nl = L.cols.length, eq = splitBy(on, 'and', []);
+    function side(e) {           // 1 = chỉ dùng cột bên trái, 2 = chỉ bên phải, 0 = lẫn, ngoài phép nối hoặc không có cột
+      var s = 0;
+      simpleExpr(e, function (c) { var i = resolveSrc(c, cols); s |= i < 0 ? 4 : i < nl ? 1 : 2; return true; });
+      return s === 1 || s === 2 ? s : 0;
+    }
+    for (var i = 0; i < eq.length; i++) {
+      var e = eq[i]; if (e.k !== 'cmp' || e.op !== '=') continue;
+      var a = side(e.l), b = side(e.r); if (!a || !b || a === b) continue;
+      var le = a === 1 ? e.l : e.r, re = a === 1 ? e.r : e.l;
+      var spec = keySpec(colOf(e.l, cols), colOf(e.r, cols));
+      var key = function (expr, vals) { return hashKey(spec, ev(expr, { env: { cols: cols, vals: vals, parent: outerEnv || null }, group: null, ali: null, scope: scope })); };
+      var map = new Map(), lNull = L.cols.map(function () { return null; }), rNull = R.cols.map(function () { return null; });
+      for (var j = 0; j < R.rows.length; j++) {
+        var k = key(re, lNull.concat(R.rows[j]));
+        if (k === undefined) return null;
+        if (k !== null) addTo(map, k, j);
+      }
+      var res = [], none = [];
+      for (var x = 0; x < L.rows.length; x++) {
+        var w = key(le, L.rows[x].concat(rNull));
+        if (w === undefined) return null;
+        res.push((w !== null && map.get(w)) || none);
+      }
+      return res;
+    }
+    return null;
+  }
+  // FROM a, b, c WHERE a.x = b.y …: trả về WHERE nếu có thể lọc sớm ngay lúc nối, tránh dựng cả tích Descartes
+  function commaHint(node, scope) {
+    var cols = [];
+    function walk(f) {
+      if (f.k === 'join') return (f.kind === 'CROSS' || f.kind === 'INNER') && !f.on && !f.using && !f.nat && walk(f.l) && walk(f.r);
+      if (f.k !== 'tbl' || f.parts || f.track || f.schema) return false;
+      var low = f.name.toLowerCase(), al = (f.alias || f.name).toLowerCase();
+      if ((scope && scope[low]) || db.views[low] || !db.tables[low]) return false;
+      db.tables[low].columns.forEach(function (c) { cols.push({ t: al, n: c.name.toLowerCase() }); });
+      return true;
+    }
+    if (!node.where || !node.from || node.from.k !== 'join' || !walk(node.from)) return null;
+    return simpleExpr(node.where, function (c) { return resolveSrc(c, cols) >= 0; }) ? node.where : null;     // cột mơ hồ / không tồn tại → chạy thường để báo lỗi
+  }
+  // Chỉ mục cho SELECT ... FROM 1_bảng WHERE ... cột = biểu_thức_bên_ngoài [OR ...]; dựng một lần cho mỗi câu SELECT
+  function indexPlan(core, outerEnv, scope) {
+    var from = core.from;
+    if (!core.where || !from || from.k !== 'tbl' || from.parts || from.track || from.schema) return null;
+    var low = from.name.toLowerCase();
+    if ((scope && scope[low]) || db.views[low] || !db.tables[low]) return null;
+    if (core._planVersion === dataVersion) return core._plan;
+    core._planVersion = dataVersion; core._plan = null;
+    var src = loadSource(from, outerEnv, scope), cols = src.cols;
+    function isInner(n) { return resolveSrc(n, cols) >= 0; }
+    function isOuter(n) {
+      if (cols.some(function (k) { return k.n === n.name && (!n.tbl || k.t === n.tbl); })) return false;
+      for (var e = outerEnv; e; e = e.parent) if (resolveSrc(n, e.cols) >= 0) return true;
+      return false;
+    }
+    if (!simpleExpr(core.where, function (n) { return isInner(n) || isOuter(n); })) return null;
+    function usesColumn(x) { var yes = false; simpleExpr(x, function () { yes = true; return true; }); return yes; }
+    function outerCol(n) { for (var e = outerEnv; e; e = e.parent) { var c = colOf(n, e.cols); if (c) return c; } return null; }
+    var conj = splitBy(core.where, 'and', []);
+    for (var i = 0; i < conj.length; i++) {
+      var probes = [], ok = splitBy(conj[i], 'or', []).every(function (e) {
+        if (e.k !== 'cmp' || e.op !== '=') return false;
+        var sides = [[e.l, e.r], [e.r, e.l]];
+        for (var s = 0; s < 2; s++) {
+          var col = sides[s][0], out = sides[s][1];
+          if (col.k === 'col' && isInner(col) && simpleExpr(out, isOuter) && usesColumn(out)) {
+            var mine = cols[resolveSrc(col, cols)], theirs = out.k === 'col' ? outerCol(out) : null;
+            probes.push({ ci: resolveSrc(col, cols), e: out, spec: s ? keySpec(theirs, mine) : keySpec(mine, theirs), map: new Map() });
+            return true;
+          }
+        }
+        return false;
+      });
+      if (!ok || !probes.every(function (p) {
+        for (var r = 0; r < src.rows.length; r++) {
+          var k = hashKey(p.spec, src.rows[r][p.ci]);
+          if (k === undefined) return false;
+          if (k !== null) addTo(p.map, k, r);
+        }
+        return true;
+      })) continue;
+      return (core._plan = { src: src, probes: probes });
+    }
+    return null;
+  }
+  // Chỉ số các dòng cần xét cho dòng ngoài hiện tại (đúng thứ tự trong bảng), hoặc null nếu phải quét cả bảng
+  function lookupRows(plan, outerEnv, scope) {
+    var cols = plan.src.cols, nulls = cols.map(function () { return null; }), found = [];
+    for (var p = 0; p < plan.probes.length; p++) {
+      var probe = plan.probes[p];
+      var key = hashKey(probe.spec, ev(probe.e, { env: { cols: cols, vals: nulls, parent: outerEnv }, group: null, ali: null, scope: scope }));
+      if (key === undefined) return null;
+      var list = key !== null && probe.map.get(key);
+      if (list) found.push(list);
+    }
+    if (found.length < 2) return found[0] || [];
+    var all = [].concat.apply([], found).sort(function (a, b) { return a - b; });
+    return all.filter(function (v, i) { return !i || all[i - 1] !== v; });
+  }
+  function fastExists(node, c) {       // trả về null nếu phải chạy theo cách thường
+    if (!readOnly || noCache) return null;
+    var sel = node.sel || node.sub;
+    if (sel && sel.k === 'select' && !sel.ctes && !sel.limit) sel = sel.body;
+    if (!sel || sel.k !== 'core' || sel.group || sel.having) return null;
+    var plan = indexPlan(sel, c.env, c.scope); if (!plan) return null;
+    var cols = plan.src.cols;
+    if (!sel.cols.every(function (k) { return (k.star && !k.tbl) || (k.e && (k.e.k === 'lit' || (k.e.k === 'col' && resolveSrc(k.e, cols) >= 0))); })) return null;
+    var pick = lookupRows(plan, c.env, c.scope); if (!pick) return null;
+    for (var i = 0; i < pick.length; i++) {
+      var env = { cols: cols, vals: plan.src.rows[pick[i]], parent: c.env };
+      if (toBool(ev(sel.where, { env: env, group: null, ali: null, scope: c.scope })) === true) return 1;     // gặp dòng đầu tiên là dừng
+    }
+    return 0;
+  }
   function runSub(node, c) {
     if (node._res && !noCache) return node._res;
     var saved = corrFlag, res; corrFlag = false;
@@ -1743,7 +1902,7 @@
         if (af === 'R') { v = toNum(v); return mkReal(nv(v)); }
         if (af === 'I') { v = typeof v === 'string' ? (Number.parseInt(v.trim(), 10) || 0) : Math.trunc(nv(v)); return v; }
         return v;
-      case 'exists': return runSub(n, c).rows.length > 0 ? 1 : 0;
+      case 'exists': var fast = fastExists(n, c); return fast !== null ? fast : (runSub(n, c).rows.length > 0 ? 1 : 0);
       case 'sub':
         var sr = runSub(n, c);
         if (sr.cols.length !== 1) fail('sub-select returns ' + sr.cols.length + ' columns - expected 1');
@@ -2092,7 +2251,7 @@
     return { cols: (cte.cols && cte.cols.length === base.cols.length) ? cte.cols : base.cols, rows: rows };
   }
 
-  function loadSource(node, outerEnv, scope) {
+  function loadSource(node, outerEnv, scope, hint) {
     if (node.k === 'tbl') {
       var low = node.name.toLowerCase(), al = (node.alias || node.name).toLowerCase();
       if (node.schema && /^information_schema$/i.test(node.schema) && low === 'partitions' && !db.tables[low]) return infoPartitions(al);
@@ -2123,7 +2282,7 @@
     if (node.k === 'join') {
       // MySQL: RIGHT JOIN … USING / NATURAL RIGHT JOIN = LEFT JOIN đảo hai vế (cột chung lấy theo bảng phải)
       if (fullGroupBy && node.kind === 'RIGHT' && (node.using || node.nat)) node = { k: 'join', kind: 'LEFT', nat: node.nat, l: node.r, r: node.l, on: null, using: node.using };
-      var L = loadSource(node.l, outerEnv, scope), R, latRows = null;
+      var L = loadSource(node.l, outerEnv, scope, hint), R, latRows = null;
       if (node.r.k === 'subtbl' && node.r.lateral && node.kind !== 'RIGHT' && node.kind !== 'FULL') {       // LATERAL: chạy lại bảng dẫn xuất cho từng dòng bên trái
         var latCols = null;
         var latRun = function (vals) {
@@ -2137,7 +2296,7 @@
           if (!latCols) latRun(L.cols.map(function () { return null; }));
         } finally { noCache--; }
         R = { cols: latCols, rows: [] };
-      } else R = loadSource(node.r, outerEnv, scope);
+      } else R = loadSource(node.r, outerEnv, scope, hint);
       (function () {
         var seen = {}; L.cols.forEach(function (c) { if (c.t) seen[c.t] = 1; });
         for (var ci = 0; ci < R.cols.length; ci++) if (R.cols[ci].t && seen[R.cols[ci].t] && R.cols[ci].star) {
@@ -2166,11 +2325,14 @@
       }
       var out = [], rMatched = isRight ? new Array(R.rows.length) : null;
       var lNull = L.cols.map(function () { return null; }), rNull = R.cols.map(function () { return null; });
+      var cand = node.on && !uPairs && !latRows ? hashCandidates(node.on, cols, L, R, outerEnv, scope)
+        : hint ? hashCandidates(hint, cols, L, R, outerEnv, scope, true) : null;
       for (var i = 0; i < L.rows.length; i++) {
         var matched = false, lr = L.rows[i];
         if (latRows) R.rows = latRows[i];
-        for (var j = 0; j < R.rows.length; j++) {
-          var rr = R.rows[j], ok = true;
+        var pick = cand && cand[i], count = pick ? pick.length : R.rows.length;
+        for (var q = 0; q < count; q++) {
+          var j = pick ? pick[q] : q, rr = R.rows[j], ok = true;
           if (uPairs) {
             for (var u = 0; u < uPairs.length; u++) {
               var lv = lr[uPairs[u][0]], rv = rr[uPairs[u][1]];
@@ -2313,7 +2475,12 @@
     var orderWins = node._orderWins || [];
     if (hasWin(node.where)) winMisuse(firstWin(node.where).fn);
     (groupBy || []).concat(node.having ? [node.having] : []).forEach(function (x) { if (hasWin(x)) winMisuse(firstWin(x).fn); });
-    var src = node.from ? loadSource(node.from, outerEnv, scope) : { cols: [], rows: [[]] };
+    // truy vấn con tương quan: tra chỉ mục thay vì chép và quét cả bảng cho từng dòng bên ngoài
+    var plan = readOnly && !noCache && outerEnv ? indexPlan(node, outerEnv, scope) : null;
+    var pick = plan ? lookupRows(plan, outerEnv, scope) : null;
+    var hint = readOnly && !pick ? commaHint(node, scope) : null;
+    var src = pick ? { cols: plan.src.cols, rows: pick.map(function (i) { return plan.src.rows[i]; }) }
+      : node.from ? loadSource(node.from, outerEnv, scope, hint) : { cols: [], rows: [[]] };
     var filtered = [];
     if (node.where) {
       if (hasAgg(node.where)) fail('misuse of aggregate in WHERE');
@@ -3414,6 +3581,7 @@
   }
 
   function execStmt(st) {
+    if (st.k !== 'select') dataVersion++;     // dữ liệu có thể đổi (kể cả lệnh trong hàm/thủ tục) → chỉ mục cũ hết dùng
     switch (st.k) {
       case 'select': case 'core': case 'comp': case 'values':
         return runSelect(st, null, null);
@@ -3711,7 +3879,10 @@
       var outer = level;
       try {
         level = outer + 1;
-        res = execStmt(st);
+        dataVersion++;
+        var wasReadOnly = readOnly;
+        readOnly = st.k === 'select' || st.k === 'core' || st.k === 'comp';
+        try { res = execStmt(st); } finally { readOnly = wasReadOnly; }
       } catch (e) {
         level = outer;
         if (snap) restore(snap);
