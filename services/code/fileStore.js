@@ -135,8 +135,23 @@ const pubCache = new Map();                       // trang thư mục công khai
 const PUB_TTL_MS = 15 * 1000;
 const hasAcl = (a) => !!(a && ((a.emails || []).length || (a.groups || []).length));
 const passCache = new Map();                      // uid|dir → { at, v } mật khẩu hiệu lực (xoá khi sổ file đổi)
+// [SỬA] Chỉ "file không tồn tại" (readJsonFile trả null) hoặc JSON hỏng mới coi là sổ rỗng. Lỗi tạm thời khi đọc GitHub (hết hạn mức, rớt mạng,
+// timeout, 5xx) → thử lại, vẫn lỗi thì báo 503. Trước đây bị nuốt → thư mục đang chia sẻ bị báo nhầm "không được chia sẻ".
+async function readManifestJson(p) {
+    for (let attempt = 0; ; attempt++) {
+        try { return await gh.readJsonFile(p); }
+        catch (e) {
+            if (e instanceof SyntaxError || e.status === 404) return null;
+            if (attempt >= 2) {
+                console.warn('[fileStore] không đọc được sổ file', p, e.status || '', e.message);
+                throw bad('Máy chủ tạm thời chưa đọc được dữ liệu. Bạn đợi ít phút rồi tải lại trang.', 503);
+            }
+            await new Promise((ok) => setTimeout(ok, 300 * (attempt + 1)));
+        }
+    }
+}
 async function readManifest(uid, segs) {
-    const m = await gh.readJsonFile(manifestPath(uid, segs)).catch(() => null);
+    const m = await readManifestJson(manifestPath(uid, segs));
     const out = m && typeof m === 'object' ? m : {};
     if (!out.files || typeof out.files !== 'object') out.files = {};
     out.v = 1;
