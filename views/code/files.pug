@@ -67,15 +67,33 @@ block content
                 div(class="flex items-center gap-3 px-4 py-3 hover:bg-gray-50")
                     i(data-lucide="file-code-2", class="w-4 h-4 text-indigo-500")
                     if lang.key === "cisco" && /\.(pkt|pka)$/i.test(f)
-                        span(class="flex-1 text-gray-900")= f
+                        a(href=base + "/edit?dir=" + encodeURIComponent(dir) + "&file=" + encodeURIComponent(f), target="_blank", rel="noopener", class="flex-1 text-gray-900 hover:text-indigo-600")= f
                     else
                         a(href=base + "/edit?dir=" + encodeURIComponent(dir) + "&file=" + encodeURIComponent(f), target="_blank", rel="noopener", class="flex-1 text-gray-900 hover:text-indigo-600")= f
                     a(href=base + (lang.key === "cisco" && /\.(pkt|pka)$/i.test(f) ? "/binary?dir=" : "/download?dir=") + encodeURIComponent(dir) + "&file=" + encodeURIComponent(f), download=f, class="text-xs text-gray-600 hover:underline") Tải
+                    if lang.key === "cisco" && /\.(pkt|pka)$/i.test(f)
+                        button(type="button", class="btn-view-pka text-xs text-indigo-600 hover:underline", data-file=f, data-url=base + "/binary?dir=" + encodeURIComponent(dir) + "&file=" + encodeURIComponent(f)) Xem
+                    if lang.key === "cisco" && /\.pk[at]$/i.test(f)
+                        button(type="button", class="btn-do-pka text-xs font-semibold text-emerald-700 hover:underline", data-file=f, data-url=base + "/binary?dir=" + encodeURIComponent(dir) + "&file=" + encodeURIComponent(f)) Làm bài
                     button(type="button", class="text-xs text-indigo-600 hover:underline", data-rename-file=f) Đổi tên
                     button(class="btn-del-file text-xs text-red-500 hover:underline", data-file=f) Xoá
             if !folders.length && !files.length
                 div(class="px-4 py-10 text-center text-gray-500 text-sm") Thư mục trống. Hãy tạo file hoặc thư mục mới.
+        if lang.key === "cisco" && !dir
+            div(class="mt-6 border rounded-lg p-4")
+                h2(class="font-semibold mb-2") Bài mẫu có sẵn (.pka)
+                each ex in [['01-lan-co-ban','LAN cơ bản'],['02-vlan-trunk','VLAN, trunk, router-on-a-stick'],['03-dinh-tuyen-tinh','Định tuyến tĩnh'],['04-rip-v2','RIP version 2'],['05-eigrp','EIGRP'],['06-nat-pat','NAT/PAT']]
+                    div(class="flex flex-wrap items-center gap-3 py-1 text-sm")
+                        span(class="flex-1") #{ex[1]}
+                        button(type="button", class="btn-view-pka text-indigo-600 hover:underline", data-file=ex[0] + ".pka", data-url="/examples/cisco/" + ex[0] + ".pka") Xem
+                        button(type="button", class="btn-do-pka font-semibold text-emerald-700 hover:underline", data-file=ex[0] + ".pka", data-url="/examples/cisco/" + ex[0] + ".pka") Làm bài
+                        a(href="/examples/cisco/" + ex[0] + ".pka", download=ex[0] + ".pka", class="text-gray-600 hover:underline") Tải
     script(src="/js/codeFiles.js")
+    if lang.key === "cisco"
+        link(rel="stylesheet", href="/css/pka.css?v=16")
+        script(src="/js/cisco/pka.js?v=16")
+        script(src="/js/cisco/pkaView.js?v=20")
+        script(src="/js/cisco/netDownload.js?v=20")
     script(src="/js/folderTools.js")
     script(src="/js/zipKit.js")
     script(src="/js/bigSave.js")

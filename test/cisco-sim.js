@@ -120,9 +120,12 @@ console.log('cisco-samples: OK');
     assert(n.connect(sv.id, 'FastEthernet0', r.id, 'GigabitEthernet0', 'auto').ok, 'cổng dữ liệu vẫn nối được cùng lúc');
     assert(!n.connect(pc2.id, 'RS 232', r.id, 'Console', 'console').ok, 'Console chỉ cắm 1 dây');
     assert(n.connect(pc2.id, 'RS 232', sw.id, 'Console', 'console').ok, 'PC → switch');
-    assert(!n.connect(pc2.id, 'FastEthernet0', tv.id, 'FastEthernet0', 'console').ok, 'TV không có RS 232');
-    assert(!n.connect(r.id, 'Console', sw.id, 'Console', 'console').ok, 'router-switch không dùng console');
-    assert(!n.connect(lp.id, 'FastEthernet0', r.id, 'GigabitEthernet1', 'console').ok, 'console không cắm vào cổng dữ liệu');
+    assert(!n.connect(pc2.id, 'RS 232', tv.id, 'RS 232', 'console').ok, 'TV không có RS 232');
+    {   // như Packet Tracer: cắm được vào cổng Ethernet nhưng link không đúng (đèn đỏ)
+        const m = new S.Net(), r1 = m.addDevice('829'), l1 = m.addDevice('Laptop-PT');
+        const w = m.connect(l1.id, 'FastEthernet0', r1.id, 'GigabitEthernet1', 'console');
+        assert(w.ok && !w.link.ok && !m.portUp(r1, 'GigabitEthernet1'), 'console cắm sai cổng');
+    }
     const back = S.Net.fromJSON(JSON.parse(JSON.stringify(n.toJSON())));
     assert.strictEqual(back.links.filter((l) => l.cable === 'console').length, 2);
     console.log('cisco-console: OK');

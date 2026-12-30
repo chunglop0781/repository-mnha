@@ -1,2 +1,127 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 64" width="80" height="64"><defs><linearGradient id="bd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dfe6ec"/><stop offset="1" stop-color="#8e9ca8"/></linearGradient><linearGradient id="sc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fd2f4"/><stop offset="1" stop-color="#2c7fb4"/></linearGradient><filter id="sh" x="-12%" y="-10%" width="124%" height="130%"><feDropShadow dx="0" dy="2.5" stdDeviation="2" flood-color="#10212e" flood-opacity=".3"/></filter></defs>
-<g filter="url(#sh)"><path d="M10 22c0-8 10-13 30-13s30 5 30 13v6c-4 1-7-1-9-4-3-3-8-4-21-4s-18 1-21 4c-2 3-5 5-9 4z" fill="#3a4651" stroke="#10171c" stroke-width="1.1"/><path d="M8 32h64l-5 26H13z" fill="url(#bd)" stroke="#5f6e7a" stroke-width="1.2"/><rect x="14" y="36" width="20" height="9" rx="1" fill="url(#sc)" stroke="#2d5f84" stroke-width=".8"/><g fill="#27323b"><circle cx="43" cy="40" r="2.2"/><circle cx="51" cy="40" r="2.2"/><circle cx="59" cy="40" r="2.2"/><circle cx="43" cy="47" r="2.2"/><circle cx="51" cy="47" r="2.2"/><circle cx="59" cy="47" r="2.2"/><circle cx="43" cy="54" r="2.2"/><circle cx="51" cy="54" r="2.2"/><circle cx="59" cy="54" r="2.2"/></g></g></svg>
+<svg version="1.2" width="89.15" height="50.05" viewBox="9608 14349 1783 1001" preserveAspectRatio="xMidYMid" fill-rule="evenodd" stroke-width="28.222" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg" xmlns:ooo="http://xml.openoffice.org/svg/export" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:presentation="http://sun.com/xmlns/staroffice/presentation" xmlns:smil="http://www.w3.org/2001/SMIL20/" xmlns:anim="urn:oasis:names:tc:opendocument:xmlns:animation:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xml:space="preserve">
+ <defs class="ClipPathGroup">
+  <clipPath id="presentation_clip_path" clipPathUnits="userSpaceOnUse">
+   <rect x="0" y="0" width="21000" height="29700"/>
+  </clipPath>
+  <clipPath id="presentation_clip_path_shrink" clipPathUnits="userSpaceOnUse">
+   <rect x="21" y="29" width="20958" height="29641"/>
+  </clipPath>
+ </defs>
+ <defs>
+  <font id="EmbeddedFont_1" horiz-adv-x="2048">
+   <font-face font-family="Helvetica embedded" units-per-em="2048" font-weight="bold" font-style="normal" ascent="2302" descent="635"/>
+   <missing-glyph horiz-adv-x="2048" d="M 0,0 L 2047,0 2047,2047 0,2047 0,0 Z"/>
+   <glyph unicode="P" horiz-adv-x="1137" d="M 1296,1030 C 1296,1329 1126,1493 815,1493 L 156,1493 156,0 463,0 463,532 846,532 C 1120,532 1296,727 1296,1030 Z M 989,1012 C 989,860 913,788 750,788 L 463,788 463,1237 750,1237 C 913,1237 989,1165 989,1012 Z"/>
+   <glyph unicode="I" horiz-adv-x="307" d="M 436,0 L 436,1493 129,1493 129,0 436,0 Z"/>
+  </font>
+ </defs>
+ <defs class="TextShapeIndex">
+  <g ooo:slide="id1" ooo:id-list="id3"/>
+ </defs>
+ <defs class="EmbeddedBulletChars">
+  <g id="bullet-char-template-57356" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 580,1141 L 1163,571 580,0 -4,571 580,1141 Z"/>
+  </g>
+  <g id="bullet-char-template-57354" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 8,1128 L 1137,1128 1137,0 8,0 8,1128 Z"/>
+  </g>
+  <g id="bullet-char-template-10146" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 174,0 L 602,739 174,1481 1456,739 174,0 Z M 1358,739 L 309,1346 659,739 1358,739 Z"/>
+  </g>
+  <g id="bullet-char-template-10132" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 2015,739 L 1276,0 717,0 1260,543 174,543 174,936 1260,936 717,1481 1274,1481 2015,739 Z"/>
+  </g>
+  <g id="bullet-char-template-10007" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 0,-2 C -7,14 -16,27 -25,37 L 356,567 C 262,823 215,952 215,954 215,979 228,992 255,992 264,992 276,990 289,987 310,991 331,999 354,1012 L 381,999 492,748 772,1049 836,1024 860,1049 C 881,1039 901,1025 922,1006 886,937 835,863 770,784 769,783 710,716 594,584 L 774,223 C 774,196 753,168 711,139 L 727,119 C 717,90 699,76 672,76 641,76 570,178 457,381 L 164,-76 C 142,-110 111,-127 72,-127 30,-127 9,-110 8,-76 1,-67 -2,-52 -2,-32 -2,-23 -1,-13 0,-2 Z"/>
+  </g>
+  <g id="bullet-char-template-10004" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 285,-33 C 182,-33 111,30 74,156 52,228 41,333 41,471 41,549 55,616 82,672 116,743 169,778 240,778 293,778 328,747 346,684 L 369,508 C 377,444 397,411 428,410 L 1163,1116 C 1174,1127 1196,1133 1229,1133 1271,1133 1292,1118 1292,1087 L 1292,965 C 1292,929 1282,901 1262,881 L 442,47 C 390,-6 338,-33 285,-33 Z"/>
+  </g>
+  <g id="bullet-char-template-9679" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 813,0 C 632,0 489,54 383,161 276,268 223,411 223,592 223,773 276,916 383,1023 489,1130 632,1184 813,1184 992,1184 1136,1130 1245,1023 1353,916 1407,772 1407,592 1407,412 1353,268 1245,161 1136,54 992,0 813,0 Z"/>
+  </g>
+  <g id="bullet-char-template-8226" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 346,457 C 273,457 209,483 155,535 101,586 74,649 74,723 74,796 101,859 155,911 209,963 273,989 346,989 419,989 480,963 531,910 582,859 608,796 608,723 608,648 583,586 532,535 482,483 420,457 346,457 Z"/>
+  </g>
+  <g id="bullet-char-template-8211" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M -4,459 L 1135,459 1135,606 -4,606 -4,459 Z"/>
+  </g>
+  <g id="bullet-char-template-61548" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 173,740 C 173,903 231,1043 346,1159 462,1274 601,1332 765,1332 928,1332 1067,1274 1183,1159 1299,1043 1357,903 1357,740 1357,577 1299,437 1183,322 1067,206 928,148 765,148 601,148 462,206 346,322 231,437 173,577 173,740 Z"/>
+  </g>
+ </defs>
+ <g>
+  <g id="id2" class="Master_Slide">
+   <g id="bg-id2" class="Background"/>
+   <g id="bo-id2" class="BackgroundObjects"/>
+  </g>
+ </g>
+ <g class="SlideGroup">
+  <g>
+   <g id="container-id1">
+    <g id="id1" class="Slide" clip-path="url(#presentation_clip_path)">
+     <g class="Page">
+      <g class="Graphic">
+       <g id="id3">
+        <rect class="BoundingBox" stroke="none" fill="none" x="9608" y="14349" width="1783" height="1001"/>
+        <defs>
+         <clipPath id="clip_path_1" clipPathUnits="userSpaceOnUse">
+          <path d="M 9608,14349 L 11390,14349 11390,15349 9608,15349 9608,14349 Z"/>
+         </clipPath>
+        </defs>
+        <g clip-path="url(#clip_path_1)">
+         <path fill="rgb(3,108,155)" stroke="none" d="M 10452,14453 L 10452,14453 C 10056,14453 10056,14453 10056,14453 9608,15099 9608,15099 9608,15099 10004,15099 10004,15099 10004,15099 10483,15172 10598,15130 11056,15099 11379,14568 11379,14568 11379,14568 11265,14568 11265,14568 11265,14568 11348,14453 11348,14453 11348,14453 10556,14453 10556,14453 10556,14453 10462,14568 10462,14568 10462,14568 10369,14568 10369,14568 10369,14568 L 10452,14453 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10452,14453 L 10452,14453 C 10056,14453 10056,14453 10056,14453 9608,15099 9608,15099 9608,15099 10004,15099 10004,15099 10004,15099 10483,15172 10598,15130 11056,15099 11379,14568 11379,14568 11379,14568 11265,14568 11265,14568 11265,14568 11348,14453 11348,14453 11348,14453 10556,14453 10556,14453 10556,14453 10462,14568 10462,14568 10462,14568 10369,14568 10369,14568 10369,14568 L 10452,14453 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 10452,14453 L 10452,14453 10056,14453 9608,15099 10004,15099 C 10483,15172 10598,15130 11056,15099 L 11379,14568 11265,14568 11348,14453 10556,14453 10462,14568 10369,14568 10452,14453 Z"/>
+         <path fill="rgb(3,108,155)" stroke="none" d="M 10452,15057 L 10171,15057 10327,14859 10598,14859 10452,15057 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10452,15057 L 10171,15057 10327,14859 10598,14859 10452,15057 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 10452,15057 L 10171,15057 10327,14859 10598,14859 10452,15057 Z"/>
+         <path fill="rgb(3,108,155)" stroke="none" d="M 11379,14568 L 11379,14953 11056,15307 11056,15099 11379,14568 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 11379,14568 L 11379,14953 11056,15307 11056,15099 11379,14568 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 11379,14568 L 11379,14953 11056,15307 11056,15099 11379,14568 Z"/>
+         <path fill="rgb(0,0,0)" stroke="none" d="M 11056,15099 L 11379,14568 11056,15099 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 11056,15099 L 11379,14568"/>
+         <path fill="rgb(3,108,155)" stroke="none" d="M 10244,14599 L 10244,14599 C 10192,14662 10129,14734 10087,14807 10087,14849 10087,14849 10087,14849 9952,15057 9952,15057 9952,15057 9942,14922 9942,14922 9942,14922 9962,14818 10275,14422 10348,14380 10369,14516 10369,14516 10369,14516 10244,14641 10244,14641 10244,14641 L 10244,14599 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10244,14599 L 10244,14599 C 10192,14662 10129,14734 10087,14807 10087,14849 10087,14849 10087,14849 9952,15057 9952,15057 9952,15057 9942,14922 9942,14922 9942,14922 9962,14818 10275,14422 10348,14380 10369,14516 10369,14516 10369,14516 10244,14641 10244,14641 10244,14641 L 10244,14599 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 10244,14599 L 10244,14599 C 10192,14662 10129,14734 10087,14807 L 10087,14849 9952,15057 9942,14922 C 9962,14818 10275,14422 10348,14380 L 10369,14516 10244,14641 10244,14599 Z"/>
+         <path fill="rgb(3,108,155)" stroke="none" d="M 9692,14922 L 9681,15057 9952,15057 9942,14922 9692,14922 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 9692,14922 L 9681,15057 9952,15057 9942,14922 9692,14922 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 9692,14922 L 9681,15057 9952,15057 9942,14922 9692,14922 Z"/>
+         <path fill="rgb(3,108,155)" stroke="none" d="M 10348,14380 L 10348,14380 C 10275,14422 9962,14818 9942,14922 9692,14922 9692,14922 9692,14922 9712,14818 10025,14422 10098,14380 L 10348,14380 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10348,14380 L 10348,14380 C 10275,14422 9962,14818 9942,14922 9692,14922 9692,14922 9692,14922 9712,14818 10025,14422 10098,14380 L 10348,14380 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 10348,14380 L 10348,14380 C 10275,14422 9962,14818 9942,14922 L 9692,14922 C 9712,14818 10025,14422 10098,14380 L 10348,14380 Z"/>
+         <path fill="rgb(255,255,255)" stroke="none" d="M 10431,14724 L 10598,14505 11233,14505 11087,14724 10431,14724 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10431,14724 L 10598,14505 11233,14505 11087,14724 10431,14724 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="10" stroke-linejoin="miter" d="M 10431,14724 L 10598,14505 11233,14505 11087,14724 10431,14724 Z"/>
+         <path fill="rgb(3,108,155)" stroke="none" d="M 10504,14682 L 10608,14537 11035,14537 10942,14682 10504,14682 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10504,14682 L 10608,14537 11035,14537 10942,14682 10504,14682 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 10504,14682 L 10608,14537 11035,14537 10942,14682 10504,14682 Z"/>
+         <path fill="rgb(3,108,155)" stroke="none" d="M 10504,14859 L 10358,15057 10504,14859 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 10504,14859 L 10358,15057"/>
+         <path fill="rgb(3,108,155)" stroke="none" d="M 10410,14859 L 10265,15057 10410,14859 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 10410,14859 L 10265,15057"/>
+         <path fill="rgb(3,108,155)" stroke="none" d="M 10296,14901 L 10567,14901 10296,14901 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 10296,14901 L 10567,14901"/>
+         <path fill="rgb(3,108,155)" stroke="none" d="M 10254,14953 L 10525,14953 10254,14953 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 10254,14953 L 10525,14953"/>
+         <path fill="rgb(3,108,155)" stroke="none" d="M 10202,15016 L 10483,15016 10202,15016 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 10202,15016 L 10483,15016"/>
+         <path fill="rgb(3,108,155)" stroke="none" d="M 11056,15307 L 11056,15307 C 10598,15339 10483,15370 10004,15307 9608,15307 9608,15307 9608,15307 9608,15099 9608,15099 9608,15099 10004,15099 10004,15099 10004,15099 10483,15172 10598,15130 11056,15099 L 11056,15307 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 11056,15307 L 11056,15307 C 10598,15339 10483,15370 10004,15307 9608,15307 9608,15307 9608,15307 9608,15099 9608,15099 9608,15099 10004,15099 10004,15099 10004,15099 10483,15172 10598,15130 11056,15099 L 11056,15307 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 11056,15307 L 11056,15307 C 10598,15339 10483,15370 10004,15307 L 9608,15307 9608,15099 10004,15099 C 10483,15172 10598,15130 11056,15099 L 11056,15307 Z"/>
+         <path fill="rgb(3,108,155)" stroke="none" d="M 10452,14453 L 10452,14568 10369,14568 10452,14453 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10452,14453 L 10452,14568 10369,14568 10452,14453 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 10452,14453 L 10452,14568 10369,14568 10452,14453 Z"/>
+         <path fill="rgb(0,0,0)" stroke="none" d="M 11348,14453 L 11348,14568 11265,14568 11348,14453 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 11348,14453 L 11348,14568 11265,14568 11348,14453 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 11348,14453 L 11348,14568 11265,14568 11348,14453 Z"/>
+         <text class="SVGTextShape"><tspan class="TextParagraph"><tspan class="TextPosition" x="10687" y="15065"><tspan font-family="Helvetica, sans-serif" font-size="375px" font-weight="700" fill="rgb(255,255,255)" stroke="none" style="white-space: pre">IP</tspan></tspan></tspan></text>
+        </g>
+       </g>
+      </g>
+     </g>
+    </g>
+   </g>
+  </g>
+ </g>
+</svg>

@@ -1,41 +1,109 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 60" width="80" height="60">
-  <defs>
-    <linearGradient id="lpScr" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#48b8ea"/>
-      <stop offset="60%" stop-color="#1d6fa5"/>
-      <stop offset="100%" stop-color="#0f3f69"/>
-    </linearGradient>
-    <linearGradient id="lpLid" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#e3eaf0"/>
-      <stop offset="100%" stop-color="#9aa8b4"/>
-    </linearGradient>
-    <linearGradient id="lpDeck" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#cfd8e0"/>
-      <stop offset="100%" stop-color="#8d9ca8"/>
-    </linearGradient>
-    <filter id="lpSh" x="-12%" y="-10%" width="124%" height="135%">
-      <feDropShadow dx="0" dy="2.5" stdDeviation="2" flood-color="#10212e" flood-opacity="0.28"/>
-    </filter>
-  </defs>
-  <g filter="url(#lpSh)">
-    <!-- Screen lid -->
-    <rect x="17" y="7" width="46" height="29" rx="2.5" fill="url(#lpLid)" stroke="#485966" stroke-width="1.2"/>
-    <rect x="20.5" y="10.5" width="39" height="22" rx="1" fill="url(#lpScr)" stroke="#1a3b54" stroke-width="0.8"/>
-    <polygon points="21,11 49,11 32,32 21,32" fill="#ffffff" opacity="0.16"/>
-    <circle cx="40" cy="8.7" r="0.8" fill="#3a4b59"/>
-    <!-- Hinge -->
-    <rect x="17" y="35.5" width="46" height="2.4" rx="1" fill="#5e6f7d"/>
-    <!-- Base deck -->
-    <polygon points="16,37 64,37 73,51 7,51" fill="url(#lpDeck)" stroke="#485966" stroke-width="1.2" stroke-linejoin="round"/>
-    <!-- Keyboard keys inset -->
-    <polygon points="19,39.5 61,39.5 65,45.5 15,45.5" fill="#465664" opacity="0.85"/>
-    <g stroke="#cfd8e0" stroke-width="0.6" opacity="0.5">
-      <line x1="17.5" y1="41.5" x2="62.5" y2="41.5"/>
-      <line x1="16.2" y1="43.5" x2="63.8" y2="43.5"/>
-    </g>
-    <!-- Trackpad -->
-    <polygon points="34,46.8 46,46.8 47,49.8 33,49.8" fill="#9fb0bd" stroke="#536473" stroke-width="0.6"/>
-    <!-- Front edge thickness -->
-    <path d="M7,51 L73,51 L73,53.2 Q73,54.5 71,54.5 L9,54.5 Q7,54.5 7,53.2 Z" fill="#6f7f8c" stroke="#3f4f5c" stroke-width="0.9"/>
+<svg version="1.2" width="90.65" height="61" viewBox="9593 14240 1813 1220" preserveAspectRatio="xMidYMid" fill-rule="evenodd" stroke-width="28.222" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg" xmlns:ooo="http://xml.openoffice.org/svg/export" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:presentation="http://sun.com/xmlns/staroffice/presentation" xmlns:smil="http://www.w3.org/2001/SMIL20/" xmlns:anim="urn:oasis:names:tc:opendocument:xmlns:animation:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xml:space="preserve">
+ <defs class="ClipPathGroup">
+  <clipPath id="presentation_clip_path" clipPathUnits="userSpaceOnUse">
+   <rect x="0" y="0" width="21000" height="29700"/>
+  </clipPath>
+  <clipPath id="presentation_clip_path_shrink" clipPathUnits="userSpaceOnUse">
+   <rect x="21" y="29" width="20958" height="29641"/>
+  </clipPath>
+ </defs>
+ <defs class="TextShapeIndex">
+  <g ooo:slide="id1" ooo:id-list="id3"/>
+ </defs>
+ <defs class="EmbeddedBulletChars">
+  <g id="bullet-char-template-57356" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 580,1141 L 1163,571 580,0 -4,571 580,1141 Z"/>
   </g>
+  <g id="bullet-char-template-57354" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 8,1128 L 1137,1128 1137,0 8,0 8,1128 Z"/>
+  </g>
+  <g id="bullet-char-template-10146" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 174,0 L 602,739 174,1481 1456,739 174,0 Z M 1358,739 L 309,1346 659,739 1358,739 Z"/>
+  </g>
+  <g id="bullet-char-template-10132" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 2015,739 L 1276,0 717,0 1260,543 174,543 174,936 1260,936 717,1481 1274,1481 2015,739 Z"/>
+  </g>
+  <g id="bullet-char-template-10007" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 0,-2 C -7,14 -16,27 -25,37 L 356,567 C 262,823 215,952 215,954 215,979 228,992 255,992 264,992 276,990 289,987 310,991 331,999 354,1012 L 381,999 492,748 772,1049 836,1024 860,1049 C 881,1039 901,1025 922,1006 886,937 835,863 770,784 769,783 710,716 594,584 L 774,223 C 774,196 753,168 711,139 L 727,119 C 717,90 699,76 672,76 641,76 570,178 457,381 L 164,-76 C 142,-110 111,-127 72,-127 30,-127 9,-110 8,-76 1,-67 -2,-52 -2,-32 -2,-23 -1,-13 0,-2 Z"/>
+  </g>
+  <g id="bullet-char-template-10004" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 285,-33 C 182,-33 111,30 74,156 52,228 41,333 41,471 41,549 55,616 82,672 116,743 169,778 240,778 293,778 328,747 346,684 L 369,508 C 377,444 397,411 428,410 L 1163,1116 C 1174,1127 1196,1133 1229,1133 1271,1133 1292,1118 1292,1087 L 1292,965 C 1292,929 1282,901 1262,881 L 442,47 C 390,-6 338,-33 285,-33 Z"/>
+  </g>
+  <g id="bullet-char-template-9679" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 813,0 C 632,0 489,54 383,161 276,268 223,411 223,592 223,773 276,916 383,1023 489,1130 632,1184 813,1184 992,1184 1136,1130 1245,1023 1353,916 1407,772 1407,592 1407,412 1353,268 1245,161 1136,54 992,0 813,0 Z"/>
+  </g>
+  <g id="bullet-char-template-8226" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 346,457 C 273,457 209,483 155,535 101,586 74,649 74,723 74,796 101,859 155,911 209,963 273,989 346,989 419,989 480,963 531,910 582,859 608,796 608,723 608,648 583,586 532,535 482,483 420,457 346,457 Z"/>
+  </g>
+  <g id="bullet-char-template-8211" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M -4,459 L 1135,459 1135,606 -4,606 -4,459 Z"/>
+  </g>
+  <g id="bullet-char-template-61548" transform="scale(0.00048828125,-0.00048828125)">
+   <path d="M 173,740 C 173,903 231,1043 346,1159 462,1274 601,1332 765,1332 928,1332 1067,1274 1183,1159 1299,1043 1357,903 1357,740 1357,577 1299,437 1183,322 1067,206 928,148 765,148 601,148 462,206 346,322 231,437 173,577 173,740 Z"/>
+  </g>
+ </defs>
+ <g>
+  <g id="id2" class="Master_Slide">
+   <g id="bg-id2" class="Background"/>
+   <g id="bo-id2" class="BackgroundObjects"/>
+  </g>
+ </g>
+ <g class="SlideGroup">
+  <g>
+   <g id="container-id1">
+    <g id="id1" class="Slide" clip-path="url(#presentation_clip_path)">
+     <g class="Page">
+      <g class="Graphic">
+       <g id="id3">
+        <rect class="BoundingBox" stroke="none" fill="none" x="9593" y="14240" width="1813" height="1220"/>
+        <defs>
+         <clipPath id="clip_path_1" clipPathUnits="userSpaceOnUse">
+          <path d="M 9593,14240 L 11405,14240 11405,15459 9593,15459 9593,14240 Z"/>
+         </clipPath>
+        </defs>
+        <g clip-path="url(#clip_path_1)">
+         <path fill="rgb(15,115,160)" stroke="none" d="M 11343,14251 L 11384,14303 11270,14949 11218,14917 11343,14251 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 11343,14251 L 11384,14303 11270,14949 11218,14917 11343,14251 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 11343,14251 L 11384,14303 11270,14949 11218,14917 11343,14251 Z"/>
+         <path fill="rgb(0,0,0)" stroke="none" d="M 10093,14917 L 10134,14949 11270,14949 11218,14917 10093,14917 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10093,14917 L 10134,14949 11270,14949 11218,14917 10093,14917 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="10" stroke-linejoin="miter" d="M 10093,14917 L 10134,14949 11270,14949 11218,14917 10093,14917 Z"/>
+         <path fill="rgb(15,115,160)" stroke="none" d="M 11228,14969 L 11228,14969 C 11228,15074 11228,15074 11228,15074 11197,15105 11197,15105 11197,15105 11197,15105 11124,15126 11145,15167 10832,15449 10832,15449 10832,15449 10832,15324 10832,15324 10832,15324 L 11228,14969 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 11228,14969 L 11228,14969 C 11228,15074 11228,15074 11228,15074 11197,15105 11197,15105 11197,15105 11197,15105 11124,15126 11145,15167 10832,15449 10832,15449 10832,15449 10832,15324 10832,15324 10832,15324 L 11228,14969 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 11228,14969 L 11228,14969 11228,15074 11197,15105 C 11197,15105 11124,15126 11145,15167 L 10832,15449 10832,15324 11228,14969 Z"/>
+         <path fill="rgb(15,115,160)" stroke="none" d="M 9614,15324 L 9614,15449 10832,15449 10832,15324 9614,15324 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 9614,15324 L 9614,15449 10832,15449 10832,15324 9614,15324 Z"/>
+         <path fill="rgb(15,115,160)" stroke="none" d="M 10103,14969 L 11228,14969 10832,15324 9614,15324 10103,14969 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10103,14969 L 11228,14969 10832,15324 9614,15324 10103,14969 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 10103,14969 L 11228,14969 10832,15324 9614,15324 10103,14969 Z"/>
+         <path fill="rgb(15,115,160)" stroke="none" d="M 11218,14917 L 11343,14251 10239,14251 10093,14917 11218,14917 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 11218,14917 L 11343,14251 10239,14251 10093,14917 11218,14917 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 11218,14917 L 11343,14251 10239,14251 10093,14917 11218,14917 Z"/>
+         <path fill="rgb(15,115,160)" stroke="none" d="M 11124,14834 L 11218,14334 10322,14334 10218,14834 11124,14834 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 11124,14834 L 11218,14334 10322,14334 10218,14834 11124,14834 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" stroke-width="21" stroke-linejoin="miter" d="M 11124,14834 L 11218,14334 10322,14334 10218,14834 11124,14834 Z"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10124,14980 L 9843,15209"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10218,14980 L 9937,15209"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10312,14980 L 10030,15209"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10405,14980 L 10114,15209"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10489,14980 L 10207,15209"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10582,14980 L 10301,15209"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10676,14980 L 10395,15209"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10770,14980 L 10478,15209"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10853,14980 L 10572,15209"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10947,14980 L 10666,15209"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 11041,14980 L 10759,15209"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 11134,14980 L 10843,15209"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 9874,15188 L 10884,15188"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 9947,15136 L 10936,15136"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10009,15084 L 11009,15084"/>
+         <path fill="none" stroke="rgb(255,255,255)" d="M 10072,15032 L 11072,15032"/>
+        </g>
+       </g>
+      </g>
+     </g>
+    </g>
+   </g>
+  </g>
+ </g>
 </svg>

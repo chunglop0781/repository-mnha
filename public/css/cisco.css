@@ -732,3 +732,14 @@ button.pt-clock { border: 0; background: transparent; color: #fff; cursor: point
 #ptPanel .pt-term { flex: 0 1 340px; min-height: 140px; }
 #ptPanel .pt-term pre { min-height: 0; }
 #ptPanel .pt-term input { background: transparent !important; min-width: 0; }
+
+.pt-dname { display: flex; gap: 8px; align-items: center; padding: 6px 0; font-size: 13px; }
+.pt-dname input { flex: 1; min-width: 0; border: 1px solid #94a3b8; border-radius: 4px; padding: 2px 6px; background: #fff; color: #111; }
+.pt-export { margin-left: auto; margin-right: 8px; background: #0d274c; color: #fff; border: 1px solid #64748b; border-radius: 6px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
+.pt-export:disabled { opacity: .5; }
+
+/* Hình thiết bị thật ở tab Physical */
+.pt-phys-hw { flex: 0 0 auto; padding: 4px 8px; font-size: 12px; display: block; }
+.pt-phys-hw figure { display: inline-block; vertical-align: top; width: calc(50% - 8px); margin: 6px 4px 0; }
+.pt-phys-hw summary { cursor: pointer; font-weight: 700; }
+.pt-phys-hw img { display: block; max-width: 100%; max-height: 150px; height: auto; margin: 0 auto; }

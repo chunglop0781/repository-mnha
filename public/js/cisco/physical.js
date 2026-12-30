@@ -1027,6 +1027,28 @@
     var _modState = {};   // dev.id -> installed module id (visual only)
     var _pwrState = {};   // dev.id -> boolean (visual only)
 
+    // Hình thiết bị thật (lấy nguyên bản từ stencil Visio của Cisco) trong public/img/cisco/hw/<model>-front|rear.svg
+    var HW_PHOTOS = {
+        '1941': 2, '2901': 2, '2911': 2, 'ISR4321': 2, 'ISR4331': 2, '819HG-4G-IOX': 2, '3560-24PS': 2, '3650-24PS': 2,
+        '2960-24TT': 1, 'IE-2000': 1, 'IR1101': 1, '7960': 1,
+        'PT8200': 2, '5505': 2, 'WLC-3504': 2, 'C8300-1N1S-4T2X': 2, 'C8500-12X': 2, 'NCS-5501': 2,
+        'N9K-C93180YC-FX': 2, 'N7K-C7010': 2, 'DS-C9148S': 2, 'C6506-E': 2, 'C9300-24P': 2, 'C9200-24P': 1,
+        'UCS-C220-M6': 2, 'UCS-C220-M7': 2, 'UCS-C240-M6': 2, 'UCS-C240-M7': 2,
+        '1841': 2, '2811': 2, '2620XM': 2, '2621XM': 2, '2950-24': 2, '2950T-24': 2
+    };
+    function hwPhotos(model) {
+        if (!Object.prototype.hasOwnProperty.call(HW_PHOTOS, model)) return null;
+        var box = hEl('details', { className: 'pt-phys-hw' });
+        box.open = true;
+        box.appendChild(hEl('summary', null, 'Hình thiết bị thật (' + model + ')'));
+        (HW_PHOTOS[model] === 2 ? [['front', 'Mặt trước'], ['rear', 'Mặt sau']] : [['front', 'Mặt trước']]).forEach(function (s) {
+            var fig = hEl('figure');
+            fig.append(hEl('figcaption', null, s[1]), hEl('img', { src: '/img/cisco/hw/' + model + '-' + s[0] + '.svg', alt: model + ' – ' + s[1], loading: 'lazy' }));
+            box.appendChild(fig);
+        });
+        return box;
+    }
+
     function renderPhysicalPanel(body, net, dev) {
         var mods = modulesForDevice(dev);
         var installedId = _modState[dev.id] || (dev.type === 'router' ? 'HWIC-2T' : 'PT-HOST-NM-1CFE');
@@ -1122,6 +1144,8 @@
         sidebar.append(sideHead, modList);
         infoBox.append(descEl, prevEl);
         mainCol.append(zoomBar, stage, portTip, infoBox);
+        var photos = hwPhotos(dev.model);
+        if (photos) mainCol.insertBefore(photos, zoomBar);
         wrap.append(sidebar, mainCol);
         body.appendChild(wrap);
 

@@ -10,7 +10,7 @@
     // tên model hiển thị như Packet Tracer (dòng trên của nhãn thiết bị / nhãn trong danh sách)
     var SHORT = { ISR4331: '4331', ISR4321: '4321', CGR1240: '1240', '819HG-4G-IOX': '819IOX', 'Router-PT': 'PT-Router' };
     var shortModel = function (m) { return SHORT[m] || m; };
-    var ICON = { 'TV-PT': 'tv', 'Printer-PT': 'printer', 'SMARTPHONE-PT': 'phone', 'TabletPC-PT': 'tablet', '7960': 'voip', 'Home-VoIP-PT': 'voip', 'Analog-Phone-PT': 'voip', '3560-24PS': 'switch-l3', '3650-24PS': 'switch-l3' };
+    var ICON = { 'TV-PT': 'tv', 'Printer-PT': 'printer', 'SMARTPHONE-PT': 'phone', 'TabletPC-PT': 'tablet', '7960': 'voip', 'Home-VoIP-PT': 'voip', 'Analog-Phone-PT': 'voip', '3560-24PS': 'switch-l3', '3650-24PS': 'switch-l3', 'N9K-C93180YC-FX': 'switch-l3', 'N7K-C7010': 'switch-l3', 'C6506-E': 'switch-l3', 'C9300-24P': 'switch-l3', 'C9200-24P': 'switch-l3' };
     var iconOf = function (m) { var i = S.MODELS[m]; return ICON[m] || (i && (i.icon || i.type)) || 'pc'; };
     try { net = S.Net.fromJSON(JSON.parse(P.content || '{}')); }
     catch (e) { $('ptStatus').textContent = 'File .net bị hỏng: ' + e.message; return; }
@@ -47,18 +47,10 @@
         } catch (e) { /* ignore autoplay restrictions */ }
     }
 
-    // Authentic link triangle helper
-    function linkTriangle(svg, x, y, angle, isUp, isBlk) {
-        var size = 5.5;
-        var p1x = x + Math.cos(angle) * size, p1y = y + Math.sin(angle) * size;
-        var p2x = x + Math.cos(angle + 2.3) * size, p2y = y + Math.sin(angle + 2.3) * size;
-        var p3x = x + Math.cos(angle - 2.3) * size, p3y = y + Math.sin(angle - 2.3) * size;
-        svgEl(svg, 'polygon', {
-            points: [p1x, p1y, p2x, p2y, p3x, p3y].join(','),
-            fill: isBlk ? '#f59b23' : isUp ? '#1cb050' : '#df2e24',
-            stroke: isBlk ? '#8a5200' : isUp ? '#0d5e28' : '#7a120d',
-            'stroke-width': 0.8
-        });
+    // Đèn dây như Packet Tracer: ▲ xanh (up), ▼ đỏ (down), ▲ cam (STP chặn); luôn đứng thẳng, không xoay theo dây
+    function linkTriangle(svg, x, y, isUp, isBlk) {
+        var up = isUp || isBlk, tip = up ? -6.5 : 6.5;
+        svgEl(svg, 'polygon', { points: [x, y + tip, x - 6.5, y - tip * 0.75, x + 6.5, y - tip * 0.75].join(','), fill: isBlk ? '#f59b23' : isUp ? '#5fbf2f' : '#cf2030' });
     }
 
     // Authentic serial lightning bolt path
@@ -71,36 +63,56 @@
         return 'M' + x1 + ',' + y1 + ' L' + z1x + ',' + z1y + ' L' + z2x + ',' + z2y + ' L' + x2 + ',' + y2;
     }
 
+    // Điểm điều khiển của dây console: luôn võng LÊN (không phụ thuộc đầu nào được bấm trước), độ cong theo chiều dài dây
+    function consoleCtrl(a, b) {
+        var dx = b.x - a.x, dy = b.y - a.y, k = dx < 0 ? -0.26 : 0.26;
+        return { x: (a.x + b.x) / 2 + dy * k, y: (a.y + b.y) / 2 - dx * k };
+    }
+
+    window.CiscoIoT.init(function () { return net; }, function () { draw(); });
+    var WIRE_COLOR = { 'fiber-s': '#f59a00', 'fiber-m': '#f59a00', octal: '#6fe23a', iot: '#66660f', usb: '#4b2a8a' };
     function draw() {
         if (net.dirty) net.refresh();
         var svg = $('ptWires'); svg.textContent = ''; if (api.sync) api.sync();
         var at = function (id) { var d = net.devs[id], r = api.rep ? api.rep(id) : d; if (!d || !r) return null; var o = Object.create(d); o.x = r.x; o.y = r.y; o.node = r; return o; };
+        var marks = document.createElementNS(svg.namespaceURI, 'g'); // đèn dây: thêm sau cùng để không bị dây khác vẽ đè
         net.links.forEach(function (l) {
             var a = at(l.a.dev), b = at(l.b.dev);
             if (!a || !b || a.node === b.node) return;
-            var dx = b.x - a.x, dy = b.y - a.y, ang = Math.atan2(dy, dx), len = Math.hypot(dx, dy) || 1;
+            var dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+            var q = l.cable === 'console' ? consoleCtrl(a, b) : null;
             if (l.cable === 'serial') {
                 svgEl(svg, 'path', { d: serialPath(a.x, a.y, b.x, b.y), fill: 'none', stroke: '#d62828', 'stroke-width': 2.3 });
             } else if (l.cable === 'console') {      // dây console: xanh lơ, hơi cong như trong Packet Tracer
-                var cx = (a.x + b.x) / 2 + (dy / len) * 34, cy = (a.y + b.y) / 2 - (dx / len) * 34;
-                svgEl(svg, 'path', { d: 'M' + a.x + ',' + a.y + ' Q' + cx + ',' + cy + ' ' + b.x + ',' + b.y, fill: 'none', stroke: '#19d3e8', 'stroke-width': 2.2 });
+                svgEl(svg, 'path', { d: 'M' + a.x + ',' + a.y + ' Q' + q.x + ',' + q.y + ' ' + b.x + ',' + b.y, fill: 'none', stroke: '#00ffff', 'stroke-width': 2.6, 'stroke-linecap': 'round' });
+            } else if (l.cable === 'phone' || l.cable === 'coax') {   // dây điện thoại (đen đứt) và đồng trục (xanh dương): hình tia sét
+                svgEl(svg, 'path', { d: serialPath(a.x, a.y, b.x, b.y), fill: 'none', stroke: l.cable === 'coax' ? '#1565e0' : '#111', 'stroke-width': 2.3, 'stroke-dasharray': l.cable === 'phone' ? '6 4' : '' });
             } else if (l.cable === 'wireless') {
                 svgEl(svg, 'line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: '#1479c9', 'stroke-width': 2, 'stroke-dasharray': '2 6' });
             } else {
                 svgEl(svg, 'line', {
                     x1: a.x, y1: a.y, x2: b.x, y2: b.y,
-                    stroke: '#111', 'stroke-width': 2,
+                    stroke: WIRE_COLOR[l.cable] || '#111', 'stroke-width': 2,
                     'stroke-dasharray': l.cable === 'cross' ? '7 4' : ''
                 });
             }
-            [[l.a, a, b, ang], [l.b, b, a, ang + Math.PI]].forEach(function (e) {
-                var off = Math.min(38, len * 0.4), isCon = l.cable === 'console';
+            [[l.a, a, b], [l.b, b, a]].forEach(function (e) {
+                var isCon = l.cable === 'console', off = Math.min(isCon ? 34 : 48, len * 0.4);
                 var ux = (e[2].x - e[1].x) / len, uy = (e[2].y - e[1].y) / len;
                 var x = e[1].x + ux * off, y = e[1].y + uy * off;
-                if (prefs.linkLights || isCon) {
+                if (q) {      // đèn và nhãn cổng nằm trên đường cong, mũi theo tiếp tuyến
+                    var t0 = off / len, s0 = 1 - t0;
+                    x = s0 * s0 * e[1].x + 2 * s0 * t0 * q.x + t0 * t0 * e[2].x;
+                    y = s0 * s0 * e[1].y + 2 * s0 * t0 * q.y + t0 * t0 * e[2].y;
+                    var tx = s0 * (q.x - e[1].x) + t0 * (e[2].x - q.x), ty = s0 * (q.y - e[1].y) + t0 * (e[2].y - q.y);
+                    var tl = Math.hypot(tx, ty) || 1; ux = tx / tl; uy = ty / tl;
+                }
+                if (isCon && l.ok) {      // console cắm đúng cổng: chấm tròn đen như Packet Tracer
+                    svgEl(marks, 'circle', { cx: x, cy: y, r: 4.5, fill: '#000' });
+                } else if ((prefs.linkLights || isCon) && !/^(octal|iot|usb)$/.test(l.cable)) {
                     var up = !isCon && net.portUp(e[1], e[0].port);
                     var vs = isCon ? [] : Object.keys(e[1].stp || {}).filter(function (v) { return e[1].stp[v].ports[e[0].port]; });
-                    linkTriangle(svg, x, y, e[3], up, vs.length > 0 && vs.every(function (v) { return net.blocked(e[1], e[0].port, v); }));
+                    linkTriangle(marks, x, y, up, vs.length > 0 && vs.every(function (v) { return net.blocked(e[1], e[0].port, v); }));
                 }
                 if (prefs.portLabels) {
                     var t = S.shortIf(e[0].port);
@@ -108,16 +120,17 @@
                 }
             });
         });
+        svg.appendChild(marks);
 
         Array.prototype.slice.call($('ptCanvas').querySelectorAll('.pt-dev')).forEach(function (n) { n.remove(); });
         Object.keys(net.devs).forEach(function (id) {
             var d = net.devs[id]; if (api.rep && api.rep(id) !== d) return;
             var n = el('div', { className: 'pt-dev' + (sel === id ? ' sel' : '') });
             n.style.left = d.x + 'px'; n.style.top = d.y + 'px';
-            n.append(el('img', { src: '/img/cisco/' + iconOf(d.model) + '.svg', alt: d.type, draggable: false }));
+            n.append(el('img', { src: '/img/cisco/' + iconOf(d.model) + (d.iotOn ? '-on' : '') + '.svg', alt: d.type, draggable: false }));
             if (prefs.devLabels) {      // nhãn 2 dòng: model rồi tên thiết bị (829 / Router0)
                 var lbl = el('span', { className: 'pt-dev-lbl' });
-                lbl.append(el('span', { className: 'pt-dev-model' }, shortModel(d.model)), el('span', { className: 'pt-dev-name' }, d.name));
+                lbl.append(el('span', { className: 'pt-dev-model' }, shortModel(d.ptModel || d.model)), el('span', { className: 'pt-dev-name' }, d.name));
                 n.append(lbl);
             }
             var ip0 = S.isHost(d) && d.ports[d.order[0]] && d.ports[d.order[0]].ip;
@@ -169,10 +182,9 @@
         p.firstChild.append(el('span', null, 'Chọn cổng: ' + d.name + ' (' + shortModel(d.model) + ')'), el('button', { type: 'button', onclick: function () { p.hidden = true; from = null; } }, '✕'));
         makeDraggable(p, p.firstChild);
         var body = el('div', { className: 'pt-dlg-body' }), grid = el('div', { className: 'pt-port-grid' });
-        var con = cableType === 'console', cp = S.conPort(d);
-        var free = con ? (cp && !net.link(d.id, cp) ? [cp] : []) : d.order.filter(function (pn) { return !net.link(d.id, pn); });
-        if (con && !cp) body.append(el('p', null, d.name + ' không có cổng Console / RS 232.'));
-        else if (!free.length) body.append(el('p', null, con ? 'Cổng ' + cp + ' đã có dây.' : 'Tất cả cổng đều đã nối dây.'));
+        var con = cableType === 'console', cp = S.conPort(d), oc = cableType === 'octal';
+        var free = con ? (cp ? [cp] : []).concat(d.order.filter(function (pn) { return /Ethernet/.test(pn); })).filter(function (pn) { return !net.link(d.id, pn); }) : d.order.concat(oc ? [cp === 'Console' ? cp : null, S.asyncPort(d)].filter(Boolean) : []).filter(function (pn) { return !net.link(d.id, pn); });
+        if (!free.length) body.append(el('p', null, con ? 'Không còn cổng trống cắm được cáp console.' : 'Tất cả cổng đều đã nối dây.'));
         free.forEach(function (pn) {
             var btn = el('button', { type: 'button', className: 'pt-port-btn', onclick: function () { p.hidden = true; done(pn); } });
             if (!con && window.CiscoPhysical && window.CiscoPhysical.miniPortIcon) {
@@ -229,7 +241,7 @@
             return pickPort(d, function (port) {
                 if (!from) { from = { d: d, port: port }; return status('Đã chọn ' + d.name + ' (' + port + '). Bấm thiết bị đích để nối.'); }
                 var r = net.connect(from.d.id, from.port, d.id, port, cableType); from = null;
-                if (r.ok) { beep(660, 0.07); touch(); status('Đã nối dây (' + r.link.cable + ').' + (r.link.cable === 'console' ? ' Dây console: mở Desktop → Command Prompt của PC/Laptop để quản trị.' : ' Cổng router mặc định tắt: dùng no shutdown.')); }
+                if (r.ok) { beep(660, 0.07); touch(); status('Đã nối dây (' + r.link.cable + ').' + (r.link.cable === 'console' ? (r.link.ok ? ' Dây console: mở Desktop → Terminal của PC/Laptop để quản trị.' : ' Cắm sai cổng (đèn đỏ): console phải nối RS 232 ↔ Console.') : ' Cổng router mặc định tắt: dùng no shutdown.')); }
                 else { beep(200, 0.14, 'sawtooth'); status(r.error); }
                 draw();
             });
@@ -253,7 +265,10 @@
             el('button', { type: 'button', title: 'Đóng', onclick: function () { p.hidden = true; sel = null; draw(); } }, '✕')
         );
         makeDraggable(p, head);
-        var tabs = S.isHost(d)
+        var iot = window.CiscoIoT.has(d);
+        var board = iot && S.isHost(d);
+        if (iot && !(board && activeTab === 'config')) activeTab = 'program';
+        var tabs = iot ? [['program', 'Programming']].concat(board ? [['config', 'Config']] : []) : S.isHost(d)
             ? [['physical', 'Physical'], ['config', 'Config'], ['desktop', 'Desktop'], d.type === 'server' ? ['services', 'Services'] : null].filter(Boolean)
             : [['physical', 'Physical'], ['config', 'Config'], ['cli', 'CLI']];
         var tabBar = el('div', { className: 'pt-dlg-tabs' });
@@ -267,7 +282,19 @@
         var body = el('div', { className: 'pt-dlg-body' });
         p.append(head, tabBar, body);
 
-        if (activeTab === 'physical') renderPhysical(body, d);
+        if (activeTab === 'config') {          // Display Name: tên hiển thị trên sơ đồ (khác hostname cấu hình)
+            var nameRow = el('label', { className: 'pt-dname' }), nameIn = el('input', { value: d.name, spellcheck: false });
+            nameIn.onchange = function () {
+                var v = nameIn.value.trim();
+                if (!v || Object.keys(net.devs).some(function (k) { return k !== d.id && net.devs[k].name === v; })) { nameIn.value = d.name; return status(v ? 'Tên "' + v + '" đã có thiết bị khác dùng' : 'Tên không được để trống'); }
+                d.name = v; head.firstChild.textContent = v; touch(); draw();
+            };
+            nameRow.append(el('span', null, 'Display Name'), nameIn);
+            body.append(nameRow);
+        }
+        if (activeTab === 'desktop') { window.CiscoIoT.usbPanel(body, net, d); if (d.type === 'server') window.CiscoIoT.monitor(body, net, d); }
+        if (activeTab === 'program') window.CiscoIoT.panel(body, net, d, touch);
+        else if (activeTab === 'physical') renderPhysical(body, d);
         else if (activeTab === 'config') { if (S.isHost(d)) hostForm(body, d); else renderConfig(body, d); }
         else if (activeTab === 'services') renderServices(body, d);
         else if (activeTab === 'desktop') {
@@ -291,7 +318,7 @@
             var showConsole = function () {
                 conSec.textContent = '';
                 var cl = S.conPort(d) && net.link(d.id, S.conPort(d)), peer = cl && net.devs[net.peerOf(cl, d.id, S.conPort(d)).dev];
-                if (!peer) return conSec.append(el('p', { className: 'pt-msg' }, 'Chưa có dây console. Chọn Connections → Console, nối cổng RS 232 của ' + d.name + ' với cổng Console của router/switch.'));
+                if (!peer || !cl.ok) return conSec.append(el('p', { className: 'pt-msg' }, 'Chưa có dây console. Chọn Connections → Console, nối cổng RS 232 của ' + d.name + ' với cổng Console của router/switch.'));
                 conSec.append(el('p', { className: 'pt-pct' }, 'Terminal — đang nối console tới ' + peer.name + ' (' + shortModel(peer.model) + ')'));
                 var holder = el('div', { style: 'flex:1;display:flex;flex-direction:column' }); conSec.append(holder); terminal(holder, peer);
             };
@@ -300,7 +327,15 @@
             termSec.hidden = true; conSec.hidden = true;
             body.append(apps, hostSec, termSec, conSec);
         }
-        else terminal(body, d);
+        else {
+            // Cáp Octal: router có cổng Async mở được console của thiết bị ở đầu kia
+            var ap = S.asyncPort(d), ol = ap && net.link(d.id, ap), far = ol && net.devs[net.peerOf(ol, d.id, ap).dev];
+            if (!far) return terminal(body, d);
+            var box = el('div', { style: 'flex:1;display:flex;flex-direction:column;gap:6px' }), holder = el('div', { style: 'flex:1;display:flex;flex-direction:column' });
+            var open = function (x) { holder.textContent = ''; terminal(holder, x); };
+            var bar = el('div', null); bar.append(el('button', { type: 'button', onclick: function () { open(d); } }, d.name), el('button', { type: 'button', onclick: function () { open(far); } }, 'Octal → console ' + far.name));
+            box.append(bar, holder); body.append(box); open(d);
+        }
     }
 
     function renderPhysical(body, d) {
@@ -380,6 +415,7 @@
         field('IPv6 Address/Prefix', port.ip6 && S.v6.fmt(port.ip6.a) + '/' + port.ip6.len, function (v) { port.ip6 = v && S.v6.cidr(v); }, S.v6.cidr);
         field('IPv6 Gateway', port.gw6 && S.v6.fmt(port.gw6), function (v) { port.gw6 = v && S.v6.parse(v); }, S.v6.parse);
         field('DNS Server', d.dns, function (v) { d.dns = v; }, isIp);
+        field('IPv6 DNS Server', d.dns6 && S.v6.fmt(d.dns6), function (v) { d.dns6 = v && S.v6.parse(v); }, S.v6.parse);
         body.append(f, el('button', {
             type: 'button', className: 'pt-tbtn',
             onclick: function () { var r = net.dhcpRequest(d); status(r ? 'DHCP cấp ' + r.ip : 'DHCP thất bại'); if (r) { beep(760, 0.08); touch(); } openDialog(d); draw(); }
@@ -486,7 +522,15 @@
         ['console', 'Console', 'cable-console.svg', 'Console (RS 232 ↔ Console)'],
         ['straight', 'Thẳng', 'cable-straight.svg', 'Copper Straight-Through'],
         ['cross', 'Chéo', 'cable-cross.svg', 'Copper Cross-Over'],
-        ['serial', 'Serial DCE', 'cable-serial.svg', 'Serial DCE']
+        ['fiber-s', 'Quang S', 'cable-fiber-s.svg', 'Fiber (Single-Mode)'],
+        ['fiber-m', 'Quang M', 'cable-fiber-m.svg', 'Fiber (Multi-Mode)'],
+        ['phone', 'Phone', 'cable-phone.svg', 'Phone'],
+        ['coax', 'Coaxial', 'cable-coax.svg', 'Coaxial'],
+        ['serial', 'Serial DCE', 'cable-serial.svg', 'Serial DCE'],
+        ['serial-dte', 'Serial DTE', 'cable-serial-dte.svg', 'Serial DTE'],
+        ['octal', 'Octal', 'cable-octal.svg', 'Octal'],
+        ['iot', 'IoT', 'cable-iot.svg', 'IoT Custom Cable'],
+        ['usb', 'USB', 'cable-usb.svg', 'USB']
     ];
     // Dock thiết bị 2 tầng như Packet Tracer: nhóm lớn → nhóm con (hàng icon dưới) → danh sách model
     var HOME = ['Home-VoIP-PT', 'Analog-Phone-PT', 'Embedded-Server-PT', 'MCU-PT', 'Thing', 'DLC100', 'Power-Distribution-Device', 'SBC-PT'], NETSRV = ['Central-Office-Server', 'Meraki-Server', 'NetworkController'];
@@ -508,7 +552,7 @@
         connections: { name: 'Connections', subs: [['cables', 'Connections', 'cable-auto']] }
     };
     var ORDER = {
-        routers: ['PT8200', 'ISR4331', 'ISR4321', 'IR8340', '1941', '2901', '2911', '819HG-4G-IOX', '819HGW', '829', 'CGR1240', 'IR1101', 'Router-PT'],
+        routers: ['PT8200', 'ISR4331', 'ISR4321', 'IR8340', '1941', '2901', '2911', '819HG-4G-IOX', '819HGW', '829', 'CGR1240', 'IR1101', 'Router-PT', 'C8300-1N1S-4T2X', 'C8500-12X', 'NCS-5501'],
         enddev: ['PC-PT', 'Laptop-PT', 'Server-PT', 'Printer-PT', 'TabletPC-PT', 'SMARTPHONE-PT', 'TV-PT', 'WiredEndDevice-PT', 'WirelessEndDevice-PT']
     };
     var activeSub = { network: 'routers', end: 'enddev', connections: 'cables' };
@@ -667,6 +711,8 @@
 
     // Save
     function save() {
+        // Đang sửa thẳng .pkt/.pka: tuyệt đối không ghi JSON đè lên file nhị phân
+        if (P.direct) { if (api.directSave) api.directSave(); else status('Chưa mở xong file, chưa lưu được.'); return; }
         var body = JSON.stringify(net.toJSON());
         status('Đang lưu...');
         fetch('/code/cisco/save', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ dir: P.dir, file: P.file, content: body }) })

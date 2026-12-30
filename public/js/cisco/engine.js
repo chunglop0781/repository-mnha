@@ -35,7 +35,15 @@
     more('switch', 'Switch', [
         ['2950-24', seq(Fe + '0/', 1, 24)], ['2950T-24', SW_PORTS], ['3560-24PS', SW_PORTS], ['3650-24PS', seq(G + '1/0/', 1, 24).concat(seq(G + '1/1/', 1, 4))],
         ['IE-2000', seq(Fe + '1/', 1, 8).concat(seq(G + '1/', 1, 2))], ['Switch-PT', seq(Fe, 0, 5).map(function (p, i) { return Fe + i + '/1'; })]]);
+    MODELS['829'].ports = [0, 1, 2, 3, 4, 5].map(function (i) { return G + i; }); MODELS['829'].lan = [G + 1, G + 2, G + 3, G + 4];   // 829: Gi1-Gi4 là cổng LAN kiểu switch
     MODELS['3560-24PS'].l3 = true; MODELS['3650-24PS'].l3 = true;   // switch lớp 3: có ip routing / no switchport
+    // Model ngoài Packet Tracer (có hình thật ở tab Physical): mô phỏng bằng lệnh kiểu IOS, không phải NX-OS / IOS XR / SAN-OS
+    more('router', 'Router', [['C8300-1N1S-4T2X', seq(G + '0/0/', 0, 5)], ['C8500-12X', seq(G + '0/0/', 0, 11)], ['NCS-5501', seq(G + '0/0/', 0, 7)]]);
+    var SW24 = seq(G + '1/0/', 1, 24), EXTRA_L3 = ['N9K-C93180YC-FX', 'N7K-C7010', 'C6506-E', 'C9300-24P', 'C9200-24P'];
+    more('switch', 'Switch', EXTRA_L3.concat('DS-C9148S').map(function (m) { return [m, SW24]; }));
+    EXTRA_L3.forEach(function (m) { MODELS[m].l3 = true; });
+    // Máy chủ rack UCS: hoạt động như Server-PT, hai card mạng (chỉ card đầu nhận cấu hình IP như máy trạm)
+    more('server', 'Server', ['UCS-C220-M6', 'UCS-C220-M7', 'UCS-C240-M6', 'UCS-C240-M7'].map(function (m) { return [m, [G + '0', G + '1']]; }));
     more('hub', 'Hub', [['Repeater-PT', ['Port0', 'Port1']]]);
     ['TabletPC-PT', 'SMARTPHONE-PT', 'Printer-PT', 'TV-PT', 'WiredEndDevice-PT', '7960', 'SBC-PT'].forEach(function (m) { more('pc', m.replace(/-PT$/, ''), [[m, [Fe + '0']]]); });
     // group = nhóm trên thanh thiết bị; các thiết bị dạng "hub" dưới đây chỉ chuyển tiếp lớp 2
@@ -50,6 +58,19 @@
     ['Laptop-Wireless', 'WirelessEndDevice-PT', 'Home-VoIP-PT', 'Analog-Phone-PT', 'Embedded-Server-PT', 'MCU-PT', 'Thing', 'DLC100', 'MCU', 'Power-Distribution-Device'].forEach(function (m) { if (m !== 'MCU') more('pc', m.replace(/-PT$/, ''), [[m, [Fe + '0']]]); });
     ['Central-Office-Server', 'Meraki-Server', 'NetworkController'].forEach(function (m) { more('server', m, [[m, [Fe + '0']]]); });
     more('pc', 'MCU', [['MCU-PT', [Fe + '0']]]);
+    // Cổng cho các loại dây riêng (thêm cuối danh sách cổng để không đổi cổng cũ)
+    var addP = function (names, ports) { names.forEach(function (m) { if (MODELS[m]) MODELS[m].ports = MODELS[m].ports.concat(ports); }); };
+    addP(['Router-PT'], ['FastEthernet4/0', 'FastEthernet5/0']);     // cổng quang đặt tên như PT để CLI cấu hình được
+    MODELS['Router-PT'].fiber = ['FastEthernet4/0', 'FastEthernet5/0']; MODELS['Switch-PT'].fiber = ['FastEthernet4/1', 'FastEthernet5/1']; MODELS['Fiber-Patch-Panel'].fiber = MODELS['Fiber-Patch-Panel'].ports;
+    addP(['Cloud-PT'], ['Coaxial0', 'Phone0']); addP(['CoAxialSplitter-PT'], ['Coaxial0', 'Coaxial1', 'Coaxial2']);
+    addP(['Cable-Modem-PT'], ['Coaxial0']); addP(['DSL-Modem-PT', 'Home-VoIP-PT', 'Analog-Phone-PT'], ['Phone0']);
+    addP(['PC-PT', 'Laptop-PT'], ['USB0']); addP(['SBC-PT', 'MCU-PT', 'MCU'], ['USB0', 'D0', 'D1', 'D2', 'D3', 'D4', 'D5']); addP(['SBC-PT'], ['USB1']);
+    thru('hub', 'led', ['LED']); thru('hub', 'button', ['Push Button']); MODELS.LED.ports = ['D0']; MODELS['Push Button'].ports = ['D0']; addP(['Thing'], ['D0']);
+    // cổng Async (cho cáp Octal) là cổng riêng như Console, không nằm trong d.ports
+    var asyncPort = function (d) { return ['2811', '2620XM', '2621XM'].indexOf(d.model) >= 0 ? 'Async0/0/0' : null; };
+    var portKind = function (pn, d) { if (d && (MODELS[d.model].fiber || []).indexOf(pn) >= 0) return 'fiber'; if (/^Modem/.test(pn)) return 'phone'; var m = /^(Fiber|Coaxial|Phone|USB|Async|D(?=\d)|Serial)/.exec(pn); return m ? m[1].toLowerCase() : 'eth'; };
+    var CABLE_KIND = { straight: 'eth', cross: 'eth', serial: 'serial', 'fiber-s': 'fiber', 'fiber-m': 'fiber', coax: 'coaxial', phone: 'phone', usb: 'usb', iot: 'd' };
+    var NO_DATA = { console: 1, octal: 1, usb: 1, iot: 1 };
     var isL3 = function (d) { return d.type === 'switch' && !!MODELS[d.model].l3; };
     var routing = function (d) { return d.type === 'router' || (isL3(d) && !!d.cfg.ipRouting); };
     var isHost = function (d) { return d.type === 'pc' || d.type === 'laptop' || d.type === 'server'; };
@@ -66,28 +87,33 @@
             cfg: { hostname: M.base, vlans: { 1: 'default' }, routes: [], rip: null, ospf: null, acls: {}, pools: {}, excluded: [], gw: null, secret: null, lines: {}, banner: null } };
         if (d.type === 'server') d.svc = { dhcp: { on: false, gw: '', dns: '', start: '', mask: '255.255.255.0', max: 50 } };
         M.ports.forEach(function (pn, i) { d.order.push(pn); d.ports[pn] = { name: pn, mac: '0001.' + hex4(seq) + '.' + hex4(i + 1), shut: d.type === 'router', mode: 'access', vlan: 1, allowed: null, native: 1, desc: '', ip: null, mask: null, clock: null, aclIn: null, aclOut: null, duplex: 'auto', speed: 'auto' }; });
+        (M.lan || []).forEach(function (pn) { d.ports[pn].lan = true; d.ports[pn].shut = false; });
         this.devs[d.id] = d; this.rt(d); this.dirty = true; return d;
     };
     P.rt = function (d) { d.mac = {}; d.arp = {}; d.pending = {}; d.waiting = {}; d.bindings = {}; d._rt = null; d._dyn = []; d.stp = {}; d.nat = []; };
     P.removeDevice = function (id) { var self = this; this.links.filter(function (l) { return l.a.dev === id || l.b.dev === id; }).forEach(function (l) { self.disconnect(l.id); }); delete this.devs[id]; this.dirty = true; };
     P.link = function (dev, port) { for (var i = 0; i < this.links.length; i++) { var l = this.links[i]; if ((l.a.dev === dev && l.a.port === port) || (l.b.dev === dev && l.b.port === port)) return l; } return null; };
     P.peerOf = function (l, dev, port) { return (l.a.dev === dev && l.a.port === port) ? l.b : l.a; };
-    var cls = function (d) { return (d.type === 'switch' || d.type === 'hub') && !MODELS[d.model].uplink ? 'B' : 'A'; };
+    var cls = function (d, pn) { if (pn && d.ports[pn] && d.ports[pn].lan) return 'B'; return (d.type === 'switch' || d.type === 'hub') && !MODELS[d.model].uplink ? 'B' : 'A'; };
     // Cổng quản trị riêng (không nằm trong d.order, không chiếm cổng dữ liệu): PC/Laptop/Server có 'RS 232', router/switch có 'Console'
     var conPort = function (d) { return (d.model === 'PC-PT' || d.model === 'Laptop-PT' || d.model === 'Server-PT') ? 'RS 232' : (d.type === 'router' || d.type === 'switch') ? 'Console' : null; };
     P.connect = function (aId, aPort, bId, bPort, cable) {
+        if (cable === 'serial-dte') {       // đầu bấm trước là DTE, đầu kia là DCE
+            var r = this.connect(aId, aPort, bId, bPort, 'serial'); if (r.ok) r.link.dce = 'b'; return r;
+        }
         var A = this.devs[aId], B = this.devs[bId]; if (!A || !B) return { ok: false, error: 'Thiết bị không tồn tại' };
         if (aId === bId) return { ok: false, error: 'Không nối thiết bị với chính nó' };
-        if (cable === 'console') {          // cáp console: RS 232 (PC/Laptop/Server) ↔ Console (router/switch)
+        if (cable === 'console') {          // cáp console: cắm được vào RS 232, Console hoặc cổng Ethernet đồng (như PT); chỉ đúng khi RS 232 ↔ Console
             var ca = conPort(A), cb = conPort(B);
-            if (!ca || !cb) return { ok: false, error: 'Cáp console cần một đầu là PC/Laptop/Server (cổng RS 232), đầu kia là router/switch (cổng Console)' };
-            if ((ca === 'RS 232') === (cb === 'RS 232')) return { ok: false, error: 'Cáp console nối RS 232 của PC/Laptop/Server với Console của router/switch' };
-            if (aPort !== ca || bPort !== cb) return { ok: false, error: 'Cáp console chỉ cắm vào cổng ' + ca + ' / ' + cb };
+            var fits = function (d, pn, cp) { return pn === cp || (!!d.ports[pn] && /Ethernet/.test(pn)); };
+            if (!fits(A, aPort, ca) || !fits(B, bPort, cb)) return { ok: false, error: 'Cáp console chỉ cắm vào cổng RS 232, Console hoặc Ethernet' };
             if (this.link(aId, aPort) || this.link(bId, bPort)) return { ok: false, error: 'Cổng đã có dây' };
-            var cl = { id: 'l' + (++this.lid), a: { dev: aId, port: aPort }, b: { dev: bId, port: bPort }, cable: 'console', dce: null, ok: true };
+            var good = (aPort === 'RS 232' && bPort === 'Console') || (aPort === 'Console' && bPort === 'RS 232');
+            var cl = { id: 'l' + (++this.lid), a: { dev: aId, port: aPort }, b: { dev: bId, port: bPort }, cable: 'console', dce: null, ok: good };
             this.links.push(cl); this.dirty = true; return { ok: true, link: cl };
         }
-        if (!A.ports[aPort] || !B.ports[bPort]) return { ok: false, error: 'Cổng không tồn tại' };
+        var has = function (d, pn) { return !!d.ports[pn] || (cable === 'octal' && (pn === conPort(d) || pn === asyncPort(d))); };
+        if (!has(A, aPort) || !has(B, bPort)) return { ok: false, error: 'Cổng không tồn tại' };
         if (this.link(aId, aPort) || this.link(bId, bPort)) return { ok: false, error: 'Cổng đã có dây' };
         var wa = /^Wlan/.test(aPort), wb = /^Wlan/.test(bPort);
         if (wa || wb) {
@@ -95,19 +121,29 @@
             var w = { id: 'l' + (++this.lid), a: { dev: aId, port: aPort }, b: { dev: bId, port: bPort }, cable: 'wireless', dce: null, ok: true };
             this.links.push(w); this.dirty = true; return { ok: true, link: w };
         }
+        if (cable === 'octal') {            // cáp Octal: cổng Async của router ↔ cổng Console
+            var oct = (portKind(aPort) === 'async' && bPort === 'Console') || (portKind(bPort) === 'async' && aPort === 'Console');
+            if (!oct) return { ok: false, error: 'Cáp Octal nối cổng Async với cổng Console' };
+        }
         var serialA = /^Serial/.test(aPort), serialB = /^Serial/.test(bPort);
-        if (!cable || cable === 'auto') cable = (serialA && serialB) ? 'serial' : (cls(A) === cls(B) ? 'cross' : 'straight');
+        var ka = portKind(aPort, A), kb = portKind(bPort, B);
+        if (!cable || cable === 'auto') {
+            if (ka !== kb) return { ok: false, error: 'Hai cổng khác loại, không có dây nối được' };
+            cable = ka === 'eth' ? (cls(A, aPort) === cls(B, bPort) ? 'cross' : 'straight') : { serial: 'serial', fiber: 'fiber-m', coaxial: 'coax', phone: 'phone', usb: 'usb', d: 'iot' }[ka];
+            if (!cable) return { ok: false, error: 'Chọn đúng loại dây cho cổng này' };
+        }
         if (cable === 'serial' && !(serialA && serialB)) return { ok: false, error: 'Cáp serial chỉ nối cổng Serial' };
         if ((serialA || serialB) && cable !== 'serial') return { ok: false, error: 'Cổng Serial chỉ dùng cáp serial' };
+        if (cable !== 'octal' && (ka !== CABLE_KIND[cable] || kb !== CABLE_KIND[cable])) return { ok: false, error: 'Loại dây này không cắm được vào ' + aPort + ' / ' + bPort };
         var l = { id: 'l' + (++this.lid), a: { dev: aId, port: aPort }, b: { dev: bId, port: bPort }, cable: cable, dce: cable === 'serial' ? 'a' : null };
         // cổng GigabitEthernet của router có Auto-MDIX: cáp thẳng hay chéo đều lên (như trong Packet Tracer)
-        var mdix = (A.type === 'router' && /^GigabitEthernet/.test(aPort)) || (B.type === 'router' && /^GigabitEthernet/.test(bPort));
-        if (cable === 'straight') l.ok = cls(A) !== cls(B) || mdix; else if (cable === 'cross') l.ok = cls(A) === cls(B) || mdix; else l.ok = true;
+        var mdix = (A.type === 'router' && !(A.ports[aPort] || {}).lan && /^GigabitEthernet/.test(aPort)) || (B.type === 'router' && !(B.ports[bPort] || {}).lan && /^GigabitEthernet/.test(bPort));
+        if (cable === 'straight') l.ok = cls(A, aPort) !== cls(B, bPort) || mdix; else if (cable === 'cross') l.ok = cls(A, aPort) === cls(B, bPort) || mdix; else l.ok = true;
         this.links.push(l); this.dirty = true; return { ok: true, link: l };
     };
     P.disconnect = function (id) { this.links = this.links.filter(function (l) { return l.id !== id; }); this.dirty = true; };
     P.portUp = function (d, pn) {
-        var p = d.ports[pn]; if (!p || p.shut) return false; var l = this.link(d.id, pn); if (!l || l.cable === 'console' || !l.ok) return false;
+        var p = d.ports[pn]; if (!p || p.shut) return false; var l = this.link(d.id, pn); if (!l || NO_DATA[l.cable] || !l.ok) return false;
         var peer = this.peerOf(l, d.id, pn), q = this.devs[peer.dev].ports[peer.port]; if (!q || q.shut) return false;
         if (l.cable === 'serial') { var dceEnd = l.dce === 'a' ? l.a : l.b, dp = this.devs[dceEnd.dev].ports[dceEnd.port]; if (!dp.clock) return false; }
         return true;
@@ -433,24 +469,28 @@
     };
 
     // ---------- lưu / nạp ----------
-    var PORT_KEYS = ['bw', 'shut', 'mode', 'vlan', 'allowed', 'native', 'desc', 'ip', 'mask', 'clock', 'aclIn', 'aclOut', 'nat', 'ip6', 'gw6', 'duplex', 'speed', 'routed'];
-    P.snapshot = function (d) { var ports = {}; d.order.forEach(function (pn) { var o = {}; PORT_KEYS.forEach(function (k) { o[k] = d.ports[pn][k]; }); ports[pn] = o; }); return JSON.stringify({ ports: ports, ifs: d.ifs, cfg: d.cfg, name: d.name, gw: d.gw, dns: d.dns, dhcp: d.dhcp }); };
+    var PORT_KEYS = ['bw', 'shut', 'mode', 'vlan', 'allowed', 'native', 'desc', 'ip', 'mask', 'clock', 'aclIn', 'aclOut', 'nat', 'ip6', 'gw6', 'duplex', 'speed', 'routed', 'modeSet'];
+    P.snapshot = function (d) { var ports = {}; d.order.forEach(function (pn) { var o = {}; PORT_KEYS.forEach(function (k) { o[k] = d.ports[pn][k]; }); ports[pn] = o; }); return JSON.stringify({ ports: ports, ifs: d.ifs, cfg: d.cfg, name: d.name, gw: d.gw, dns: d.dns, dns6: d.dns6, dhcp: d.dhcp }); };
     P.restore = function (d, snapStr) {
         this.rt(d); var s = snapStr ? JSON.parse(snapStr) : null;
         if (!s) { d.order.forEach(function (pn) { var p = d.ports[pn]; Object.assign(p, { shut: d.type === 'router', mode: 'access', vlan: 1, allowed: null, native: 1, desc: '', ip: null, mask: null, clock: null, aclIn: null, aclOut: null, nat: null, ip6: null, gw6: null, routed: false }); }); d.ifs = {}; d.cfg = { hostname: MODELS[d.model].base, vlans: { 1: 'default' }, routes: [], rip: null, ospf: null, acls: {}, pools: {}, excluded: [], gw: null, secret: null, lines: {}, banner: null }; d.gw = null; d.dns = null; d.dhcp = false; }
-        else { d.order.forEach(function (pn) { Object.assign(d.ports[pn], s.ports[pn] || {}); }); d.ifs = s.ifs || {}; d.cfg = s.cfg; d.gw = s.gw; d.dns = s.dns; d.dhcp = s.dhcp; }
+        else { d.order.forEach(function (pn) { Object.assign(d.ports[pn], s.ports[pn] || {}); }); d.ifs = s.ifs || {}; d.cfg = s.cfg; d.gw = s.gw; d.dns = s.dns; d.dns6 = s.dns6; d.dhcp = s.dhcp; }
         this.dirty = true;
     };
     P.toJSON = function () {
-        var self = this; return { v: 1, seq: this.seq, count: this.count, lid: this.lid, annots: this.annots, links: this.links, devices: Object.keys(this.devs).map(function (k) { var d = self.devs[k]; return { id: d.id, type: d.type, model: d.model, name: d.name, x: d.x, y: d.y, seq: d.seq, baseMac: d.baseMac, ports: d.ports, order: d.order, ifs: d.ifs, cfg: d.cfg, gw: d.gw, dns: d.dns, dhcp: d.dhcp, svc: d.svc, startup: d.startup }; }) };
+        var self = this; return { v: 1, seq: this.seq, count: this.count, lid: this.lid, annots: this.annots, links: this.links, devices: Object.keys(this.devs).map(function (k) { var d = self.devs[k]; return { id: d.id, type: d.type, model: d.model, name: d.name, x: d.x, y: d.y, seq: d.seq, baseMac: d.baseMac, ports: d.ports, order: d.order, ptRef: d.ptRef, ifs: d.ifs, cfg: d.cfg, gw: d.gw, dns: d.dns, dns6: d.dns6, dhcp: d.dhcp, svc: d.svc, startup: d.startup, prog: d.prog, ptModel: d.ptModel, lang: d.lang, blocks: d.blocks, iotServer: d.iotServer }; }) };
     };
     Net.fromJSON = function (j) {
         var n = new Net(); if (!j || !j.devices) return n; n.seq = j.seq || 0; n.count = j.count || {}; n.lid = j.lid || 0; n.links = j.links || []; n.annots = Object.assign({ notes: [], shapes: [], info: '', checks: [] }, j.annots || {});
-        j.devices.forEach(function (o) { var d = Object.assign({ gw: null, dns: null, dhcp: false, svc: null, startup: null, ifs: {} }, o); n.rt(d); n.devs[d.id] = d; });
+        j.devices.forEach(function (o) { var d = Object.assign({ gw: null, dns: null, dhcp: false, svc: null, startup: null, ifs: {} }, o); n.rt(d); n.devs[d.id] = d;
+            var M = MODELS[d.model]; if (M && d.ports) M.ports.forEach(function (pn) {
+                if (d.ports[pn] || !/^(Coaxial|Phone|USB|D\d|FastEthernet[45]\/0$)/.test(pn)) return;
+                d.ports[pn] = { name: pn, mac: d.baseMac.slice(0, -4) + hex4(d.order.length + 1), shut: d.type === 'router', mode: 'access', vlan: 1, allowed: null, native: 1, desc: '', ip: null, mask: null, clock: null, aclIn: null, aclOut: null, duplex: 'auto', speed: 'auto' }; d.order.push(pn);
+            }); });
         n.dirty = true; return n;
     };
 
     root.CiscoSim = root.CiscoSim || {};
-    Object.assign(root.CiscoSim, { Net: Net, MODELS: MODELS, conPort: conPort, ip2n: ip2n, n2ip: n2ip, validMask: validMask, maskLen: maskLen, lenMask: lenMask, isHost: isHost, isL3: isL3, routing: routing, shortIf: shortIf, BC: BC, ttlOf: ttlOf, sameNet: sameNet });
+    Object.assign(root.CiscoSim, { Net: Net, MODELS: MODELS, conPort: conPort, asyncPort: asyncPort, ip2n: ip2n, n2ip: n2ip, validMask: validMask, maskLen: maskLen, lenMask: lenMask, isHost: isHost, isL3: isL3, routing: routing, shortIf: shortIf, BC: BC, ttlOf: ttlOf, sameNet: sameNet });
     if (typeof module !== 'undefined' && module.exports) module.exports = root.CiscoSim;
 })(typeof window !== 'undefined' ? window : globalThis);

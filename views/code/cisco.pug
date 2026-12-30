@@ -2,6 +2,7 @@ extends ../layout
 
 block content
     link(rel="stylesheet", href="/css/cisco.css")
+    link(rel="stylesheet", href="/css/pka.css?v=16")
     div#ptApp
         //- Thanh tiêu đề (giống cửa sổ Cisco Packet Tracer)
         div.pt-titlebar
@@ -124,13 +125,19 @@ block content
                         tbody#ptPduBody
 
     script#payload(type="application/json")!= payloadJson
-    script(src="/js/cisco/engine.js")
+    script(src="/js/cisco/engine.js?v=16")
     script(src="/js/cisco/ipv6.js")
     script(src="/js/cisco/cli.js")
     script(src="/js/cisco/cli-ios.js")
     script(src="/js/cisco/samples.js")
     script(src="/js/cisco/physical.js")
-    script(src="/js/cisco/ui.js")
+    script(src="/js/cisco/iotPy.js?v=15")
+    script(src="/js/cisco/iot.js?v=15")
+    script(src="/js/cisco/ui.js?v=20")
     script(src="/js/cisco/tools.js")
     script(src="/js/cisco/chrome.js")
     script(src="/js/cisco/cluster.js")
+    script(src="/js/cisco/pka.js?v=16")
+    script(src="/js/cisco/ptGrade.js?v=14")
+    script(src="/js/cisco/ptExport.js?v=20")
+    script(src="/js/cisco/ptActivity.js?v=20")

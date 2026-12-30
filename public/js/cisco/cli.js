@@ -66,7 +66,7 @@
     C('if', 'description *', function (c, a) { each(c, function (i) { i.desc = a.join(' '); }); });
     C('if', 'clock rate X', function (c, a) { var v = NUM(a[0], 1200, 4000000); each(c, function (i) { i.clock = v; }); });
     C('if', 'encapsulation dot1q X', function (c, a) { var v = NUM(a[0], 1, 4094); each(c, function (i) { if (i.kind !== 'sub') throw 'Chỉ dùng trên sub-interface'; i.dot1q = v; }); });
-    C('if', 'switchport mode X', function (c, a) { if (!/^(access|trunk)$/.test(a[0])) throw 'Chỉ hỗ trợ access | trunk'; each(c, function (i) { i.mode = a[0]; }); });
+    C('if', 'switchport mode X', function (c, a) { if (!/^(access|trunk)$/.test(a[0])) throw 'Chỉ hỗ trợ access | trunk'; each(c, function (i) { i.mode = a[0]; i.modeSet = a[0] === 'access'; }); });
     C('if', 'switchport access vlan X', function (c, a) { var v = NUM(a[0], 1, 4094); c.d.cfg.vlans[v] = c.d.cfg.vlans[v] || 'VLAN' + ('000' + v).slice(-4); each(c, function (i) { i.vlan = v; }); });
     var vlist = function (s) { var r = []; s.split(',').forEach(function (p) { var m = p.split('-'); for (var i = NUM(m[0], 1, 4094), e = NUM(m[m.length - 1], 1, 4094); i <= e; i++) r.push(i); }); return r; };
     C('if', 'switchport trunk allowed vlan X', function (c, a) { var v = a[0] === 'all' ? null : vlist(a[0]); each(c, function (i) { i.allowed = v; }); });
@@ -79,7 +79,7 @@
     C('if', 'switchport', function (c) { l3sw(c); each(c, function (i, n) { if (!c.d.ports[n]) throw 'Chỉ dùng trên cổng vật lý'; i.routed = false; i.ip = i.mask = null; i.aclIn = i.aclOut = null; }); c.net.dirty = true; });
     C(CONF, 'ip routing', function (c) { l3sw(c); c.d.cfg.ipRouting = true; c.net.dirty = true; });
     C(CONF, 'no ip routing', function (c) { l3sw(c); c.d.cfg.ipRouting = false; c.net.dirty = true; });
-    C('if', 'no switchport mode', function (c) { each(c, function (i) { i.mode = 'access'; }); });
+    C('if', 'no switchport mode', function (c) { each(c, function (i) { i.mode = 'access'; i.modeSet = false; }); });
     C('if', 'no switchport access vlan', function (c) { each(c, function (i) { i.vlan = 1; }); });
     C('if', 'no ip access-group X X', function (c, a) { each(c, function (i) { i[a[1] === 'in' ? 'aclIn' : 'aclOut'] = null; }); });
     C(CONF, 'vlan X', function (c, a) { if (c.d.type !== 'switch') throw 'Chỉ có trên switch'; c.t.vlan = NUM(a[0], 1, 4094); c.d.cfg.vlans[c.t.vlan] = c.d.cfg.vlans[c.t.vlan] || 'VLAN' + ('000' + c.t.vlan).slice(-4); go(c.t, 'vlan'); });
@@ -94,7 +94,7 @@
     C(CONF, 'router rip', function (c) { onlyRouter(c); c.d.cfg.rip = c.d.cfg.rip || { networks: [], passive: [] }; c.t.proto = c.d.cfg.rip; go(c.t, 'router'); });
     C(CONF, 'router ospf X', function (c, a) { onlyRouter(c); var k = NUM(a[0], 1, 65535); c.d.cfg.ospf = c.d.cfg.ospf || {}; c.t.proto = c.d.cfg.ospf[k] = c.d.cfg.ospf[k] || { networks: [], passive: [] }; go(c.t, 'router'); });
     C('router', 'version X', function () {});
-    C('router', 'no auto-summary', function () {});
+    C('router', 'no auto-summary', function (c) { c.t.proto.noSummary = true; });
     C('router', 'network X', function (c, a) { c.t.proto.networks.push({ ip: IP(a[0]) }); });
     C('router', 'network X X area X', function (c, a) { c.t.proto.networks.push({ ip: IP(a[0]), wc: IP(a[1]), area: a[2] }); });
     C('router', 'passive-interface X', function (c, a) { c.t.proto.passive.push(getIf(c.net, c.d, a[0])); });
@@ -209,7 +209,7 @@
             var i = d.ports[n] || d.ifs[n]; o.push('!', 'interface ' + n);
             if (i.desc) o.push(' description ' + i.desc);
             if (i.dot1q) o.push(' encapsulation dot1Q ' + i.dot1q);
-            if (d.type === 'switch' && d.ports[n] && !i.routed) { if (i.vlan !== 1) o.push(' switchport access vlan ' + i.vlan); if (i.native !== 1) o.push(' switchport trunk native vlan ' + i.native); if (i.allowed) o.push(' switchport trunk allowed vlan ' + i.allowed.join(',')); if (i.mode === 'trunk') o.push(' switchport mode trunk'); }
+            if (d.type === 'switch' && d.ports[n] && !i.routed) { if (i.modeSet && i.mode === 'access') o.push(' switchport mode access'); if (i.vlan !== 1) o.push(' switchport access vlan ' + i.vlan); if (i.native !== 1) o.push(' switchport trunk native vlan ' + i.native); if (i.allowed) o.push(' switchport trunk allowed vlan ' + i.allowed.join(',')); if (i.mode === 'trunk') o.push(' switchport mode trunk'); }
             else { if (i.routed) o.push(' no switchport'); o.push(i.ip ? ' ip address ' + i.ip + ' ' + i.mask : ' no ip address'); }
             if (i.nat) o.push(' ip nat ' + i.nat);
             if (i.ip6) o.push(' ipv6 address ' + S.v6.fmt(i.ip6.a) + '/' + i.ip6.len);
@@ -224,10 +224,10 @@
             if (i.shut) o.push(' shutdown');
         });
         o.push('!');
-        if (g.rip) { o.push('router rip'); g.rip.networks.forEach(function (n) { o.push(' network ' + n.ip); }); g.rip.passive.forEach(function (n) { o.push(' passive-interface ' + n); }); }
+        if (g.rip) { o.push('router rip'); g.rip.networks.forEach(function (n) { o.push(' network ' + n.ip); }); g.rip.passive.forEach(function (n) { o.push(' passive-interface ' + n); }); if (g.rip.noSummary) o.push(' no auto-summary'); }
         Object.keys(g.ospf || {}).forEach(function (k) { o.push('router ospf ' + k); g.ospf[k].networks.forEach(function (n) { o.push(' network ' + n.ip + ' ' + n.wc + ' area ' + n.area); }); g.ospf[k].passive.forEach(function (n) { o.push(' passive-interface ' + n); }); });
         if (g.nat) { Object.keys(g.nat.pools || {}).forEach(function (k) { var p = g.nat.pools[k]; o.push('ip nat pool ' + k + ' ' + p.start + ' ' + p.end + ' netmask ' + p.mask); }); g.nat.list.forEach(function (l) { o.push('ip nat inside source list ' + l.acl + (l.pool ? ' pool ' + l.pool + (l.overload ? ' overload' : '') : ' interface ' + l.iface + ' overload')); }); g.nat.static.forEach(function (s) { o.push('ip nat inside source static ' + s.local + ' ' + s.global); }); }
-        Object.keys(g.eigrp || {}).forEach(function (k) { o.push('router eigrp ' + k); g.eigrp[k].networks.forEach(function (n) { o.push(' network ' + n.ip + (n.wc ? ' ' + n.wc : '')); }); g.eigrp[k].passive.forEach(function (n) { o.push(' passive-interface ' + n); }); });
+        Object.keys(g.eigrp || {}).forEach(function (k) { o.push('router eigrp ' + k); g.eigrp[k].networks.forEach(function (n) { o.push(' network ' + n.ip + (n.wc ? ' ' + n.wc : '')); }); g.eigrp[k].passive.forEach(function (n) { o.push(' passive-interface ' + n); });  if (g.eigrp[k].noSummary) o.push(' no auto-summary'); });
         if (g.v6) { if (g.v6.on) o.push('ipv6 unicast-routing'); g.v6.routes.forEach(function (r) { o.push('ipv6 route ' + S.v6.fmt(r.net) + '/' + r.len + ' ' + (r.nh ? S.v6.fmt(r.nh) : r.iface)); }); }
         if (g.gw) o.push('ip default-gateway ' + g.gw);
         g.routes.forEach(function (r) { o.push('ip route ' + r.net + ' ' + r.mask + ' ' + (r.nh || r.iface) + (r.ad > 1 ? ' ' + r.ad : '')); });

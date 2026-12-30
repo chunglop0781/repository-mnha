@@ -19,3 +19,6 @@ Switch 3560-24PS / 3650-24PS: ip routing, interface vlan, no switchport (routed 
 Thanh cong cu: public/js/cisco/tools.js. Phim tat: Esc chon, N note, I inspect, L/R/E/F ve line/rect/ellipse/freeform, P simple PDU, C complex PDU, Alt+R resize, Delete xoa,
 Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo-redo, Ctrl+C / Ctrl+V, Ctrl+P in, Ctrl+D drawing palette, Ctrl+I / Ctrl+U / Ctrl+T zoom, Ctrl+Shift+F network info, Ctrl+Shift+O PDU list, Ctrl+Shift+V command log, Shift+I nen, Shift+V viewport.
 Ghi chu va hinh ve luu trong annots cua file .net.
+
+## Xem file (2026-12-30)
+Nut "Xem" giai ma .pkt/.pka ngay tren trinh duyet: de bai, day noi, IP, cau hinh (chi doc).

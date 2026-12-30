@@ -139,7 +139,12 @@ exports.edit = wrap(async (req, res) => {
     const lang = langOf(req);
     const dir = store.cleanDir(req.query.dir || '').join('/');
     const file = store.cleanFileName(lang.key, req.query.file);
-    if (lang.key === 'cisco' && /\.(pkt|pka)$/i.test(file)) return exports.ciscoDownload(req, res);
+    if (lang.key === 'cisco' && /\.(pkt|pka)$/i.test(file)) {      // .pkt/.pka mở và lưu thẳng trên chính file đó
+        const url = '/code/cisco/binary?dir=' + encodeURIComponent(dir) + '&file=' + encodeURIComponent(file);
+        const content = JSON.stringify({ v: 1, devices: [], links: [], annots: { activity: { url, direct: true } } });
+        return res.render('code/cisco', { title: file, user: req.user, lang, dir, file, githubUrl: store.githubUrl(uidOf(req), lang.key, dir, file),
+            payloadJson: JSON.stringify({ dir, file, content, direct: true }).replace(/</g, '\\u003c') });
+    }
     let content = await store.readFile(uidOf(req), lang.key, dir, file);
     if (content === null) throw Object.assign(new Error('Không tìm thấy file'), { status: 404 });
     if (lang.key === 'cisco' && /\.net$/i.test(file)) {      // sơ đồ mạng → trang mô phỏng
@@ -342,6 +347,8 @@ exports.compile = wrap(async (req, res) => {      // nút Compile của emu8086:
 
 exports.save = wrap(async (req, res) => {
     const lang = langOf(req);
+    // .pkt/.pka là nhị phân, chỉ ghi qua PUT /cisco/binary (chặn trang cũ còn cache ghi chữ đè lên)
+    if (lang.key === 'cisco' && /\.(pkt|pka)$/i.test(String(req.body.file || '').trim())) throw Object.assign(new Error('Tải lại trang (Ctrl+F5) rồi lưu lại.'), { status: 400 });
     await store.writeFile(uidOf(req), lang.key, req.body.dir || '', req.body.file, req.body.content);
     res.json({ ok: true });
 });
