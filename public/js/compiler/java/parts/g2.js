@@ -79,7 +79,7 @@
     }
     function nameE(n) {
       var v = lookupLocal(n.n); if (v) return { c: v.js, t: v.t, prov: v.prov, cst: v.cv };
-      var r = resolveField(n.n); if (r) { if (r.err) err(r.err, n); return { c: r.code, t: r.f.type || DYN, field: r.f }; }
+      var r = resolveField(n.n); if (r) { if (r.err) err(r.err, n); checkAccess(r.f, 'field', n); return { c: r.code, t: r.f.type || DYN, field: r.f }; }
       if (C[n.n]) return { ref: 'user', cls: C[n.n], c: C[n.n].js, t: T(n.n) };
       if (n.n === 'java' || n.n === 'javax') return { ref: 'pkg', c: '' };
       if (JDK[n.n] || RT_EX[n.n] || STATIC_ONLY[n.n] || (rt0()[n.n] !== undefined)) return { ref: 'jdk', name: n.n, c: '$.' + n.n, t: T(n.n) };
@@ -90,7 +90,7 @@
       var o = ex(n.o);
       if (o.ref === 'pkg') { if (C[n.n]) return { ref: 'user', cls: C[n.n], c: C[n.n].js, t: T(n.n) }; if (JDK[n.n] || RT_EX[n.n]) return { ref: 'jdk', name: n.n, c: '$.' + n.n, t: T(n.n) }; return { ref: 'pkg', c: '' }; }
       if (o.ref === 'user') {
-        var f = findField(o.cls, n.n); if (f && f.static) return { c: staticRef(f) + '.' + f.js, t: f.type || DYN, field: f };
+        var f = findField(o.cls, n.n); if (f && f.static) { checkAccess(f, 'field', n); return { c: staticRef(f) + '.' + f.js, t: f.type || DYN, field: f }; }
         if (C[n.n]) return { ref: 'user', cls: C[n.n], c: C[n.n].js, t: T(n.n) };
         if (n.n === 'length') err('không tìm thấy trường static "length"', n); err('không tìm thấy trường static "' + n.n + '" trong ' + o.cls.name, n);
       }
@@ -104,7 +104,7 @@
       var t = o.t || DYN;
       if (t.d > 0 && n.n === 'length') return { c: o.c + '.length', t: INT };
       var inf = !t.dyn && C[t.n];
-      if (inf) { var f2 = findField(inf, n.n); if (f2) return { c: (f2.static ? staticRef(f2) + '.' : o.c + '.') + f2.js, t: f2.type || DYN, field: f2 }; err('không tìm thấy trường "' + n.n + '" trong ' + t.n, n); }
+      if (inf) { var f2 = findField(inf, n.n); if (f2) checkAccess(f2, 'field', n); if (f2) return { c: (f2.static ? staticRef(f2) + '.' : o.c + '.') + f2.js, t: f2.type || DYN, field: f2 }; err('không tìm thấy trường "' + n.n + '" trong ' + t.n, n); }
       if (t.dyn || t.n === 'Object') return { c: o.c + '._' + n.n, t: DYN };
       err('không tìm thấy trường "' + n.n + '" trong ' + typeName(t), n);
     }
@@ -113,7 +113,7 @@
       if (n.k === 'paren') return lvalue(n.e);
       if (n.k === 'name') {
         var v = lookupLocal(n.n); if (v) return { get: v.js, set: function (x) { return '(' + v.js + ' = ' + x + ')'; }, t: v.t };
-        var r = resolveField(n.n); if (r) { if (r.err) err(r.err, n); return { get: r.code, set: function (x) { return '(' + r.code + ' = ' + x + ')'; }, t: r.f.type || DYN }; }
+        var r = resolveField(n.n); if (r) { if (r.err) err(r.err, n); checkAccess(r.f, 'field', n); return { get: r.code, set: function (x) { return '(' + r.code + ' = ' + x + ')'; }, t: r.f.type || DYN }; }
         err('không tìm thấy biến "' + n.n + '"', n);
       }
       if (n.k === 'field') {
@@ -225,7 +225,7 @@
     function assignE(n) {
       var lv = lvalue(n.l), lt = lv.t;
       var lvv = n.l.k === 'name' ? lookupLocal(n.l.n) : null, trk = lvv && (isStr(lt) || boxed(lt));
-      if (n.op === '=') { var r = ex(n.r, lt); if (trk) { lvv.prov = r.prov || (boxed(lt) ? 'B' + (++uid) : null); lvv.cv = false; } return { c: withPre(lv, lv.set(coerce(r, lt))), t: lt || DYN }; }
+      if (n.op === '=') { var r = ex(n.r, lt); checkAssign(r.t, lt, n.r || n); if (trk) { lvv.prov = r.prov || (boxed(lt) ? 'B' + (++uid) : null); lvv.cv = false; } return { c: withPre(lv, lv.set(coerce(r, lt))), t: lt || DYN }; }
       var bop = n.op.slice(0, -1), rr = ex(n.r), cur = { c: lv.get, t: lt }, res = binop(bop, cur, rr, n), v;
       if (trk) { lvv.prov = (isStr(lt) ? 'F' : 'B') + (++uid); lvv.cv = false; }
       if (isStr(lt)) v = res.c; else if (prim(unbox(lt)) && prim(unbox(res.t))) { v = castPrim(res, unbox(lt)); if (boxed(lt)) v = box({ c: v, t: unbox(lt) }); } else v = box(res);
@@ -234,7 +234,7 @@
     function condE(n, hint) {
       var c = unboxE(ex(n.c)), a = ex(n.a, hint), b = ex(n.b, hint), ta = a.t || DYN, tb = b.t || DYN, t, ca, cb;
       var na = numT(ta), nb = numT(tb);
-      if (na && nb && (prim(ta) || prim(tb)) && !(na.n === 'boolean')) { t = na.n === nb.n ? na : promote(na, nb); ca = coerce(a, t); cb = coerce(b, t); }
+      if (na && nb && ta.n !== 'null' && tb.n !== 'null' && (prim(ta) || prim(tb)) && !(na.n === 'boolean')) { t = na.n === nb.n ? na : promote(na, nb); ca = coerce(a, t); cb = coerce(b, t); }
       else if (na && na.n === 'boolean' && nb && nb.n === 'boolean') { t = BOOL; ca = unboxE(a).c; cb = unboxE(b).c; }
       else { t = isStr(ta) && (isStr(tb) || tb.n === 'null') ? STR : ta.n === 'null' ? (prim(tb) ? T(Ty.BOXOF[tb.n]) : tb) : tb.n === 'null' ? (prim(ta) ? T(Ty.BOXOF[ta.n]) : ta) : (ta.n === tb.n && ta.d === tb.d ? ta : DYN); ca = box(a); cb = box(b); }
       return { c: '(' + c.c + ' ? ' + ca + ' : ' + cb + ')', t: t };

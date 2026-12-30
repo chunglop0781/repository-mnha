@@ -30,14 +30,39 @@
       return lit;
     });
   }
+  function errorCount(n) { return n + (n === 1 ? ' error' : ' errors'); }
+  /* Lỗi ở file liên kết được tô rõ tên file; dòng lỗi vẫn đúng dạng javac. */
+  function linkFail(list, mainPath) {
+    var short = mainPath.split('/').pop();
+    list.forEach(function (e) { if (e.path === mainPath && short !== mainPath) { e.text = e.text.replace(mainPath + ':', short + ':'); e.path = short; } });
+    var files = [];
+    list.forEach(function (e) { if (files.indexOf(e.path) < 0) files.push(e.path); });
+    throw new Error('[LỖI FILE/PACKAGE] ' + files.join(', ') + '\n' + list.map(function (e) { return e.text; }).join('\n') + '\n' + errorCount(list.length));
+  }
+  /* File khác trong cùng thư mục KHÔNG được gọi tới mà bị lỗi: vẫn chạy, nhưng in lỗi của file đó (javac *.java sẽ báo). */
+  function otherFileReports(plan, context) {
+    var used = plan.used.map(function (f) { return f.path; }), out = [];
+    plan.files.forEach(function (f) {
+      if (f.dir !== plan.main.dir || used.indexOf(f.path) >= 0) return;
+      try { translate(f.text, { dir: f.dir, file: f.base + '.java', files: context.files, linkedOnly: true }); }
+      catch (e) { out.push('[LỖI FILE ' + f.path + '] (không được gọi tới nên package vẫn chạy)\n' + String(e.message).replace(/^\[LỖI[^\n]*\n/, '').replace(new RegExp('^' + escRe(f.base) + '\\.java:', 'gm'), f.path + ':')); }
+    });
+    return out;
+  }
   function translate(source, context) {
     if (!root.JavaCompiler || !root.JavaRuntime) throw new Error('Java compiler/runtime chưa được nạp');
-    var text = String(source), warnings = [];
+    var text = String(source), warnings = [], plan = null, segs = null;
+    if (context && context.files && root.JavaLink) {
+      plan = root.JavaLink.plan(text, context);
+      if (plan.errors.length) linkFail(plan.errors, plan.main.path);
+      text = plan.source; segs = plan.segments;
+    }
+    function segOf(line) { if (segs) for (var i = segs.length - 1; i > 0; i--) if (line > segs[i].start) return segs[i]; return null; }
     /* Kiểm tra kiểu javac: gom HẾT lỗi, in dạng Tên.java:dòng: error: ... + dòng code + dấu ^, cuối cùng "N errors". */
     var errs = [], fname = context && context.file ? String(context.file).split('/').pop() : '', lines = text.split('\n');
     function blankOut(t) { return t.replace(/\/\*[\s\S]*?\*\//g, function (m) { return m.replace(/[^\n]/g, ' '); }).replace(/\/\/[^\n]*/g, function (m) { return m.replace(/./g, ' '); }).replace(/"(?:\\.|[^"\\\n])*"/g, function (m) { return m.replace(/./g, ' '); }); }
     function addErr(index, len, msg, src) { var up = src.slice(0, index), ln = up.split('\n').length, col = index - (up.lastIndexOf('\n') + 1); errs.push({ line: ln, msg: msg, col: col }); }
-    function fmt(e) { var code = (lines[e.line - 1] || '').replace(/\r$/, ''); return (fname || 'Main.java') + ':' + e.line + ': error: ' + e.msg + '\n' + code + '\n' + new Array(Math.max(e.col, 0) + 1).join(' ') + '^'; }
+    function fmt(e) { var g = segOf(e.line), n = g ? e.line - g.start : e.line, code = ((g ? g.lines[n - 1] : lines[e.line - 1]) || '').replace(/\r$/, ''); return (g ? g.path : (fname || 'Main.java')) + ':' + n + ': error: ' + e.msg + '\n' + code + '\n' + new Array(Math.max(e.col, 0) + 1).join(' ') + '^'; }
     var sawPkg = false;
     if (context && context.dir !== undefined) {
       var dir = String(context.dir || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''), expected = dir.split('/').filter(Boolean).join('.').replace(/\s+/g, ''), blank = blankOut(text), re = /^[ \t]*package\s+([^;\n]*?)\s*;/gm, pm;
@@ -59,14 +84,18 @@
       var base = al.base, bl = blankOut(code), depth = 0, tre = /[{}]|\bpublic\s+(?:(?:final|abstract|sealed|strictfp|static)\s+)*(class|interface|enum|record)\s+([A-Za-z_$][\w$]*)/g, tm;
       while ((tm = tre.exec(bl))) {
         if (tm[0] === '{') depth++; else if (tm[0] === '}') depth--;
-        else if (depth === 0 && tm[2] !== base) addErr(tm.index + tm[0].lastIndexOf(tm[2]), 0, (tm[1] === 'record' ? 'class' : tm[1]) + ' ' + tm[2] + ' is public, should be declared in a file named ' + tm[2] + '.java', bl);
+        else if (depth === 0 && (!segs || bl.slice(0, tm.index).split('\n').length <= segs[0].count) && tm[2] !== base) addErr(tm.index + tm[0].lastIndexOf(tm[2]), 0, (tm[1] === 'record' ? 'class' : tm[1]) + ' ' + tm[2] + ' is public, should be declared in a file named ' + tm[2] + '.java', bl);
       }
     }
     var r = null;
     try { r = root.JavaCompiler.compile(code); }
     catch (e) { var m = /^Java:\s*dòng\s*(\d+):\s*([\s\S]*)$/.exec(e && e.message || ''); errs.push(m ? { line: +m[1], msg: m[2], col: Math.max(0, ((lines[+m[1] - 1] || '').search(/\S/))) } : { line: 1, msg: (e && e.message) || String(e), col: 0 }); }
     if (errs.length) { errs.sort(function (x, y) { return x.line - y.line; }); throw new Error(errs.map(function (e) { e.msg = restore(e.msg, al.list); return fmt(e); }).join('\n') + '\n' + errs.length + (errs.length === 1 ? ' error' : ' errors')); }
-    return { js: restoreInStrings(r.js, al.list), ts: '', warnings: warnings.concat(r.warnings || []).map(function (w) { return typeof w === 'string' ? restore(w, al.list) : w; }), native: 'java', hasMain: r.hasMain };
+    var js = restoreInStrings(r.js, al.list);
+    // Số dòng trong stack trace lúc chạy: đổi về dòng của file gốc.
+    if (segs && segs.length > 1) js = js.replace(/\$\.line\((\d+)\)/g, function (all, n) { var g = segOf(+n); return g ? '$.line(' + (+n - g.start) + ')' : all; });
+    var reports = plan && !context.linkedOnly ? otherFileReports(plan, context) : [];
+    return { fileReports: reports, linked: plan ? plan.used.slice(1).map(function (f) { return f.path; }) : [], js: js, ts: '', warnings: warnings.concat(r.warnings || []).map(function (w) { return typeof w === 'string' ? restore(w, al.list) : w; }), native: 'java', hasMain: r.hasMain };
   }
   /* Chạy trực tiếp (Node/test): trả về { out, error, js }. */
   function runLocal(source, stdin) {

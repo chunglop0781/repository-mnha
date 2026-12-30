@@ -248,6 +248,8 @@
     var pickWarn = '', srcRun = null, srcSupply = null, srcConsoleIn = [];   // Java/Python: nhập dữ liệu ngay ở khung kết quả (như C++)
     function runSourceJs() {
         if (!P.runnable || !window.SourceJs || (P.contentUrl && bigText === null)) return;
+        if (P.lang === 'java' && !P.online) return loadJavaThenRun();
+        if (P.lang === 'java' && P.javaOnline) return runSourceJsNow(P.javaOnline);
         if (P.lang !== 'sql' || !window.SqlDb || !window.SqlJs) return runSourceJsNow();
         // SQL: khôi phục database từ GitHub (codes/sql-db, CSV) rồi mới chạy; không lấy được thì KHÔNG chạy (tránh ghi đè database bằng bản rỗng)
         termOut.textContent = ''; $('outFiles').innerHTML = ''; setRunning(true); info.textContent = 'Đang khôi phục database từ codes/sql-db...';
@@ -258,6 +260,16 @@
             runSourceJsNow();
         }).catch(function (e) { setRunning(false); info.innerHTML = '<span class="bad">Không khôi phục được database: ' + esc(e.message) + ' — chưa chạy để khỏi mất dữ liệu.</span>'; });
     }
+    // Java: lấy mọi file .java dưới Source Root rồi mới dịch/chạy (như SQL khôi phục database). Thời gian lấy file KHÔNG tính vào thời gian chạy.
+    function loadJavaThenRun() {
+        var base = window.JavaSrcRoot ? JavaSrcRoot.rootFor(P.dir) : '';
+        var cur = window.JavaSrcRoot ? JavaSrcRoot.chosenRel(P.dir) : (P.dir || '');
+        termOut.textContent = ''; $('outFiles').innerHTML = ''; setRunning(true); info.textContent = 'Đang lấy các file .java trong package...';
+        api('GET', '/code/java/siblings?java=1&dir=' + encodeURIComponent(base) + '&cur=' + encodeURIComponent(cur))
+            .then(function (j) { return { files: j.files || [], note: j.truncated ? 'Chỉ nạp được một phần file .java (quá nhiều/quá lớn).' : '' }; })
+            .catch(function (e) { return { files: [], note: 'Không lấy được các file .java khác: ' + e.message }; })
+            .then(runSourceJsNow);
+    }
     // Lỗi xảy ra TRƯỚC khi chạy (lỗi biên dịch, bị chặn tràn bộ nhớ...) cũng phải vào lịch sử như mọi lần chạy khác.
     function saveFailedRun(source, message, consoleText) {
         var el = $('sv'); if (!el) { info.insertAdjacentHTML('beforeend', ' <span id="sv">Đang lưu lịch sử...</span>'); el = $('sv'); }
@@ -265,13 +277,13 @@
             .then(function (x) { var e = $('sv'); if (e) e.textContent = 'Đã lưu: ' + x.saved; loadHistory(); })
             .catch(function (er) { var e = $('sv'); if (e) e.textContent = 'Lưu lịch sử lỗi: ' + er.message; });
     }
-    function runSourceJsNow() {
+    function runSourceJsNow(javaSrc) {
         termOut.textContent = ''; $('outFiles').innerHTML = ''; setRunning(true); info.textContent = 'Đang dịch mã nguồn sang JavaScript và chạy...';
         var source = text(); if (source !== saved) save().catch(function () {});
         var intermediate = null;
         if (P.lang === 'java' || P.lang === 'python') {
-            try { intermediate = SourceJs.compileIntermediate(P.lang, source, { dir: P.lang === 'java' && window.JavaSrcRoot ? JavaSrcRoot.chosenRel(P.dir) : (P.dir || ''), file: P.file || '', strictPackage: P.lang === 'java' && !!window.JavaSrcRoot && JavaSrcRoot.explicit(P.dir) }); }
-            catch (e) { termOut.textContent = e.message; setRunning(false); info.innerHTML = '<span class="bad">Lỗi biên dịch.</span>'; saveFailedRun(source, e.message, e.message); return; }
+            try { intermediate = SourceJs.compileIntermediate(P.lang, source, { dir: javaSrc && javaSrc.dir !== undefined ? javaSrc.dir : P.lang === 'java' && window.JavaSrcRoot ? JavaSrcRoot.chosenRel(P.dir) : (P.dir || ''), file: P.file || '', strictPackage: P.lang === 'java' && !P.online && !!window.JavaSrcRoot && JavaSrcRoot.explicit(P.dir), files: javaSrc ? javaSrc.files : undefined }); }
+            catch (e) { var em = (javaSrc && javaSrc.note ? javaSrc.note + '\n' : '') + e.message; termOut.textContent = em; setRunning(false); info.innerHTML = '<span class="bad">Lỗi biên dịch.</span>'; saveFailedRun(source, em, em); return; }
             var panels = '';
             if (intermediate.warnings && intermediate.warnings.length) panels += '<details open><summary>Cảnh báo tương thích (' + intermediate.warnings.length + ')</summary><pre data-output-warnings></pre></details>';
             $('outFiles').innerHTML = panels;
@@ -285,9 +297,14 @@
                     : 'MySQL Workbench (chế độ cú pháp MySQL trên engine MNHA, không phải MySQL Server thật). Hỗ trợ DELIMITER, stored procedure, function, trigger và khoá ngoại ở mức cơ bản. Database được khôi phục từ GitHub trước khi chạy và lưu lại (CSV) ở codes/sql-db/.')) + '</pre></details>';
         }
         var output = '', sqlTables = [];
+        var reports = ((javaSrc && javaSrc.note) ? [javaSrc.note] : []).concat((intermediate && intermediate.fileReports) || []);
+        if (reports.length) {
+            var head = reports.join('\n\n') + '\n\n----- KẾT QUẢ CHẠY PACKAGE -----\n';
+            var hs = document.createElement('span'); hs.className = 't-err'; hs.textContent = head; termOut.appendChild(hs); output += head;
+        }
         var engine = P.lang === 'sql' && window.SqlEngines ? sqlEngine() : null;
         var runner = engine ? function (o) { window.SqlEngines.run(engine, o); } : window.SourceJs.run;
-        srcConsoleIn = []; inputQueue = []; srcRun = runner({ lang: P.lang, source: source, log: function (t, kind, extra) { output += t; if (extra && extra.sql && extra.sql.length) { extra.sql.forEach(function (rs) { sqlTables.push({ columns: rs.columns, values: rs.values.map(function (r) { return r.map(function (x) { return x == null || typeof x === 'number' ? x : String(x); }); }) }); termOut.appendChild(sqlGrid(rs)); }); return; } var span = document.createElement('span'); if (kind === 'err') span.className = 't-err'; else if (kind === 'in') span.className = 't-in'; span.textContent = t; if (kind === 'in') srcConsoleIn.push(t); termOut.appendChild(span); },
+        srcConsoleIn = []; inputQueue = []; srcRun = runner({ lang: P.lang, source: source, compiled: intermediate, log: function (t, kind, extra) { output += t; if (extra && extra.sql && extra.sql.length) { extra.sql.forEach(function (rs) { sqlTables.push({ columns: rs.columns, values: rs.values.map(function (r) { return r.map(function (x) { return x == null || typeof x === 'number' ? x : String(x); }); }) }); termOut.appendChild(sqlGrid(rs)); }); return; } var span = document.createElement('span'); if (kind === 'err') span.className = 't-err'; else if (kind === 'in') span.className = 't-in'; span.textContent = t; if (kind === 'in') srcConsoleIn.push(t); termOut.appendChild(span); },
             needInput: function (req, supply) {
                 if (inputQueue.length) { var next = inputQueue.shift(); setTimeout(function () { supply(next); }, 0); return; }      // còn dòng đã dán → dùng tiếp, không hỏi lại
                 srcSupply = supply; showInput(true, 'line'); info.textContent = 'Chương trình đang chờ bạn nhập...'; inputBox.focus(); }, done: function (r) {

@@ -482,14 +482,14 @@
       }
       if (d.k === 'enum') d.consts.forEach(function (c) { inf.fields[c.name] = { name: c.name, type: T(d.name), static: true, js: '_' + c.name, owner: inf, enumConst: true, final: true }; });
       d.members.forEach(function (m) {
-        if (m.k === 'field') m.fields.forEach(function (f) { inf.fields[f.name] = { name: f.name, type: rt(f.type, inf.tps), static: !!m.static, init: f.init, js: '_' + f.name, owner: inf, final: !!(m.mods && m.mods.final), node: f }; });
+        if (m.k === 'field') m.fields.forEach(function (f) { inf.fields[f.name] = { name: f.name, type: rt(f.type, inf.tps), static: !!m.static, init: f.init, js: '_' + f.name, owner: inf, final: !!(m.mods && m.mods.final), priv: !!(m.mods && m.mods.private), prot: !!(m.mods && m.mods.protected), pub: !!(m.mods && m.mods.public), node: f }; });
         else if (m.k === 'method') {
           var tps = Object.assign(Object.create(null), inf.tps); (m.tp || []).forEach(function (x) { tps[x] = 1; });
           var ps = mkParams(m.params, tps);
-          (inf.methods[m.name] = inf.methods[m.name] || []).push({ m: m, name: m.name, params: ps, va: !!(ps.length && ps[ps.length - 1].va), ret: rt(m.ret, tps), static: !!m.static, abstract: !!m.abstract, owner: inf, tps: tps, js: m.$js || null });
+          (inf.methods[m.name] = inf.methods[m.name] || []).push({ m: m, name: m.name, params: ps, va: !!(ps.length && ps[ps.length - 1].va), ret: rt(m.ret, tps), static: !!m.static, abstract: !!m.abstract, owner: inf, tps: tps, js: m.$js || null, priv: !!(m.mods && m.mods.private), prot: !!(m.mods && m.mods.protected), pub: !!(m.mods && m.mods.public) });
         } else if (m.k === 'ctor') {
           var ps2 = m.compact ? d.comps.map(function (c) { return { type: rt(c.type, inf.tps), name: c.name }; }) : mkParams(m.params, inf.tps);
-          inf.ctors.push({ m: m, params: ps2, va: !!(ps2.length && ps2[ps2.length - 1].va), owner: inf, idx: inf.ctors.length, tps: inf.tps, compact: !!m.compact });
+          inf.ctors.push({ m: m, params: ps2, va: !!(ps2.length && ps2[ps2.length - 1].va), owner: inf, idx: inf.ctors.length, tps: inf.tps, compact: !!m.compact, priv: !!(m.mods && m.mods.private) });
         } else if (m.k2 === 'nested') reg(m, inf, inf.local);
       });
       if (d.k === 'record' && !inf.ctors.some(function (c) { return !c.compact && c.params.length === d.comps.length; }) && !inf.ctors.some(function (c) { return c.compact; })) inf.ctors.push({ syn: 'canon', params: d.comps.map(function (c) { return { type: rt(c.type, inf.tps), name: c.name }; }), owner: inf, idx: inf.ctors.length, tps: inf.tps });
@@ -572,11 +572,45 @@
       if (b === 'float') return a === 'long' ? '$M.fround($N(' + c + '))' : a === 'int' ? '$M.fround(' + c + ')' : c;
       return c;
     }
+    // javac: thành viên private dùng được ở mọi nơi trong CÙNG lớp ngoài cùng (lớp lồng anh em, lớp cục bộ, lớp ẩn danh).
+    function topCls(c) { while (c && c.outer) c = c.outer; return c; }
+    function accessible(mem) {
+      if (!mem || !mem.priv || !mem.owner || !cx || !cx.cls) return true;
+      var top = topCls(mem.owner);
+      for (var x = cx; x; x = x.parent) if (x.cls && topCls(x.cls) === top) return true;
+      return false;
+    }
+    function checkAccess(mem, kind, node) {
+      if (!accessible(mem)) err((kind === 'method' ? mem.name + '()' : kind === 'ctor' ? mem.owner.name + '()' : mem.name) + ' has private access in ' + mem.owner.name, node);
+    }
+    // Overload: javac bỏ qua ứng viên không truy cập được; chỉ báo private khi không còn ứng viên nào khác khớp.
+    function pickVisible(cands, ats) { return pick(cands.filter(accessible), ats) || pick(cands, ats); }
+    function checkAssign(from, to, node) {
+      if (!from || !to || from.dyn || to.dyn || to.n === 'Object') return;
+      if (from === NUL || from.n === 'null') {
+        if (prim(to)) err('incompatible types: <null> cannot be converted to ' + typeName(to), node);
+        return;
+      }
+      if (from.d !== to.d) {
+        if (!(to.d === 0 && to.n === 'Object')) err('incompatible types: ' + typeName(from) + ' cannot be converted to ' + typeName(to), node);
+        return;
+      }
+      if (to.d > 0) return;
+      if (prim(to) && !prim(from) && !boxed(from)) {
+        if (from.n === 'String' || C[from.n]) err('incompatible types: ' + typeName(from) + ' cannot be converted to ' + typeName(to), node);
+      } else if (to.n === 'boolean' && from.n !== 'boolean' && from.n !== 'Boolean') {
+        if (prim(from) || boxed(from) || from.n === 'String') err('incompatible types: ' + typeName(from) + ' cannot be converted to boolean', node);
+      } else if (to.n === 'String' && prim(from)) {
+        err('incompatible types: ' + typeName(from) + ' cannot be converted to String', node);
+      } else if (C[from.n] && C[to.n] && !isSub(from.n, to.n)) {
+        err('incompatible types: ' + typeName(from) + ' cannot be converted to ' + typeName(to), node);
+      }
+    }
     function coerce(e, to) {
       if (!to) return box(e); var f = e.t || DYN;
       if (to.d > 0) return e.c; if (to.dyn) return box(e);
       if (prim(to)) { if (prim(f) || boxed(f)) { var u = unboxE(e); return widen(u.c, u.t, to); } if (f.dyn || f.n === 'Object' || f.n === 'Number' || f.n === 'Comparable') return widen(e.c, DYN, to); return e.c; }
-      if (boxed(to)) { var p = T(BOXES[to.n]); if (prim(f) || boxed(f)) { var u2 = unboxE(e); return box({ c: widen(u2.c, u2.t, p), t: p }); } return e.c; }
+      if (boxed(to)) { if (boxed(f) && f.n === to.n) return e.c; var p = T(BOXES[to.n]); if (prim(f) || boxed(f)) { var u2 = unboxE(e); return box({ c: widen(u2.c, u2.t, p), t: p }); } return e.c; }
       return box(e);
     }
     function strOf(e) {
@@ -711,7 +745,7 @@
     }
     function nameE(n) {
       var v = lookupLocal(n.n); if (v) return { c: v.js, t: v.t, prov: v.prov, cst: v.cv };
-      var r = resolveField(n.n); if (r) { if (r.err) err(r.err, n); return { c: r.code, t: r.f.type || DYN, field: r.f }; }
+      var r = resolveField(n.n); if (r) { if (r.err) err(r.err, n); checkAccess(r.f, 'field', n); return { c: r.code, t: r.f.type || DYN, field: r.f }; }
       if (C[n.n]) return { ref: 'user', cls: C[n.n], c: C[n.n].js, t: T(n.n) };
       if (n.n === 'java' || n.n === 'javax') return { ref: 'pkg', c: '' };
       if (JDK[n.n] || RT_EX[n.n] || STATIC_ONLY[n.n] || (rt0()[n.n] !== undefined)) return { ref: 'jdk', name: n.n, c: '$.' + n.n, t: T(n.n) };
@@ -722,7 +756,7 @@
       var o = ex(n.o);
       if (o.ref === 'pkg') { if (C[n.n]) return { ref: 'user', cls: C[n.n], c: C[n.n].js, t: T(n.n) }; if (JDK[n.n] || RT_EX[n.n]) return { ref: 'jdk', name: n.n, c: '$.' + n.n, t: T(n.n) }; return { ref: 'pkg', c: '' }; }
       if (o.ref === 'user') {
-        var f = findField(o.cls, n.n); if (f && f.static) return { c: staticRef(f) + '.' + f.js, t: f.type || DYN, field: f };
+        var f = findField(o.cls, n.n); if (f && f.static) { checkAccess(f, 'field', n); return { c: staticRef(f) + '.' + f.js, t: f.type || DYN, field: f }; }
         if (C[n.n]) return { ref: 'user', cls: C[n.n], c: C[n.n].js, t: T(n.n) };
         if (n.n === 'length') err('không tìm thấy trường static "length"', n); err('không tìm thấy trường static "' + n.n + '" trong ' + o.cls.name, n);
       }
@@ -736,7 +770,7 @@
       var t = o.t || DYN;
       if (t.d > 0 && n.n === 'length') return { c: o.c + '.length', t: INT };
       var inf = !t.dyn && C[t.n];
-      if (inf) { var f2 = findField(inf, n.n); if (f2) return { c: (f2.static ? staticRef(f2) + '.' : o.c + '.') + f2.js, t: f2.type || DYN, field: f2 }; err('không tìm thấy trường "' + n.n + '" trong ' + t.n, n); }
+      if (inf) { var f2 = findField(inf, n.n); if (f2) checkAccess(f2, 'field', n); if (f2) return { c: (f2.static ? staticRef(f2) + '.' : o.c + '.') + f2.js, t: f2.type || DYN, field: f2 }; err('không tìm thấy trường "' + n.n + '" trong ' + t.n, n); }
       if (t.dyn || t.n === 'Object') return { c: o.c + '._' + n.n, t: DYN };
       err('không tìm thấy trường "' + n.n + '" trong ' + typeName(t), n);
     }
@@ -745,7 +779,7 @@
       if (n.k === 'paren') return lvalue(n.e);
       if (n.k === 'name') {
         var v = lookupLocal(n.n); if (v) return { get: v.js, set: function (x) { return '(' + v.js + ' = ' + x + ')'; }, t: v.t };
-        var r = resolveField(n.n); if (r) { if (r.err) err(r.err, n); return { get: r.code, set: function (x) { return '(' + r.code + ' = ' + x + ')'; }, t: r.f.type || DYN }; }
+        var r = resolveField(n.n); if (r) { if (r.err) err(r.err, n); checkAccess(r.f, 'field', n); return { get: r.code, set: function (x) { return '(' + r.code + ' = ' + x + ')'; }, t: r.f.type || DYN }; }
         err('không tìm thấy biến "' + n.n + '"', n);
       }
       if (n.k === 'field') {
@@ -857,7 +891,7 @@
     function assignE(n) {
       var lv = lvalue(n.l), lt = lv.t;
       var lvv = n.l.k === 'name' ? lookupLocal(n.l.n) : null, trk = lvv && (isStr(lt) || boxed(lt));
-      if (n.op === '=') { var r = ex(n.r, lt); if (trk) { lvv.prov = r.prov || (boxed(lt) ? 'B' + (++uid) : null); lvv.cv = false; } return { c: withPre(lv, lv.set(coerce(r, lt))), t: lt || DYN }; }
+      if (n.op === '=') { var r = ex(n.r, lt); checkAssign(r.t, lt, n.r || n); if (trk) { lvv.prov = r.prov || (boxed(lt) ? 'B' + (++uid) : null); lvv.cv = false; } return { c: withPre(lv, lv.set(coerce(r, lt))), t: lt || DYN }; }
       var bop = n.op.slice(0, -1), rr = ex(n.r), cur = { c: lv.get, t: lt }, res = binop(bop, cur, rr, n), v;
       if (trk) { lvv.prov = (isStr(lt) ? 'F' : 'B') + (++uid); lvv.cv = false; }
       if (isStr(lt)) v = res.c; else if (prim(unbox(lt)) && prim(unbox(res.t))) { v = castPrim(res, unbox(lt)); if (boxed(lt)) v = box({ c: v, t: unbox(lt) }); } else v = box(res);
@@ -866,7 +900,7 @@
     function condE(n, hint) {
       var c = unboxE(ex(n.c)), a = ex(n.a, hint), b = ex(n.b, hint), ta = a.t || DYN, tb = b.t || DYN, t, ca, cb;
       var na = numT(ta), nb = numT(tb);
-      if (na && nb && (prim(ta) || prim(tb)) && !(na.n === 'boolean')) { t = na.n === nb.n ? na : promote(na, nb); ca = coerce(a, t); cb = coerce(b, t); }
+      if (na && nb && ta.n !== 'null' && tb.n !== 'null' && (prim(ta) || prim(tb)) && !(na.n === 'boolean')) { t = na.n === nb.n ? na : promote(na, nb); ca = coerce(a, t); cb = coerce(b, t); }
       else if (na && na.n === 'boolean' && nb && nb.n === 'boolean') { t = BOOL; ca = unboxE(a).c; cb = unboxE(b).c; }
       else { t = isStr(ta) && (isStr(tb) || tb.n === 'null') ? STR : ta.n === 'null' ? (prim(tb) ? T(Ty.BOXOF[tb.n]) : tb) : tb.n === 'null' ? (prim(ta) ? T(Ty.BOXOF[ta.n]) : ta) : (ta.n === tb.n && ta.d === tb.d ? ta : DYN); ca = box(a); cb = box(b); }
       return { c: '(' + c.c + ' ? ' + ca + ' : ' + cb + ')', t: t };
@@ -935,7 +969,8 @@
     function enumOf() { for (var c = cx.cls; c; c = c.outer) if (c.k === 'enum') return c; return null; }
     function userCall(cls, name, n, recv, staticOnly, recvT) {
       var cands = findMethods(cls, name), items = prepArgs(n.args), ats = items.map(function (i) { return i.t; });
-      var m = pick(cands, ats);
+      var m = pickVisible(cands, ats);
+      if (m) checkAccess(m, 'method', n);
       if (!m) err('không tìm thấy phương thức ' + name + '(' + ats.map(function (t) { return typeName(t || DYN); }).join(', ') + ') trong ' + (cls.name || 'lớp ẩn danh'), n);
       var args = finishArgs(items, m), ret = subst(m.ret, recvT, m.owner), code;
       if (m.static) code = clsCode(m.owner) + '.' + m.js + '(' + args + ')';
@@ -1160,7 +1195,7 @@
     // ───── new / lớp ẩn danh / lambda / method ref ─────
     function pickCtor(inf, ats, n) {
       if (!inf.ctors.length) { if (ats.length) err('lớp ' + inf.name + ' không có constructor nhận ' + ats.length + ' tham số', n); return { idx: 0, params: [], none: true }; }
-      var m = pick(inf.ctors, ats); if (!m) err('không có constructor ' + inf.name + '(' + ats.map(function (t) { return typeName(t || DYN); }).join(', ') + ')', n); return m;
+      var m = pickVisible(inf.ctors, ats); if (m) checkAccess(m, 'ctor', n); if (!m) err('không có constructor ' + inf.name + '(' + ats.map(function (t) { return typeName(t || DYN); }).join(', ') + ')', n); return m;
     }
     function outerRefFor(inf, n) {
       var cls = cx.cls, th = cx.static ? null : 'this', c2 = cx;
@@ -1226,7 +1261,7 @@
         var t = o.t || DYN, inf = !t.dyn && C[t.n], call;
         if (t.n === 'PrintStream' && (m === 'println' || m === 'print')) return L('(x) => ' + o.c + '.' + m + '($.str(x))');
         if (isStr(t)) call = '$.Str.' + m + '($o, ...a)';
-        else if (inf && findMethods(inf, m).length) { var ms = findMethods(inf, m), u = umName(ms, m); call = u.dyn ? '$o["' + m + '$" + a.length](...a)' : '$o.' + u.n + '(...a)'; call = wrapRet(ms[0].ret, call); }
+        else if (inf && findMethods(inf, m).length) { var ms = findMethods(inf, m); if (!ms.some(accessible)) checkAccess(ms[0], 'method', n); var u = umName(ms, m); call = u.dyn ? '$o["' + m + '$" + a.length](...a)' : '$o.' + u.n + '(...a)'; call = wrapRet(ms[0].ret, call); }
         else call = '$o.' + m + '(...a)';
         return L('(($o) => $.L((...a) => ' + call + '))(' + o.c + ')'.replace(/^/, ''));
       }
@@ -1234,6 +1269,7 @@
         var ci = o.cls;
         if (m === 'new') { var cs = ci.ctors.length ? ci.ctors : [{ idx: 0, params: [] }]; var outer = ci.inner ? outerRefFor(ci, n) : ''; return L('(...a) => ' + cs.map(function (c) { return 'a.length === ' + c.params.length + ' ? new ' + ci.js + '(' + outer + ').$c' + c.idx + '(...a)'; }).join(' : ') + ' : null'); }
         var ms2 = findMethods(ci, m); if (!ms2.length) err('không tìm thấy phương thức ' + m + ' trong ' + ci.name, n);
+         if (!ms2.some(accessible)) checkAccess(ms2[0], 'method', n);
         var st = ms2.filter(function (x) { return x.static; });
         if (st.length) { var us = umName(st, m); return L('(...a) => ' + wrapRet(st[0].ret, ci.js + '.' + (us.dyn ? '[\'' + m + '$\' + a.length]' : us.n) + '(...a)').replace(ci.js + '.[', ci.js + '[')); }
         var ui = umName(ms2, m); return L('(o, ...a) => ' + wrapRet(ms2[0].ret, ui.dyn ? 'o["' + m + '$" + (a.length)](...a)' : 'o.' + ui.n + '(...a)'));
@@ -1253,7 +1289,7 @@
     }
     // ───── câu lệnh ─────
     var brk = [], GUARD = 'if (--$.q < 0) $.tick();';
-    function cond(n) { return coerce(ex(n, BOOL), BOOL); }
+    function cond(n) { var ce = ex(n, BOOL); checkAssign(ce.t, BOOL, n); return coerce(ce, BOOL); }
     function lbl(n) { return 'L$' + jsId(n); }
     function sub(s) { pushScope(); var c = stmt(s); popScope(); return c.charAt(0) === '{' && c.charAt(c.length - 1) === '}' && s.k === 'block' ? c : '{ ' + c + ' }'; }
     function loopBody(s, pre) { brk.push('loop'); var c = sub(s); brk.pop(); return '{ ' + GUARD + (pre || '') + ' ' + c + ' }'; }
@@ -1264,7 +1300,7 @@
         if (vt === NUL || vt.n === 'null') vt = DYN;
         var v = declare(d.name, vt);
         if (e && (isStr(vt) || boxed(vt))) { v.prov = e.prov || (boxed(vt) ? 'B' + (++uid) : null); v.cv = !!(n.fin && e.cst && e.prov === 'L'); }
-        return v.js + (e ? ' = ' + (ty ? coerce(e, ty) : (prim(e.t) ? e.c : box(e))) : '');
+        if (e && ty) checkAssign(e.t, ty, d.init || d); return v.js + (e ? ' = ' + (ty ? coerce(e, ty) : (prim(e.t) ? e.c : box(e))) : '');
       }).join(', ');
     }
     function arrElem(t) { return t && t.d > 0 ? compT(t) : null; }
@@ -1313,6 +1349,7 @@
           if (!n.e) return cx.isCtor ? 'return this;' : 'return;';
           var rtp = cx.ret; if (rtp && rtp.n === 'void' && !rtp.d) err('không thể trả giá trị từ phương thức void', n);
           var re = ex(n.e, rtp && rtp !== 'box' ? rtp : undefined);
+          if (rtp && rtp !== 'box') checkAssign(re.t, rtp, n.e || n);
           return 'return ' + (rtp === 'box' || !rtp ? box(re) : coerce(re, rtp)) + ';';
         }
         case 'throw': { var te = ex(n.e); return 'throw ' + te.c + ';'; }

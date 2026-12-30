@@ -1,7 +1,7 @@
     // ───── new / lớp ẩn danh / lambda / method ref ─────
     function pickCtor(inf, ats, n) {
       if (!inf.ctors.length) { if (ats.length) err('lớp ' + inf.name + ' không có constructor nhận ' + ats.length + ' tham số', n); return { idx: 0, params: [], none: true }; }
-      var m = pick(inf.ctors, ats); if (!m) err('không có constructor ' + inf.name + '(' + ats.map(function (t) { return typeName(t || DYN); }).join(', ') + ')', n); return m;
+      var m = pickVisible(inf.ctors, ats); if (m) checkAccess(m, 'ctor', n); if (!m) err('không có constructor ' + inf.name + '(' + ats.map(function (t) { return typeName(t || DYN); }).join(', ') + ')', n); return m;
     }
     function outerRefFor(inf, n) {
       var cls = cx.cls, th = cx.static ? null : 'this', c2 = cx;
@@ -67,7 +67,7 @@
         var t = o.t || DYN, inf = !t.dyn && C[t.n], call;
         if (t.n === 'PrintStream' && (m === 'println' || m === 'print')) return L('(x) => ' + o.c + '.' + m + '($.str(x))');
         if (isStr(t)) call = '$.Str.' + m + '($o, ...a)';
-        else if (inf && findMethods(inf, m).length) { var ms = findMethods(inf, m), u = umName(ms, m); call = u.dyn ? '$o["' + m + '$" + a.length](...a)' : '$o.' + u.n + '(...a)'; call = wrapRet(ms[0].ret, call); }
+        else if (inf && findMethods(inf, m).length) { var ms = findMethods(inf, m); if (!ms.some(accessible)) checkAccess(ms[0], 'method', n); var u = umName(ms, m); call = u.dyn ? '$o["' + m + '$" + a.length](...a)' : '$o.' + u.n + '(...a)'; call = wrapRet(ms[0].ret, call); }
         else call = '$o.' + m + '(...a)';
         return L('(($o) => $.L((...a) => ' + call + '))(' + o.c + ')'.replace(/^/, ''));
       }
@@ -75,6 +75,7 @@
         var ci = o.cls;
         if (m === 'new') { var cs = ci.ctors.length ? ci.ctors : [{ idx: 0, params: [] }]; var outer = ci.inner ? outerRefFor(ci, n) : ''; return L('(...a) => ' + cs.map(function (c) { return 'a.length === ' + c.params.length + ' ? new ' + ci.js + '(' + outer + ').$c' + c.idx + '(...a)'; }).join(' : ') + ' : null'); }
         var ms2 = findMethods(ci, m); if (!ms2.length) err('không tìm thấy phương thức ' + m + ' trong ' + ci.name, n);
+         if (!ms2.some(accessible)) checkAccess(ms2[0], 'method', n);
         var st = ms2.filter(function (x) { return x.static; });
         if (st.length) { var us = umName(st, m); return L('(...a) => ' + wrapRet(st[0].ret, ci.js + '.' + (us.dyn ? '[\'' + m + '$\' + a.length]' : us.n) + '(...a)').replace(ci.js + '.[', ci.js + '[')); }
         var ui = umName(ms2, m); return L('(o, ...a) => ' + wrapRet(ms2[0].ret, ui.dyn ? 'o["' + m + '$" + (a.length)](...a)' : 'o.' + ui.n + '(...a)'));

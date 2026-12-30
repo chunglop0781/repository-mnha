@@ -1,6 +1,6 @@
     // ───── câu lệnh ─────
     var brk = [], GUARD = 'if (--$.q < 0) $.tick();';
-    function cond(n) { return coerce(ex(n, BOOL), BOOL); }
+    function cond(n) { var ce = ex(n, BOOL); checkAssign(ce.t, BOOL, n); return coerce(ce, BOOL); }
     function lbl(n) { return 'L$' + jsId(n); }
     function sub(s) { pushScope(); var c = stmt(s); popScope(); return c.charAt(0) === '{' && c.charAt(c.length - 1) === '}' && s.k === 'block' ? c : '{ ' + c + ' }'; }
     function loopBody(s, pre) { brk.push('loop'); var c = sub(s); brk.pop(); return '{ ' + GUARD + (pre || '') + ' ' + c + ' }'; }
@@ -11,7 +11,7 @@
         if (vt === NUL || vt.n === 'null') vt = DYN;
         var v = declare(d.name, vt);
         if (e && (isStr(vt) || boxed(vt))) { v.prov = e.prov || (boxed(vt) ? 'B' + (++uid) : null); v.cv = !!(n.fin && e.cst && e.prov === 'L'); }
-        return v.js + (e ? ' = ' + (ty ? coerce(e, ty) : (prim(e.t) ? e.c : box(e))) : '');
+        if (e && ty) checkAssign(e.t, ty, d.init || d); return v.js + (e ? ' = ' + (ty ? coerce(e, ty) : (prim(e.t) ? e.c : box(e))) : '');
       }).join(', ');
     }
     function arrElem(t) { return t && t.d > 0 ? compT(t) : null; }
@@ -60,6 +60,7 @@
           if (!n.e) return cx.isCtor ? 'return this;' : 'return;';
           var rtp = cx.ret; if (rtp && rtp.n === 'void' && !rtp.d) err('không thể trả giá trị từ phương thức void', n);
           var re = ex(n.e, rtp && rtp !== 'box' ? rtp : undefined);
+          if (rtp && rtp !== 'box') checkAssign(re.t, rtp, n.e || n);
           return 'return ' + (rtp === 'box' || !rtp ? box(re) : coerce(re, rtp)) + ';';
         }
         case 'throw': { var te = ex(n.e); return 'throw ' + te.c + ';'; }

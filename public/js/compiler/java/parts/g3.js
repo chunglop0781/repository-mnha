@@ -6,7 +6,8 @@
     function enumOf() { for (var c = cx.cls; c; c = c.outer) if (c.k === 'enum') return c; return null; }
     function userCall(cls, name, n, recv, staticOnly, recvT) {
       var cands = findMethods(cls, name), items = prepArgs(n.args), ats = items.map(function (i) { return i.t; });
-      var m = pick(cands, ats);
+      var m = pickVisible(cands, ats);
+      if (m) checkAccess(m, 'method', n);
       if (!m) err('không tìm thấy phương thức ' + name + '(' + ats.map(function (t) { return typeName(t || DYN); }).join(', ') + ') trong ' + (cls.name || 'lớp ẩn danh'), n);
       var args = finishArgs(items, m), ret = subst(m.ret, recvT, m.owner), code;
       if (m.static) code = clsCode(m.owner) + '.' + m.js + '(' + args + ')';

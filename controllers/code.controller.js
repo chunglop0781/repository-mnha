@@ -104,6 +104,25 @@ async function rSiblings(req, lang, dir, file, online) {
     return out;
 }
 
+// Chạy Java: mọi file .java dưới Source Root (thư mục đang chạy được nạp trước). Tối đa 200 file / 2MB.
+async function javaSources(req, lang, base, cur) {
+    const uid = uidOf(req), tree = await store.tree(uid, lang.key, base);
+    const rank = (f) => (f.dir === cur ? 0 : f.dir.startsWith(cur ? cur + '/' : '') ? 1 : 2);
+    const all = tree.files.filter((f) => /\.java$/i.test(f.name)).sort((a, b) => rank(a) - rank(b));
+    const list = all.slice(0, 200), files = [];
+    let size = 0, truncated = tree.truncated || all.length > list.length;
+    for (let i = 0; i < list.length; i += 8) {
+        const part = list.slice(i, i + 8);
+        const contents = await Promise.all(part.map((f) => store.readFile(uid, lang.key, [base, f.dir].filter(Boolean).join('/'), f.name)));
+        contents.forEach((content, k) => {
+            if (content === null) return;
+            if ((size += content.length) > 2 * 1024 * 1024) { truncated = true; return; }
+            files.push({ path: [part[k].dir, part[k].name].filter(Boolean).join('/'), content });
+        });
+    }
+    return { files, truncated };
+}
+
 // Gợi ý code: mã nguồn của các file cùng thư mục (lớp/hàm/bảng khai báo ở file khác). Tổng tối đa 600KB.
 const HINT_EXTS = { java: /\.java$/i, cpp: /\.(h|hpp|hh|hxx)$/i, python: /\.py$/i, sql: /\.sql$/i };
 async function hintSiblings(req, lang, dir, file) {
@@ -120,7 +139,7 @@ async function hintSiblings(req, lang, dir, file) {
 }
 
 // Dựng trang trình soạn (dùng chung cho file của tôi và code xem trên mạng)
-function renderEditor(req, res, { lang, dir, file, content, results, online, githubUrl, shareLabel, folderUrl, dbDir, contentUrl }) {
+function renderEditor(req, res, { lang, dir, file, content, results, online, githubUrl, shareLabel, folderUrl, dbDir, contentUrl, javaOnline }) {
     const runnable = (lang.runExts || [lang.runExt]).some((e) => file.toLowerCase().endsWith('.' + e));
     const cppMode = lang.key === 'cpp' ? CPP_RUN_MODE : null;
     let coep = null, sdkUrl = null;
@@ -131,7 +150,7 @@ function renderEditor(req, res, { lang, dir, file, content, results, online, git
             payloadJson: JSON.stringify({ dir, file, content, online: online || null, siblings, coep }).replace(/</g, '\\u003c') }));
     }
     // Chế độ JS thuần (public/js/cppJs.js) không cần SharedArrayBuffer hay COOP/COEP → chạy ổn định trên Chrome, Safari, Firefox
-    const payload = { lang: lang.key, dir, file, runnable, content, mode: lang.editorMode, results, cppMode, online: online || null, coep, sdkUrl, dbDir, contentUrl };
+    const payload = { lang: lang.key, dir, file, runnable, content, mode: lang.editorMode, results, cppMode, online: online || null, coep, sdkUrl, dbDir, contentUrl, javaOnline };
     res.render('code/editor', { cppMode, coep, sdkUrl, title: file, user: req.user, lang, dir, file, runnable, online: online || null, githubUrl, shareLabel, folderUrl: folderUrl || null, payloadJson: JSON.stringify(payload).replace(/</g, '\\u003c') });
 }
 
@@ -206,6 +225,57 @@ async function cppRunFiles({ uid, lang, dir, file, code, online }) {
 }
 const originOf = (u) => { try { return u ? remoteSource.parseSourceUrl(u).web : undefined; } catch (_) { return undefined; } };
 
+// Java xem trên mạng: lấy các .java cùng thư mục (không cần import) + thư mục của các package được import / gọi tên đầy đủ.
+// → { dir: package của file đang xem, files: [{ path tính từ Source Root, content }], note }
+async function javaOnlineFiles(parsed, content) {
+    const strip = (t) => String(t).replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, ' ');
+    const main = strip(content), pkg = /^[ \t]*package\s+([\w$.\s]+?)\s*;/m.exec(main);
+    const pkgSegs = pkg ? pkg[1].replace(/\s+/g, '').split('.') : [];
+    const dirSegs = parsed.pathSegs.slice(0, -1), cut = dirSegs.length - pkgSegs.length;
+    // Source Root = thư mục của file bỏ phần đuôi trùng package; không khớp thì coi thư mục đang xem là gốc.
+    const matched = cut >= 0 && pkgSegs.every((s, i) => dirSegs[cut + i] === s);
+    const rootSegs = matched ? dirSegs.slice(0, cut) : dirSegs;
+    const dir = pkgSegs.join('/'), files = [], seen = new Set([dir]);
+    const queue = [{ rel: pkgSegs, segs: dirSegs }];
+    const follow = (code) => {
+        for (const m of code.matchAll(/(?<![\w$.])((?:[a-z_$][\w$]*\.)+)(?=[A-Z*])/g)) {
+            const rel = m[1].split('.').filter(Boolean);
+            if (/^(java|javax|jdk|this|super|System)$/.test(rel[0]) || seen.has(rel.join('/')) || seen.size >= 8) continue;
+            seen.add(rel.join('/'));
+            queue.push({ rel, segs: [...rootSegs, ...rel] });
+        }
+    };
+    follow(main);
+    let size = 0, note = '';
+    for (let q = 0; q < queue.length; q++) {
+        const { rel, segs } = queue[q];
+        let names;
+        try {
+            const items = await remoteSource.listFolder({ host: parsed.host, base: parsed.base, ref: parsed.ref, dirSegs: segs });
+            names = items.filter((x) => x.type === 'file' && /\.java$/i.test(x.name) && !(q === 0 && x.name === parsed.last)).map((x) => x.name);
+        } catch (e) {
+            if (e.status !== 404) note = 'Không lấy được đủ các file .java khác: ' + e.message;
+            continue;
+        }
+        const room = 40 - files.length;
+        if (names.length > room) { names = names.slice(0, room); note = 'Chỉ nạp được một phần file .java (quá nhiều/quá lớn).'; }
+        for (let i = 0; i < names.length; i += 8) {
+            const part = names.slice(i, i + 8);
+            const texts = await Promise.all(part.map((n) => remoteSource.fetchText(remoteSource.fromParts(parsed, [...segs, n]))
+                .catch((e) => { note = 'Không tải được ' + n + ': ' + e.message; return null; })));
+            texts.forEach((text, k) => {
+                if (text === null) return;
+                if (size + text.length > 1024 * 1024) { note = 'Chỉ nạp được một phần file .java (quá nhiều/quá lớn).'; return; }
+                size += text.length;
+                files.push({ path: [...rel, part[k]].join('/'), content: text });
+                follow(strip(text));
+            });
+        }
+    }
+    return { dir, files, note };
+}
+exports.javaOnlineFiles = javaOnlineFiles;
+
 exports.online = wrap(async (req, res) => {
     const lang = langOf(req);
     const url = String(req.query.url || '').trim();
@@ -216,7 +286,10 @@ exports.online = wrap(async (req, res) => {
     catch (e) { if (e.status && e.status < 500) return form(e.message, e.status === 404 ? 404 : 400); throw e; }
     // file lớn không nhúng vào trang (Vercel giới hạn 4.5MB): trình duyệt tự tải
     const big = lang.key === 'sql' && Buffer.byteLength(o.content) > 1024 * 1024;
+    const javaOnline = lang.key === 'java' && /\.java$/i.test(o.parsed.last)
+        ? await javaOnlineFiles(o.parsed, o.content).catch((e) => { console.error('[java online]', e.message); return undefined; }) : undefined;
     renderEditor(req, res, {
+        javaOnline,
         dbDir: lang.key === 'sql' ? onlineDbDir(uidOf(req), o.parsed) : undefined,
         contentUrl: big ? (o.parsed.host === 'github' ? o.parsed.raw : '/code/sql/online/raw?url=' + encodeURIComponent(url)) : undefined,
         lang, dir: '', file: o.file, content: big ? '' : o.content, results: [], online: o.parsed.web, githubUrl: o.parsed.web, shareLabel: o.parsed.host === 'gitlab' ? 'Nguồn (GitLab):' : 'Nguồn (GitHub):',
@@ -469,6 +542,7 @@ exports.warmup = wrap(async (req, res) => {      // đánh thức runner (Render
 exports.siblings = wrap(async (req, res) => {     // các .txt cùng thư mục (để trình duyệt nạp vào thư mục ảo khi chạy C++)
     const lang = langOf(req);
     const dir = store.cleanDir(req.query.dir || '').join('/');
+    if (req.query.java && lang.key === 'java') return res.json(await javaSources(req, lang, dir, String(req.query.cur || '')));
     if (req.query.hint) return res.json({ files: await hintSiblings(req, lang, dir, String(req.query.file || '')) });
     res.json({ files: lang.key === 'cpp' ? await store.siblingTextFiles(uidOf(req), lang.key, dir) : [] });
 });

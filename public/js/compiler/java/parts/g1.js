@@ -31,14 +31,14 @@
       }
       if (d.k === 'enum') d.consts.forEach(function (c) { inf.fields[c.name] = { name: c.name, type: T(d.name), static: true, js: '_' + c.name, owner: inf, enumConst: true, final: true }; });
       d.members.forEach(function (m) {
-        if (m.k === 'field') m.fields.forEach(function (f) { inf.fields[f.name] = { name: f.name, type: rt(f.type, inf.tps), static: !!m.static, init: f.init, js: '_' + f.name, owner: inf, final: !!(m.mods && m.mods.final), node: f }; });
+        if (m.k === 'field') m.fields.forEach(function (f) { inf.fields[f.name] = { name: f.name, type: rt(f.type, inf.tps), static: !!m.static, init: f.init, js: '_' + f.name, owner: inf, final: !!(m.mods && m.mods.final), priv: !!(m.mods && m.mods.private), prot: !!(m.mods && m.mods.protected), pub: !!(m.mods && m.mods.public), node: f }; });
         else if (m.k === 'method') {
           var tps = Object.assign(Object.create(null), inf.tps); (m.tp || []).forEach(function (x) { tps[x] = 1; });
           var ps = mkParams(m.params, tps);
-          (inf.methods[m.name] = inf.methods[m.name] || []).push({ m: m, name: m.name, params: ps, va: !!(ps.length && ps[ps.length - 1].va), ret: rt(m.ret, tps), static: !!m.static, abstract: !!m.abstract, owner: inf, tps: tps, js: m.$js || null });
+          (inf.methods[m.name] = inf.methods[m.name] || []).push({ m: m, name: m.name, params: ps, va: !!(ps.length && ps[ps.length - 1].va), ret: rt(m.ret, tps), static: !!m.static, abstract: !!m.abstract, owner: inf, tps: tps, js: m.$js || null, priv: !!(m.mods && m.mods.private), prot: !!(m.mods && m.mods.protected), pub: !!(m.mods && m.mods.public) });
         } else if (m.k === 'ctor') {
           var ps2 = m.compact ? d.comps.map(function (c) { return { type: rt(c.type, inf.tps), name: c.name }; }) : mkParams(m.params, inf.tps);
-          inf.ctors.push({ m: m, params: ps2, va: !!(ps2.length && ps2[ps2.length - 1].va), owner: inf, idx: inf.ctors.length, tps: inf.tps, compact: !!m.compact });
+          inf.ctors.push({ m: m, params: ps2, va: !!(ps2.length && ps2[ps2.length - 1].va), owner: inf, idx: inf.ctors.length, tps: inf.tps, compact: !!m.compact, priv: !!(m.mods && m.mods.private) });
         } else if (m.k2 === 'nested') reg(m, inf, inf.local);
       });
       if (d.k === 'record' && !inf.ctors.some(function (c) { return !c.compact && c.params.length === d.comps.length; }) && !inf.ctors.some(function (c) { return c.compact; })) inf.ctors.push({ syn: 'canon', params: d.comps.map(function (c) { return { type: rt(c.type, inf.tps), name: c.name }; }), owner: inf, idx: inf.ctors.length, tps: inf.tps });
@@ -121,11 +121,45 @@
       if (b === 'float') return a === 'long' ? '$M.fround($N(' + c + '))' : a === 'int' ? '$M.fround(' + c + ')' : c;
       return c;
     }
+    // javac: thành viên private dùng được ở mọi nơi trong CÙNG lớp ngoài cùng (lớp lồng anh em, lớp cục bộ, lớp ẩn danh).
+    function topCls(c) { while (c && c.outer) c = c.outer; return c; }
+    function accessible(mem) {
+      if (!mem || !mem.priv || !mem.owner || !cx || !cx.cls) return true;
+      var top = topCls(mem.owner);
+      for (var x = cx; x; x = x.parent) if (x.cls && topCls(x.cls) === top) return true;
+      return false;
+    }
+    function checkAccess(mem, kind, node) {
+      if (!accessible(mem)) err((kind === 'method' ? mem.name + '()' : kind === 'ctor' ? mem.owner.name + '()' : mem.name) + ' has private access in ' + mem.owner.name, node);
+    }
+    // Overload: javac bỏ qua ứng viên không truy cập được; chỉ báo private khi không còn ứng viên nào khác khớp.
+    function pickVisible(cands, ats) { return pick(cands.filter(accessible), ats) || pick(cands, ats); }
+    function checkAssign(from, to, node) {
+      if (!from || !to || from.dyn || to.dyn || to.n === 'Object') return;
+      if (from === NUL || from.n === 'null') {
+        if (prim(to)) err('incompatible types: <null> cannot be converted to ' + typeName(to), node);
+        return;
+      }
+      if (from.d !== to.d) {
+        if (!(to.d === 0 && to.n === 'Object')) err('incompatible types: ' + typeName(from) + ' cannot be converted to ' + typeName(to), node);
+        return;
+      }
+      if (to.d > 0) return;
+      if (prim(to) && !prim(from) && !boxed(from)) {
+        if (from.n === 'String' || C[from.n]) err('incompatible types: ' + typeName(from) + ' cannot be converted to ' + typeName(to), node);
+      } else if (to.n === 'boolean' && from.n !== 'boolean' && from.n !== 'Boolean') {
+        if (prim(from) || boxed(from) || from.n === 'String') err('incompatible types: ' + typeName(from) + ' cannot be converted to boolean', node);
+      } else if (to.n === 'String' && prim(from)) {
+        err('incompatible types: ' + typeName(from) + ' cannot be converted to String', node);
+      } else if (C[from.n] && C[to.n] && !isSub(from.n, to.n)) {
+        err('incompatible types: ' + typeName(from) + ' cannot be converted to ' + typeName(to), node);
+      }
+    }
     function coerce(e, to) {
       if (!to) return box(e); var f = e.t || DYN;
       if (to.d > 0) return e.c; if (to.dyn) return box(e);
       if (prim(to)) { if (prim(f) || boxed(f)) { var u = unboxE(e); return widen(u.c, u.t, to); } if (f.dyn || f.n === 'Object' || f.n === 'Number' || f.n === 'Comparable') return widen(e.c, DYN, to); return e.c; }
-      if (boxed(to)) { var p = T(BOXES[to.n]); if (prim(f) || boxed(f)) { var u2 = unboxE(e); return box({ c: widen(u2.c, u2.t, p), t: p }); } return e.c; }
+      if (boxed(to)) { if (boxed(f) && f.n === to.n) return e.c; var p = T(BOXES[to.n]); if (prim(f) || boxed(f)) { var u2 = unboxE(e); return box({ c: widen(u2.c, u2.t, p), t: p }); } return e.c; }
       return box(e);
     }
     function strOf(e) {
