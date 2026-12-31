@@ -11,7 +11,10 @@ async function attachUser(req, res, next) {
         if (id) {
             const u = await User.findById(id).lean();
             // tài khoản bị xoá hẳn ở dự án kia (deletedForever) hoặc bị vô hiệu hoá → coi như khách
-            if (u && !u.deletedForever && u.status !== 'disabled') {
+            // mật khẩu đã đổi SAU lần đăng nhập của phiên này → phiên cũ hết hiệu lực (xoá session.user để trang đăng nhập không chuyển vòng)
+            const stale = u && u.passwordChangedAt && new Date(u.passwordChangedAt).getTime() > (req.session.user.pwv || 0);
+            if (stale) delete req.session.user;
+            else if (u && !u.deletedForever && u.status !== 'disabled') {
                 req.user = u;
                 res.locals.user = u;
             }

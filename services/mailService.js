@@ -15,13 +15,15 @@ function get() {
 }
 const configured = () => !!(MAIL_USER && MAIL_PASS);
 
-async function sendOTP(to, code) {
+async function send(to, code, subject) {
     if (!configured()) throw new Error('Chưa cấu hình MAIL_USER / MAIL_PASS');
     await get().sendMail({
         from: MAIL_FROM || `"repository-mnha" <${MAIL_USER}>`, to,
-        subject: `Mã xác minh đăng ký: ${code}`,
+        subject: `${subject}: ${code}`,
         text: `Mã OTP của bạn là ${code}. Mã có hiệu lực 10 phút.`,
         html: `<p>Mã OTP của bạn là <b style="font-size:20px;letter-spacing:3px">${code}</b></p><p>Mã có hiệu lực 10 phút.</p>`
     });
 }
-module.exports = { sendOTP, configured };
+const sendOTP = (to, code) => send(to, code, 'Mã xác minh đăng ký');
+const sendResetOTP = (to, code) => send(to, code, 'Mã đặt lại mật khẩu');
+module.exports = { sendOTP, sendResetOTP, configured };

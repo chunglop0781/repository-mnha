@@ -91,6 +91,12 @@ const userSchema = new mongoose.Schema(
             default: null
         },
 
+        // Mốc đổi mật khẩu gần nhất (đăng xuất các phiên cũ)
+        passwordChangedAt: {
+            type: Date,
+            default: null
+        },
+
         lastLoginAt: {
             type: Date,
             default: null

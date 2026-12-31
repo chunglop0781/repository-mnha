@@ -24,6 +24,7 @@ html(lang="vi")
                         if user.role === 'admin' && !user.userKey
                             a(href="/connect", class="text-indigo-600 hover:underline") Web kết nối
                         span(class="text-gray-600")= user.name
+                        a(href="/auth/change-password", class="text-gray-500 hover:text-indigo-600") Đổi mật khẩu
                         form(method="post", action="/auth/logout")
                             button(type="submit", class="text-gray-500 hover:text-red-600") Đăng xuất
         block content

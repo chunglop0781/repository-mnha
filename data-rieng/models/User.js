@@ -56,6 +56,16 @@ const User = {
         }, 'tạo tài khoản');
         return toDoc(rec, false);
     },
+    /** Chỉ hỗ trợ { $set: {...} } theo _id — đúng phần đổi / đặt lại mật khẩu dùng. */
+    async updateOne(filter = {}, update = {}) {
+        const set = {};
+        for (const [k, v] of Object.entries(update.$set || {})) set[k] = v instanceof Date ? v.toISOString() : v;
+        return getDb().mutate('users', (d) => {
+            const rec = d.users[String(filter._id)];
+            if (rec) Object.assign(rec, set, { updatedAt: new Date().toISOString() });
+            return { matchedCount: rec ? 1 : 0, modifiedCount: rec ? 1 : 0 };
+        }, 'cập nhật tài khoản');
+    },
     /** Dùng cho scripts/seed-admin: tạo admin cố định hoặc đặt lại mật khẩu băm. */
     async upsertAdmin({ passwordHash, name }) {
         const now = new Date().toISOString();
