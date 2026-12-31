@@ -17,6 +17,19 @@ patch('o.addSourceFile("Main.java",t),', '(self.mnhaFiles||[{path:"Main.java",co
 patch('performance.now()-w>Me', 'performance.now()-w>1e12');
 patch('let l=performance.now(),d=o.generateWebAssembly', 'self.postMessage({type:"compiled"});let l=performance.now(),d=o.generateWebAssembly');
 patch('let{stdout:x,stderr:k,runMs:b,error:v}=await mt(g,r,s);', 'self.postMessage({type:"start"});let{stdout:x,stderr:k,runMs:b,error:v}=await mt(g,r,s);self.mnhaFlush();');
+patch('z=(await Te(t+"compiler.wasm")).exports.createCompiler();', 'z=self.mnhaWrap((await Te(t+"compiler.wasm")).exports.createCompiler());');
+patch('self.postMessage({type:"initialized",initMs:performance.now()-r})', 'self.postMessage({type:"initialized",initMs:performance.now()-r}),self.mnhaWarm()');
+patch('stackDeobfuscator:{enabled:!0,', 'stackDeobfuscator:{enabled:!1,');
+// Dùng lại kết quả khi code không đổi + làm nóng trình biên dịch ngay sau khi nạp
+const helper = String.raw`self.mnhaWrap=function(c){var files=[],last=null,hit=false,key='',out=null,used=false;
+ var warm='import java.util.*; public class W { public static void main(String[] a){ var l=new ArrayList<String>(); l.add(String.format("%d",1)); var m=new HashMap<String,Integer>(); m.put("a",1); System.out.println(l.toString()+m+new Scanner(System.in).hasNext()); } }';
+ self.mnhaWarm=function(){setTimeout(function(){if(used)return;try{c.clearSourceFiles();c.addSourceFile('W.java',warm);if(c.compile())c.generateWebAssembly({outputName:'app',mainClass:'W',optimizationLevel:'SIMPLE'});}catch(e){}},300);};
+ return{setSdk:function(a){c.setSdk(a);},setTeaVMClasslib:function(a){c.setTeaVMClasslib(a);},onDiagnostic:function(f){c.onDiagnostic(f);},
+ clearSourceFiles:function(){files=[];used=true;},addSourceFile:function(p,s){files.push([p,s]);},
+ compile:function(){key=JSON.stringify(files);hit=!!last&&last.files===key;if(hit)return true;last=null;c.clearSourceFiles();files.forEach(function(f){c.addSourceFile(f[0],f[1]);});return c.compile();},
+ generateWebAssembly:function(o){if(hit&&last.main===o.mainClass){out=last.out;return true;}out=null;var ok=c.generateWebAssembly(o);if(ok){out=c.getWebAssemblyOutputFile('app.wasm');last=out?{files:key,main:o.mainClass,out:out}:null;}return ok;},
+ getWebAssemblyOutputFile:function(){return out;}};};
+`;
 const pre = `/* Đã vá bởi scripts/vendor-teavm-java.js */
 (function(){var buf=['',''],last=0,line=null,pos=0,eof=false,flag=null,data=null,enc=new TextEncoder();
 function flush(){for(var i=0;i<2;i++)if(buf[i]){postMessage({type:'out',text:buf[i],err:!!i});buf[i]='';}last=performance.now();}
@@ -29,5 +42,5 @@ self.mnhaReset=function(d){buf=['',''];line=null;eof=false;self.mnhaFiles=d.file
 const post = `
 (function(){var h=self.onmessage;self.onmessage=function(e){if(e.data&&e.data.cmd==='run')self.mnhaReset(e.data);return h(e);};})();
 `;
-fs.writeFileSync(path.join(out, 'worker.js'), pre + w + post);
+fs.writeFileSync(path.join(out, 'worker.js'), pre + helper + w + post);
 console.log('OK');

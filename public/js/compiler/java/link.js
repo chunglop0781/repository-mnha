@@ -38,7 +38,7 @@
   }
 
   /* Các file cần để dịch `main`; lỗi liên kết gom vào errors. */
-  function closure(main, files) {
+  function closure(main, files, loose) {
     var used = [main], errors = [], seen = Object.create(null), owner = Object.create(null), pkgSeen = Object.create(null);
     var dirs = Object.create(null); files.concat(main).forEach(function (f) { var p = f.dir.split('/').filter(Boolean); while (p.length) { dirs[p.join('.')] = 1; p.pop(); } });
     // Chỉ mục thư mục → tên file / tên lớp ngoài cùng: dựng 1 lần, tra O(1) thay vì lọc cả danh sách cho từng tên.
@@ -52,9 +52,9 @@
     function inDir(dir, name) { var d = index.get(dir); return d ? d.base.get(name) || d.top.get(name) || null : null; }
     function declares(f, n) { return f.declared.has(n); }
     function add(dep, name, from, index, pkg) {
-      if (owner[name] && owner[name] !== dep.path) { errors.push(diag(from, index, 'chưa hỗ trợ 2 lớp trùng tên "' + name + '" ở 2 package (' + owner[name] + ' và ' + dep.path + ')')); return; }
+      if (!loose && owner[name] && owner[name] !== dep.path) { errors.push(diag(from, index, 'chưa hỗ trợ 2 lớp trùng tên "' + name + '" ở 2 package (' + owner[name] + ' và ' + dep.path + ')')); return; }
       owner[name] = dep.path;
-      if (dep.pkg !== pkg) { errors.push(diag(from, index, 'cannot access ' + name, '  bad source file: ' + dep.path + '\n    file does not contain class ' + (pkg ? pkg + '.' : '') + name + '\n    Please remove or make sure it appears in the correct subdirectory of the sourcepath.')); return; }
+      if (!loose && dep.pkg !== pkg) { errors.push(diag(from, index, 'cannot access ' + name, '  bad source file: ' + dep.path + '\n    file does not contain class ' + (pkg ? pkg + '.' : '') + name + '\n    Please remove or make sure it appears in the correct subdirectory of the sourcepath.')); return; }
       if (seen[dep.path]) return;
       seen[dep.path] = 1; used.push(dep);
     }
@@ -197,5 +197,13 @@
     return { main: main, files: files, used: c.used, errors: errors, source: m.source, segments: m.segments };
   }
 
-  root.JavaLink = { plan: plan };
+  /* Chỉ đường dẫn các file mà file đang chạy dùng tới (trực tiếp/gián tiếp) — cho TeaVM: javac thật tự báo lỗi. */
+  function deps(source, context) {
+    var dir = String(context.dir || '').replace(/^\/+|\/+$/g, ''), file = String(context.file || 'Main.java').split('/').pop();
+    var main = parse((dir ? dir + '/' : '') + file, source);
+    var files = (context.files || []).filter(function (f) { return /\.java$/i.test(f.path) && f.path !== main.path; }).map(function (f) { return parseCached(f.path, f.content); });
+    return closure(main, files, true).used.slice(1).map(function (f) { return f.path; });
+  }
+
+  root.JavaLink = { plan: plan, deps: deps };
 })(typeof window !== 'undefined' ? window : globalThis);

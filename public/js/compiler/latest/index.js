@@ -49,7 +49,7 @@
 
     function loadTea() {
         if (tea) return tea;
-        var w = new Worker(TEAVM + 'worker.js'), t = tea = { w: w };
+        var w = new Worker(TEAVM + 'worker.js?v=2'), t = tea = { w: w };
         t.ready = new Promise(function (ok, no) {
             w.onerror = function (e) { if (tea === t) tea = null; w.terminate(); no(new Error(e.message || 'không nạp được worker')); };
             w.onmessage = function (ev) { if (ev.data.type === 'initialized') ok(); else if (ev.data.type === 'init-error') { if (tea === t) tea = null; w.terminate(); no(new Error(ev.data.error)); } };
@@ -59,11 +59,20 @@
         return t;
     }
 
+    // TeaVM chỉ nhận TÊN file (kèm thư mục → "class X is public, should be declared in a file named X.java").
+    // Trả về danh sách gửi cho trình dịch + hàm đổi tên file trong thông báo lỗi về lại đường dẫn đầy đủ.
+    function flatFiles(files) {
+        var at = Object.create(null);
+        var list = files.map(function (f) { var n = f.path.split('/').pop(); (at[n] = at[n] || []).push(f.path); return { path: n, content: f.content }; });
+        return { list: list, restore: function (text) { return String(text).replace(/^([^\/:\n]+\.java)(?=:\d)/gm, function (m, n) { return at[n] && at[n].length === 1 ? at[n][0] : m; }); } };
+    }
+
     function runTeaVM(opts, javaSrc, fileName) {
         var over = false, timer = null, runMs = 0, startAt = 0, sab = null;
         var src = javaSrc || {}, dir = src.dir || '', entry = javaEntry(opts.source, fileName);
         var own = (dir ? dir + '/' : '') + fileName;
-        var handle = { inputs: [], stop: function () { finish('Đã dừng bởi người dùng.', !!tea); } };
+        var handle = { inputs: [], stop: function () { finish('Đã dừng bởi người dùng.', !!tea); reload(); } };
+        function reload() { if (sab && !tea) loadTea(); }   // worker vừa bị huỷ → nạp + làm nóng lại ngay cho lần chạy sau
         function finish(err, kill) {
             if (over) return; over = true; clearTimeout(timer);
             if (startAt) runMs += Date.now() - startAt;
@@ -72,7 +81,7 @@
         }
         function fail(msg) { opts.log(msg + '\n', 'err'); finish(msg, true); }
         function pause() { clearTimeout(timer); if (startAt) runMs += Date.now() - startAt; startAt = 0; }
-        function resume() { startAt = Date.now(); clearTimeout(timer); timer = setTimeout(function () { opts.log(timeoutText(), 'err'); finish('Quá thời gian chạy.', true); }, Math.max(0, limit() - runMs)); }
+        function resume() { startAt = Date.now(); clearTimeout(timer); timer = setTimeout(function () { opts.log(timeoutText(), 'err'); finish('Quá thời gian chạy.', true); reload(); }, Math.max(0, limit() - runMs)); }
         function send(line) {
             var flag = new Int32Array(sab, 0, 2), n = -1;
             if (line !== null) { var b = new TextEncoder().encode(line + '\n').slice(0, INPUT_MAX); new Uint8Array(sab, 8).set(b); n = b.length; }
@@ -80,7 +89,13 @@
         }
         function start() {
             var files = (src.files || []).filter(function (f) { return f.path !== own && !/(^|\/)\.\.(\/|$)/.test(f.path); });
+            // chỉ dịch file đang chạy + file nó dùng tới (file lỗi ở bài khác không chặn bài này)
+            if (files.length && root.JavaLink && root.JavaLink.deps) {
+                var need = root.JavaLink.deps(opts.source, { dir: dir, file: fileName, files: files });
+                files = files.filter(function (f) { return need.indexOf(f.path) >= 0; });
+            }
             files.push({ path: (dir && src.files ? dir + '/' : '') + entry.file, content: opts.source });
+            var flat = flatFiles(teaFiles(files));
             sab = new SharedArrayBuffer(8 + INPUT_MAX);
             tea.w.onmessage = function (ev) {
                 var d = ev.data; if (over) return;
@@ -95,12 +110,12 @@
                         resume(); send(line);
                     });
                 } else if (d.type === 'result') {
-                    if (d.stderr) opts.log(d.stderr + '\n', 'err');
+                    if (d.stderr) opts.log(flat.restore(d.stderr) + '\n', 'err');
                     finish(d.ok ? null : (d.runMs === undefined ? 'Lỗi biên dịch.' : 'Chương trình kết thúc do lỗi.'));
                 }
             };
             clearTimeout(timer); timer = setTimeout(function () { fail('Biên dịch quá 2 phút.'); }, 120000);
-            tea.w.postMessage({ cmd: 'run', source: opts.source, mainClass: entry.main, files: teaFiles(files), sab: sab });
+            tea.w.postMessage({ cmd: 'run', source: opts.source, mainClass: entry.main, files: flat.list, sab: sab });
         }
         Promise.resolve().then(function () {
             if (over) return;

@@ -18,6 +18,10 @@ const run = async (code, feed) => {
     const bad = 'public class N {\n  void f(){\n    ten = "x";\n    System.out.printn(1);\n    System.out.println(ten);\n  }\n}\n';
     assert.deepStrictEqual(lint.diagnose(bad, { file: 'N.java' }).map((e) => e.line), [3, 4, 5]);
     assert.deepStrictEqual(lint.diagnose('public class N { void f(){ int a = 1; System.out.println(a); } }', { file: 'N.java' }), []);
+    // TeaVM chỉ dịch file liên quan: file lỗi ở thư mục khác không được kéo vào
+    require('../public/js/compiler/java/link.js');
+    assert.deepStrictEqual(globalThis.JavaLink.deps('package b; public class Main { public static void main(String[] a){ new S(); } }',
+        { dir: 'b', file: 'Main.java', files: [{ path: 'b/S.java', content: 'package b; public class S {}' }, { path: 'lt/S.java', content: 'package lt; public class S { loi }' }] }), ['b/S.java']);
     let r = await run('#include <iostream>\nint main(){ long long i=0; while(true){ i++; } }');
     assert.strictEqual(r.status, 'timeout', r.out);
     // thời gian chờ nhập không tính
