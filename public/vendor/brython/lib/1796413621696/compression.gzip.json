@@ -1,0 +1,1 @@
+[".py","import gzip\n__doc__=gzip.__doc__\ndel gzip\n\nfrom gzip import *\n",["gzip"]]

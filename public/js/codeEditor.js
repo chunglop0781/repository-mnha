@@ -37,6 +37,14 @@
     ed.addEventListener('input', function () { lines(); dirty.classList.toggle('hidden', text() === saved); });
     ed.addEventListener('scroll', function () { gutter.scrollTop = ed.scrollTop; });
     // Tab/Shift+Tab, tự đóng ngoặc, Enter giữ độ thụt, Ctrl+/ chú thích — dùng chung mọi ngôn ngữ (public/js/editorKit.js)
+    // Java: báo lỗi ngay khi đang gõ (dấu đỏ cạnh số dòng + gạch chân lượn sóng)
+    if (P.lang === 'java' && !P.online && window.JavaLint) JavaLint.attach(ed, gutter, {
+        text: text, file: P.file,
+        dir: function () { return window.JavaSrcRoot ? JavaSrcRoot.chosenRel(P.dir) : (P.dir || ''); },
+        strict: function () { return !!window.JavaSrcRoot && JavaSrcRoot.explicit(P.dir); },
+        files: function () { return api('GET', '/code/java/siblings?java=1&dir=' + encodeURIComponent(window.JavaSrcRoot ? JavaSrcRoot.rootFor(P.dir) : '') + '&cur=' + encodeURIComponent(window.JavaSrcRoot ? JavaSrcRoot.chosenRel(P.dir) : (P.dir || ''))).then(function (j) { return j.files || []; }); },
+        show: function (m) { $('info').textContent = m; }
+    });
     var kit = window.EditorKit ? EditorKit.attach(ed, { lang: P.lang, file: P.file, readOnly: !!P.online }) : null;
     if ($('btnComment')) {
         if (!kit || !kit.canComment) $('btnComment').classList.add('hidden');
@@ -281,7 +289,9 @@
         termOut.textContent = ''; $('outFiles').innerHTML = ''; setRunning(true); info.textContent = 'Đang dịch mã nguồn sang JavaScript và chạy...';
         var source = text(); if (source !== saved) save().catch(function () {});
         var intermediate = null;
-        if (P.lang === 'java' || P.lang === 'python') {
+        var latestJava = P.lang === 'java' && !P.online && window.LatestCompilers && LatestCompilers.engine() !== 'js';
+        var cpython = P.lang === 'python' && !P.online && window.LatestCompilers && LatestCompilers.pyEngine() === 'pyodide';
+        if (!latestJava && !cpython && (P.lang === 'java' || P.lang === 'python')) {
             try { intermediate = SourceJs.compileIntermediate(P.lang, source, { dir: javaSrc && javaSrc.dir !== undefined ? javaSrc.dir : P.lang === 'java' && window.JavaSrcRoot ? JavaSrcRoot.chosenRel(P.dir) : (P.dir || ''), file: P.file || '', strictPackage: P.lang === 'java' && !P.online && !!window.JavaSrcRoot && JavaSrcRoot.explicit(P.dir), files: javaSrc ? javaSrc.files : undefined }); }
             catch (e) { var em = (javaSrc && javaSrc.note ? javaSrc.note + '\n' : '') + e.message; termOut.textContent = em; setRunning(false); info.innerHTML = '<span class="bad">Lỗi biên dịch.</span>'; saveFailedRun(source, em, em); return; }
             var panels = '';
@@ -303,7 +313,9 @@
             var hs = document.createElement('span'); hs.className = 't-err'; hs.textContent = head; termOut.appendChild(hs); output += head;
         }
         var engine = P.lang === 'sql' && window.SqlEngines ? sqlEngine() : null;
-        var runner = engine ? function (o) { window.SqlEngines.run(engine, o); } : window.SourceJs.run;
+        var runner = engine ? function (o) { window.SqlEngines.run(engine, o); } : latestJava ? function (o) {
+            return LatestCompilers.java(o, javaSrc && javaSrc.files ? { files: javaSrc.files, dir: window.JavaSrcRoot ? JavaSrcRoot.chosenRel(P.dir) : (P.dir || '') } : null, P.file);
+        } : cpython ? function (o) { return LatestCompilers.python(o, P.file); } : window.SourceJs.run;
         srcConsoleIn = []; inputQueue = []; srcRun = runner({ lang: P.lang, source: source, compiled: intermediate, log: function (t, kind, extra) { output += t; if (extra && extra.sql && extra.sql.length) { extra.sql.forEach(function (rs) { sqlTables.push({ columns: rs.columns, values: rs.values.map(function (r) { return r.map(function (x) { return x == null || typeof x === 'number' ? x : String(x); }); }) }); termOut.appendChild(sqlGrid(rs)); }); return; } var span = document.createElement('span'); if (kind === 'err') span.className = 't-err'; else if (kind === 'in') span.className = 't-in'; span.textContent = t; if (kind === 'in') srcConsoleIn.push(t); termOut.appendChild(span); },
             needInput: function (req, supply) {
                 if (inputQueue.length) { var next = inputQueue.shift(); setTimeout(function () { supply(next); }, 0); return; }      // còn dòng đã dán → dùng tiếp, không hỏi lại

@@ -111,8 +111,8 @@ async function javaSources(req, lang, base, cur) {
     const all = tree.files.filter((f) => /\.java$/i.test(f.name)).sort((a, b) => rank(a) - rank(b));
     const list = all.slice(0, 200), files = [];
     let size = 0, truncated = tree.truncated || all.length > list.length;
-    for (let i = 0; i < list.length; i += 8) {
-        const part = list.slice(i, i + 8);
+    for (let i = 0; i < list.length; i += 16) {
+        const part = list.slice(i, i + 16);
         const contents = await Promise.all(part.map((f) => store.readFile(uid, lang.key, [base, f.dir].filter(Boolean).join('/'), f.name)));
         contents.forEach((content, k) => {
             if (content === null) return;
@@ -149,6 +149,9 @@ function renderEditor(req, res, { lang, dir, file, content, results, online, git
         return rSiblings(req, lang, dir, file, online).then((siblings) => res.render('code/rstudio', { title: file, user: req.user, dir, file, online: online || null,
             payloadJson: JSON.stringify({ dir, file, content, online: online || null, siblings, coep }).replace(/</g, '\\u003c') }));
     }
+    // TeaVM (nút "Trình dịch" đặt cookie) cần SharedArrayBuffer
+    if (lang.key === 'java' && runnable && !online && /(^|;\s*)mnha_teavm=1/.test((req.headers && req.headers.cookie) || '')) coep = isolation.apply(req, res);
+    if (lang.key === 'python' && runnable && !online && /(^|;\s*)mnha_pyodide=1/.test((req.headers && req.headers.cookie) || '')) coep = isolation.apply(req, res);
     // Chế độ JS thuần (public/js/cppJs.js) không cần SharedArrayBuffer hay COOP/COEP → chạy ổn định trên Chrome, Safari, Firefox
     const payload = { lang: lang.key, dir, file, runnable, content, mode: lang.editorMode, results, cppMode, online: online || null, coep, sdkUrl, dbDir, contentUrl, javaOnline };
     res.render('code/editor', { cppMode, coep, sdkUrl, title: file, user: req.user, lang, dir, file, runnable, online: online || null, githubUrl, shareLabel, folderUrl: folderUrl || null, payloadJson: JSON.stringify(payload).replace(/</g, '\\u003c') });
@@ -240,7 +243,7 @@ async function javaOnlineFiles(parsed, content) {
     const follow = (code) => {
         for (const m of code.matchAll(/(?<![\w$.])((?:[a-z_$][\w$]*\.)+)(?=[A-Z*])/g)) {
             const rel = m[1].split('.').filter(Boolean);
-            if (/^(java|javax|jdk|this|super|System)$/.test(rel[0]) || seen.has(rel.join('/')) || seen.size >= 8) continue;
+            if (/^(java|javax|jdk|this|super|System)$/.test(rel[0]) || seen.has(rel.join('/')) || seen.size >= 32) continue;
             seen.add(rel.join('/'));
             queue.push({ rel, segs: [...rootSegs, ...rel] });
         }
@@ -257,15 +260,15 @@ async function javaOnlineFiles(parsed, content) {
             if (e.status !== 404) note = 'Không lấy được đủ các file .java khác: ' + e.message;
             continue;
         }
-        const room = 40 - files.length;
+        const room = 200 - files.length;
         if (names.length > room) { names = names.slice(0, room); note = 'Chỉ nạp được một phần file .java (quá nhiều/quá lớn).'; }
-        for (let i = 0; i < names.length; i += 8) {
-            const part = names.slice(i, i + 8);
+        for (let i = 0; i < names.length; i += 16) {
+            const part = names.slice(i, i + 16);
             const texts = await Promise.all(part.map((n) => remoteSource.fetchText(remoteSource.fromParts(parsed, [...segs, n]))
                 .catch((e) => { note = 'Không tải được ' + n + ': ' + e.message; return null; })));
             texts.forEach((text, k) => {
                 if (text === null) return;
-                if (size + text.length > 1024 * 1024) { note = 'Chỉ nạp được một phần file .java (quá nhiều/quá lớn).'; return; }
+                if (size + text.length > 2 * 1024 * 1024) { note = 'Chỉ nạp được một phần file .java (quá nhiều/quá lớn).'; return; }
                 size += text.length;
                 files.push({ path: [...rel, part[k]].join('/'), content: text });
                 follow(strip(text));

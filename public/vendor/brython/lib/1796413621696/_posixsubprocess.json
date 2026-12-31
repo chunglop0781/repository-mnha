@@ -1,0 +1,1 @@
+[".js","(function($B) {\n\n    $B.addToImported(\n        '_posixsubprocess',\n        {\n           cloexec_pipe: function() {},   // fixme\n           fork_exec: function() {}\n        }\n    )\n})(__BRYTHON__)\n"]

@@ -1,0 +1,1 @@
+[".py","\n\n\nclass PickleBuffer:\n ''\n \n def __init__(self,buffer):\n  self._view=memoryview(buffer)\n  \n def raw(self):\n  if self._view is None:\n   raise ValueError(\"operation forbidden on released \"\n   \"PickleBuffer object\")\n  return self._view\n  \n def release(self):\n  self._view=None\n",[]]

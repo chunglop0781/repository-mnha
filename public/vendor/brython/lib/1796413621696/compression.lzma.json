@@ -1,0 +1,1 @@
+[".py","import lzma\n__doc__=lzma.__doc__\ndel lzma\n\nfrom lzma import *\n",["lzma"]]

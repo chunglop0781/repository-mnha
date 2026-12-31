@@ -1,0 +1,1 @@
+[".py","\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\ntry:\n import _curses\nexcept ImportError:\n try:\n  import curses as _curses\n except ImportError:\n  from. import _minimal_curses as _curses\n  \nsetupterm=_curses.setupterm\ntigetstr=_curses.tigetstr\ntparm=_curses.tparm\nerror=_curses.error\n",["_curses","_pyrepl","_pyrepl._minimal_curses","curses"]]

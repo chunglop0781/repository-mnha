@@ -1,0 +1,1 @@
+[".py","''\n\n\n\n\n\n\n\n\n\n\n\nimport json.tool\n\n\nif __name__ =='__main__':\n try:\n  json.tool.main()\n except BrokenPipeError as exc:\n  raise SystemExit(exc.errno)\n",["json.tool"]]

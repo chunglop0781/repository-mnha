@@ -1347,7 +1347,7 @@
         var stdinPos = 0;
         var stdinWaiters = [];
         var stopped = false;
-        var steps = 0, waitMs = 0;
+        var steps = 0, waitMs = 0, waitAt = 0;
         var startedAt = Date.now();
         var stdoutFile = null; // freopen(..., stdout)
         var fixedFmt = false;
@@ -1438,9 +1438,9 @@
         async function ensureInput() {
             while (stdinPos >= stdinBuf.length && !inputClosed) {
                 checkStop();
-                var w0 = Date.now();
+                var w0 = waitAt = Date.now();
                 await new Promise(function (r) { stdinWaiters.push(r); });
-                waitMs += Date.now() - w0;          // thời gian chờ người dùng gõ — trừ ra khi tính tốc độ chạy
+                waitAt = 0; waitMs += Date.now() - w0;          // thời gian chờ người dùng gõ — trừ ra khi tính tốc độ chạy
             }
         }
 
@@ -4364,6 +4364,7 @@
             endInput: function () { inputClosed = true; while (stdinWaiters.length) stdinWaiters.shift()(); },
             collectOutFiles: collectOutFiles,
             startedAt: function () { return startedAt; },
+            activeMs: function () { return startedAt ? (waitAt || Date.now()) - startedAt - waitMs : 0; },   // thời gian chạy, không tính chờ nhập
             stats: function () {        // số đo của lần chạy: tổng thời gian, thời gian chạy thật (không tính chờ nhập), số bước thực thi
                 var total = Date.now() - startedAt, run = Math.max(0, total - waitMs);
                 return { durationMs: total, runMs: run, waitMs: waitMs, steps: steps, usPerStep: steps ? Math.round(run * 1000 / steps * 100) / 100 : null };
@@ -4397,10 +4398,17 @@
         var doneResolve;
         var promise = new Promise(function (r) { doneResolve = r; });
         var finished = false;
-        function finish(res) { if (finished) return; finished = true; try { var st = rt.stats(); for (var k in st) res[k] = st[k]; } catch (e) { } doneResolve(res); }
+        function finish(res) { if (finished) return; finished = true; clearInterval(guard); try { var st = rt.stats(); for (var k in st) res[k] = st[k]; } catch (e) { } doneResolve(res); }
         // ctx: dữ liệu để in lỗi kiểu g++ (tên file, dòng code gốc, bản đồ dòng sau #include)
         var ctx = { fileName: String(opts.fileName || 'main.cpp').split(/[\\/]/).pop() || 'main.cpp', srcLines: String(opts.code || '').split('\n'), fileMap: {}, lineMap: [], prepLines: [], lastFn: null };
         function nl() { if (lastCh !== '\n') opts.onOut('\n', 'err'); }
+        // Ngắt sau 60 giây chạy, giống Java
+        var LIMIT = root.JAVA_TIME_LIMIT_MS || 60000;
+        var guard = setInterval(function () {
+            if (rt.activeMs() < LIMIT) return;
+            rt.stop(); nl(); opts.onOut('TimeoutError: chương trình chạy quá ' + LIMIT / 1000 + ' giây (vòng lặp vô hạn?)\n', 'err');
+            finish({ status: 'timeout', exitCode: null, files: rt.collectOutFiles(), error: 'Quá thời gian chạy.' });
+        }, Math.min(250, LIMIT));
 
         (async function () {
             await Promise.resolve();

@@ -31,3 +31,6 @@ Repo có 2 cách chạy: bản chính (`node server.js`, tài khoản ở MongoD
 - Thêm ngôn ngữ mới (hoặc sửa màu) → **tìm trên mạng** theme và grammar chính thức của VS Code (`github.com/microsoft/vscode`: `extensions/theme-defaults/themes/`, `extensions/<ngôn ngữ>/syntaxes/`) rồi tô màu y chang. Không đoán theo trí nhớ.
 - Theme đổi theo phiên bản VS Code: nếu tệp tải về khác ảnh chụp của chủ repo thì theo ảnh chụp.
 - Code: `public/js/vsTextmate.js` (engine VS Code), `scripts/vendor-vscode.js` (tải theme + grammar vào `public/vendor/vscode/`). Ngôn ngữ mới: thêm vào hai file này, chạy script. Test: `node test/run.js vs-textmate`.
+
+Thêm ngôn ngữ / trình dịch mới hoặc test mới: đọc và ghi tiếp vào `docs/THEM-NGON-NGU.md`.
+**Java: luôn báo lỗi ngay khi đang gõ** (giữ số dòng + dấu đỏ ở lề + gạch lượn sóng, `public/js/javaLint.js`) — không được bỏ.

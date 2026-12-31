@@ -92,6 +92,7 @@
   function compileIntermediate(lang, source) {
     var result;
     if (lang === 'java' && root.JavaJs) result = root.JavaJs.translate(source, arguments[2] || {});
+    else if (lang === 'python' && root.PyBrython && root.document && root.PyBrython.handles(source)) return { js: '', ts: '', warnings: [], native: 'brython' };
     else if (lang === 'python' && root.PythonJs) { result = root.PythonJs.translate(source); return result; }
     else {
       result = { js: lang === 'python' ? pyToJs(source) : javaToJs(source), ts: '' };
@@ -153,6 +154,7 @@
     function done(ok,err){opts.done({ok:ok,error:err||null,durationMs:opts.durationMs!=null?opts.durationMs:performance.now()-start});}
     if(lang==='sql') { runSql(src, log, function (r) { done(r.ok, r.error); }); return; }
     var result, js; try { result = opts.compiled || compileIntermediate(lang, src); js = result.compiled ? result.compiled.js : result.js; } catch(e){log(e.message+'\n','err');done(false,e.message);return;}
+    if (result && result.native === 'brython') return root.PyBrython.run(opts, log, done);
     if (result && (result.native === 'java' || result.native === 'python')) return nativeRun(result.native, js, opts, log, done, result.async);
     js='let __mnhaSteps=0;const __mnhaMem=()=>{try{const p=performance.memory;return !!(p&&p.jsHeapSizeLimit&&p.usedJSHeapSize>p.jsHeapSizeLimit*0.8)}catch(e){return false}};\n'+js.replace(/\b(for|while)\s*\([^{}]*\)\s*\{/g, function(m){return m+' if (++__mnhaSteps > 1000000) throw new Error(\"Vuot qua 1.000.000 buoc lap\"); if ((__mnhaSteps&0x3fff)===0&&__mnhaMem()) throw new Error(\"TRAN BO NHO — bo nho tang qua muc, da dung chay code\");';});
     var frame=document.createElement('iframe'); frame.setAttribute('sandbox','allow-scripts allow-modals'); frame.style.display='none'; document.body.appendChild(frame);

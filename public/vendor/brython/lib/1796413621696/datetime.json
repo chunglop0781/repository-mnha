@@ -1,0 +1,1 @@
+[".py","''\n\n\n\n\n\ntry:\n from _datetime import *\nexcept ImportError:\n from _pydatetime import *\n \n__all__=(\"date\",\"datetime\",\"time\",\"timedelta\",\"timezone\",\"tzinfo\",\n\"MINYEAR\",\"MAXYEAR\",\"UTC\")\n",["_datetime","_pydatetime"]]

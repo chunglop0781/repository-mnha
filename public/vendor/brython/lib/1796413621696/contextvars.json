@@ -1,0 +1,1 @@
+[".py","import _collections_abc\nfrom _contextvars import Context,ContextVar,Token,copy_context\n\n\n__all__=('Context','ContextVar','Token','copy_context')\n\n\n_collections_abc.Mapping.register(Context)\n",["_collections_abc","_contextvars"]]

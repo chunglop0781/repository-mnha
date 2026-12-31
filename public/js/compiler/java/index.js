@@ -49,7 +49,15 @@
     });
     return out;
   }
+  var last = null;   // lần dịch gần nhất: code và các file không đổi → chạy lại không dịch lại
   function translate(source, context) {
+    if (!context || !context.files || context.linkedOnly) return translateNow(source, context);
+    var key = [String(source), context.dir, context.file, !!context.strictPackage];
+    context.files.forEach(function (f) { key.push(f.path, f.content); });
+    if (!last || last.key.length !== key.length || !key.every(function (v, i) { return v === last.key[i]; })) last = { key: key, result: translateNow(source, context) };
+    var r = Object.assign({}, last.result); r.warnings = r.warnings.slice(); return r;
+  }
+  function translateNow(source, context) {
     if (!root.JavaCompiler || !root.JavaRuntime) throw new Error('Java compiler/runtime chưa được nạp');
     var text = String(source), warnings = [], plan = null, segs = null;
     if (context && context.files && root.JavaLink) {

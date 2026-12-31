@@ -134,7 +134,8 @@
     function visitInit(i) {
       if (done[i.js]) return; done[i.js] = 1; var code = initCode[i.js] || '';
       if (lazyCls(i)) { var sp0 = sup(i), trig = sp0 && lazyCls(sp0) ? sp0.js + '.$ci(); ' : ''; lazyOut.push(constInits(i)); lazyOut.push(i.js + '.$ci = function () { ' + i.js + '.$ci = function () {}; ' + trig + '\n' + code + '\n};'); return; }
-      MEM.forEach(function (o) { if (o !== i && new RegExp('(^|[^\\w$.])' + o.js.replace(/\$/g, '\\$') + '(?![\\w$])').test(code)) visitInit(o); });
+      var used = new Set(code.match(/(?<![\p{L}\p{N}_$.])[\p{L}\p{N}_$]+/gu));   // quét code 1 lần, không tạo regex cho từng cặp lớp
+      MEM.forEach(function (o) { if (o !== i && used.has(o.js)) visitInit(o); });
       if (code) initOut.push(code);
     }
     initOrder.forEach(visitInit);

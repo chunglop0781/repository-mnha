@@ -1,7 +1,8 @@
 /* Java → JavaScript compiler (lexer + parser + codegen có kiểu tĩnh). Chạy cùng JavaRuntime. */
 (function (root) {
   'use strict';
-  function JErr(msg, line) { var e = new Error('Java: ' + (line ? 'dòng ' + line + ': ' : '') + msg); e.javaLine = line; return e; }
+  function JErr(msg, line) { var keep = Error.stackTraceLimit; Error.stackTraceLimit = 0;   // lỗi dùng để thử cách đọc khác → không cần stack (tốn thời gian)
+    var e = new Error('Java: ' + (line ? 'dòng ' + line + ': ' : '') + msg); Error.stackTraceLimit = keep; e.javaLine = line; return e; }
   // ───────── Lexer ─────────
   var KW = Object.create(null); ('abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null').split(' ').forEach(function (k) { KW[k] = 1; });
   var OPS = ['>>>=', '<<=', '>>=', '...', '->', '::', '++', '--', '&&', '||', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<'];
@@ -1586,7 +1587,8 @@
     function visitInit(i) {
       if (done[i.js]) return; done[i.js] = 1; var code = initCode[i.js] || '';
       if (lazyCls(i)) { var sp0 = sup(i), trig = sp0 && lazyCls(sp0) ? sp0.js + '.$ci(); ' : ''; lazyOut.push(constInits(i)); lazyOut.push(i.js + '.$ci = function () { ' + i.js + '.$ci = function () {}; ' + trig + '\n' + code + '\n};'); return; }
-      MEM.forEach(function (o) { if (o !== i && new RegExp('(^|[^\\w$.])' + o.js.replace(/\$/g, '\\$') + '(?![\\w$])').test(code)) visitInit(o); });
+      var used = new Set(code.match(/(?<![\p{L}\p{N}_$.])[\p{L}\p{N}_$]+/gu));   // quét code 1 lần, không tạo regex cho từng cặp lớp
+      MEM.forEach(function (o) { if (o !== i && used.has(o.js)) visitInit(o); });
       if (code) initOut.push(code);
     }
     initOrder.forEach(visitInit);

@@ -84,7 +84,7 @@
                 else if (m.t === 'res') { var c = waits[m.rid]; delete waits[m.rid]; if (c && c.onDone) await c.onDone(m.status, m.data); }
                 else if (m.t === 'run') {
                     ip = m.ip;
-                    if (m.lang === 'py') return await pyRun(m, m.lib, function (s) { send({ t: 'log', s: String(s) }); });
+                    if (m.lang === 'py') return pyRun(m, function (s) { send({ t: 'log', s: String(s) }); });
                     var code = m.code.replace(/\bfunction\b/g, 'async function').replace(/\bdelay\s*\(/g, 'await __d(');
                     var names = (m.code.match(/\bfunction\s+[\w$]+/g) || []).map(function (s) { return s.split(/\s+/)[1]; });
                     names.forEach(function (n) { if (n !== 'setup' && n !== 'loop') code = code.replace(new RegExp('(^|[^\\w$.])(' + n.replace(/\$/g, '\\$') + '\\s*\\()', 'g'), function (all, pre, call, at) { return /function\s*$/.test(code.slice(0, at + pre.length)) ? all : pre + 'await ' + call; }); });
@@ -131,6 +131,9 @@
         if (!frame || e.source !== frame.contentWindow) return;
         var m = e.data, net = getNet(), d = net.devs[m.id], r = runs[m.id];
         if (!r) return; if (!d) return stop(m.id);
+        if (m.t === 'needfull') {       // module chưa nạp (import động) → khởi động lại bo với đủ thư viện
+            if (r.full) return; var view = r.view; stop(d.id); run(d, true); runs[d.id].view = view; if (view) view.textContent = ''; return;
+        }
         if (m.t === 'log') { r.log = (r.log + m.s).slice(-4000); if (r.view) r.view.textContent = r.log; }
         else if (m.t === 'out') write(net, d, m.slot, m.v);
         else if (m.t === 'usb' || m.t === 'pt') {
@@ -230,11 +233,20 @@
         s.onerror = function () { holder.textContent = 'Không tải được Blockly (cần mạng).'; s.remove(); }; document.head.append(s);
     }
     var codeOf = function (d) { return d.prog != null ? d.prog : d.lang === 'py' ? root.CiscoPy.sample : SAMPLE; };
-    function run(d) {
+    function run(d, full) {
         var r = runs[d.id] = { log: runs[d.id] ? runs[d.id].log : '' }, m = { t: 'run', id: d.id, ip: ipOf(d), lang: d.lang, code: codeOf(d) };
         if (d.lang !== 'py') return post(m);
-        root.CiscoPy.load().then(function (src) { if (runs[d.id] !== r) return; m.skulpt = src; m.lib = root.CiscoPy.lib; post(m); },
-            function () { r.log = 'Không tải được trình chạy Python.\n'; if (r.view) r.view.textContent = r.log; });
+        m.lib = root.CiscoPy.lib();
+        r.full = full === true;
+        var P = root.PyBrython;
+        P.assets().then(function (a) {
+            var list = r.full ? [] : P.closure(a, P.imports(m.lib).concat(P.imports(m.code)));
+            return Promise.all([P.load(a, list), r.full ? fetch('/vendor/brython/brython_stdlib.js').then(function (x) { if (!x.ok) throw new Error('HTTP ' + x.status); return x.text(); }) : null]).then(function (got) {
+                if (runs[d.id] !== r) return;      // đã dừng / chạy lại trong lúc tải
+                m.py = { brython: a.brython, core: a.coreText, names: a.names, mods: got[0], stdlib: got[1] };
+                post(m);
+            });
+        }).catch(function (e) { r.log += 'Không tải được trình Python: ' + e.message + '\n'; if (r.view) r.view.textContent = r.log; });
     }
     function stop(id) { if (runs[id]) { runs[id].view = null; delete runs[id]; post({ t: 'stop', id: id }); } }
 

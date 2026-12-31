@@ -8,16 +8,26 @@
     return String(t).replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, function (m) { return m.replace(/[^\n]/g, ' '); });
   }
   function all(re, t) { var m, out = []; while ((m = re.exec(t))) out.push(m); return out; }
+  var parsed = new Map();   // path → kết quả phân tích; dùng lại khi nội dung file không đổi (gõ 1 file không quét lại 99 file kia)
+  function parseCached(path, content) {
+    var hit = parsed.get(path);
+    if (hit && hit.raw === content) return hit.file;
+    var file = parse(path, content);
+    if (parsed.size > 1000) parsed.clear();
+    parsed.set(path, { raw: content, file: file });
+    return file;
+  }
   function parse(path, content) {
     var text = String(content).replace(/\r/g, ''), b = blank(text), depth = 0, top = [];
     all(/[{}]|\b(class|interface|enum|record)\s+([\p{L}_$][\p{L}\p{N}_$]*)/gu, b).forEach(function (m) {
       if (m[0] === '{') depth++; else if (m[0] === '}') depth--;
       else if (depth === 0) top.push({ name: m[2], isPublic: /\bpublic\s+(?:(?:final|abstract|sealed|static|strictfp)\s+)*@?$/.test(b.slice(0, m.index)) });
     });
+    var declared = new Set(all(/\b(?:class|interface|enum|record)\s+([\p{L}_$][\p{L}\p{N}_$]*)/gu, b).map(function (m) { return m[1]; }));
     var slash = path.lastIndexOf('/'), pk = /^[ \t]*package\s+([^;]+?)\s*;/m.exec(b);
     return {
       path: path, dir: slash < 0 ? '' : path.slice(0, slash), base: path.slice(slash + 1).replace(/\.java$/i, ''),
-      text: text, blank: b, top: top, pkg: pk ? pk[1].replace(/\s+/g, '') : '',
+      text: text, blank: b, top: top, declared: declared, pkg: pk ? pk[1].replace(/\s+/g, '') : '',
       imports: all(/^[ \t]*import\s+(static\s+)?([\p{L}\p{N}_$.\s]+?)(\.\*)?\s*;/gmu, b).map(function (m) { return { name: m[2].replace(/\s+/g, ''), star: !!m[3], stat: !!m[1], index: m.index + m[0].indexOf(m[2]) }; })
     };
   }
@@ -31,11 +41,16 @@
   function closure(main, files) {
     var used = [main], errors = [], seen = Object.create(null), owner = Object.create(null), pkgSeen = Object.create(null);
     var dirs = Object.create(null); files.concat(main).forEach(function (f) { var p = f.dir.split('/').filter(Boolean); while (p.length) { dirs[p.join('.')] = 1; p.pop(); } });
-    function inDir(dir, name) {
-      var list = files.filter(function (f) { return f.dir === dir && f.path !== main.path; });
-      return list.filter(function (f) { return f.base === name; })[0] || list.filter(function (f) { return f.top.some(function (t) { return t.name === name; }); })[0] || null;
-    }
-    function declares(f, n) { return f.top.some(function (t) { return t.name === n; }) || new RegExp('\\b(?:class|interface|enum|record)\\s+' + n.replace(/\$/g, '\\$') + '(?![\\w$])').test(f.blank); }
+    // Chỉ mục thư mục → tên file / tên lớp ngoài cùng: dựng 1 lần, tra O(1) thay vì lọc cả danh sách cho từng tên.
+    var index = new Map();
+    files.forEach(function (f) {
+      if (f.path === main.path) return;
+      var d = index.get(f.dir); if (!d) index.set(f.dir, d = { base: new Map(), top: new Map() });
+      if (!d.base.has(f.base)) d.base.set(f.base, f);
+      f.top.forEach(function (t) { if (!d.top.has(t.name)) d.top.set(t.name, f); });
+    });
+    function inDir(dir, name) { var d = index.get(dir); return d ? d.base.get(name) || d.top.get(name) || null : null; }
+    function declares(f, n) { return f.declared.has(n); }
     function add(dep, name, from, index, pkg) {
       if (owner[name] && owner[name] !== dep.path) { errors.push(diag(from, index, 'chưa hỗ trợ 2 lớp trùng tên "' + name + '" ở 2 package (' + owner[name] + ' và ' + dep.path + ')')); return; }
       owner[name] = dep.path;
@@ -162,7 +177,7 @@
   function plan(source, context) {
     var dir = String(context.dir || '').replace(/^\/+|\/+$/g, ''), file = String(context.file || 'Main.java').split('/').pop();
     var main = parse((dir ? dir + '/' : '') + file, source);
-    var files = (context.files || []).filter(function (f) { return /\.java$/i.test(f.path) && f.path !== main.path; }).map(function (f) { return parse(f.path, f.content); });
+    var files = (context.files || []).filter(function (f) { return /\.java$/i.test(f.path) && f.path !== main.path; }).map(function (f) { return parseCached(f.path, f.content); });
     var c = closure(main, files), errors = c.errors;
     if (!errors.length) errors = unresolved(c.used, known());
     var m = merge(c.used);

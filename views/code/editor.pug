@@ -18,6 +18,10 @@ block content
                 //- → thêm môi trường mới vào config/codeConfig.js là tự có thu gọn, xem ghi chú đầu public/js/foldKit.js. ĐỪNG khoá bằng lang.key ở đây.
                 button(id="btnFoldAll", type="button", class="code-btn", title="Thu gọn mọi khối code (Ctrl+Shift+[ : thu gọn khối tại con trỏ)") Thu gọn tất cả
                 button(id="btnUnfoldAll", type="button", class="code-btn", title="Mở lại mọi khối (Ctrl+Shift+] : mở khối tại con trỏ)") Mở rộng tất cả
+                if runnable && !online && lang.key === "java"
+                    button(id="btnEngine", type="button", class="code-btn", data-lang=lang.key, title="Chọn trình biên dịch Java: JS mặc định, JDK 25 (khoảng 45 MB lần đầu), TeaVM (khoảng 8 MB) hoặc OpenJDK 27 (khoảng 45 MB)") Trình dịch: JS mặc định
+                if runnable && !online && lang.key === "python"
+                    button(id="btnEngine", type="button", class="code-btn", data-lang=lang.key, title="Chọn trình chạy Python: Brython (nhẹ) hoặc CPython thật qua Pyodide (tải khoảng 13 MB ở lần đầu)") Trình dịch: Brython 3.15.1
                 if folderUrl
                     a(href=folderUrl, class="code-btn", style="text-decoration:none", title="Đọc các file cùng thư mục này trên mạng") Đọc thư mục
                 if lang.key === "emu8086"
@@ -117,10 +121,16 @@ block content
         script(src="/js/compiler/python/runtime.js")
         script(src="/js/compiler/python/compiler.js")
         script(src="/js/compiler/python/index.js")
+        script(src="/js/compiler/python/brython.js")
         // Independent browser-side engines; exposed to the editor through window.MNHAEngines.
         script(src="/js/engines/java.js")
         script(src="/js/engines/sql.js")
         script(src="/js/engines/index.js")
+    if lang.key === "java"
+        script(src="/js/compiler/latest/index.js")
+        script(src="/js/javaLint.js")
+    if lang.key === "python"
+        script(src="/js/compiler/latest/index.js")
     script(src="/js/foldKit.js")
     script(src="/js/editorKit.js")
     script(src="/js/sqlGrid.js")

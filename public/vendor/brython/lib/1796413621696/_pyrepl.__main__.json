@@ -1,0 +1,1 @@
+[".py","\n\n\n\n\n__spec__=__loader__=None\n\nif __name__ ==\"__main__\":\n from.main import interactive_console as __pyrepl_interactive_console\n __pyrepl_interactive_console()\n",["_pyrepl.main"]]

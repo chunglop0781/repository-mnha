@@ -1,0 +1,1 @@
+[".py","''\nfrom. import _bootstrap\nimport abc\n\n\nclass Loader(metaclass=abc.ABCMeta):\n\n ''\n \n def create_module(self,spec):\n  ''\n\n\n\n\n  \n  \n  return None\n  \n  \n  \n",["abc","importlib","importlib._bootstrap"]]

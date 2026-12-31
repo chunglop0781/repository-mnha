@@ -1,0 +1,1 @@
+[".py","import zlib\n__doc__=zlib.__doc__\ndel zlib\n\nfrom zlib import *\n",["zlib"]]

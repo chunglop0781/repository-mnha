@@ -1,0 +1,1 @@
+[".py","import bz2\n__doc__=bz2.__doc__\ndel bz2\n\nfrom bz2 import *\n",["bz2"]]

@@ -1,0 +1,1 @@
+[".py","from browser import window\n\nif hasattr(window,'WebSocket'):\n supported=True\n WebSocket=window.WebSocket.new\nelse:\n supported=False\n \n class WebSocket:\n  def __init__(self,*args):\n   raise NotImplementedError\n",["browser"]]

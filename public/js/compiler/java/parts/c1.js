@@ -1,7 +1,8 @@
 /* Java → JavaScript compiler (lexer + parser + codegen có kiểu tĩnh). Chạy cùng JavaRuntime. */
 (function (root) {
   'use strict';
-  function JErr(msg, line) { var e = new Error('Java: ' + (line ? 'dòng ' + line + ': ' : '') + msg); e.javaLine = line; return e; }
+  function JErr(msg, line) { var keep = Error.stackTraceLimit; Error.stackTraceLimit = 0;   // lỗi dùng để thử cách đọc khác → không cần stack (tốn thời gian)
+    var e = new Error('Java: ' + (line ? 'dòng ' + line + ': ' : '') + msg); Error.stackTraceLimit = keep; e.javaLine = line; return e; }
   // ───────── Lexer ─────────
   var KW = Object.create(null); ('abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null').split(' ').forEach(function (k) { KW[k] = 1; });
   var OPS = ['>>>=', '<<=', '>>=', '...', '->', '::', '++', '--', '&&', '||', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<'];
