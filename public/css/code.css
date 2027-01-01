@@ -139,3 +139,18 @@
 .sql-grid td.sql-img img{display:block;margin:0 auto;width:auto;height:auto;max-width:160px;max-height:110px;object-fit:contain;background:#fff;border-radius:6px;cursor:zoom-in}
 .sql-zoom{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(2,6,23,.85);cursor:zoom-out}
 .sql-zoom img{max-width:100%;max-height:100%;height:min(80vh,480px);object-fit:contain;background:#fff;border-radius:10px}
+
+/* Điện thoại (dọc và ngang): cả trang vuốt lên/xuống được, thanh nút tự xuống dòng */
+@media (max-width:900px), (pointer:coarse) and (max-height:600px){
+  #codeApp{height:auto;overflow:visible}
+  #codeApp .code-top{flex-wrap:wrap;gap:8px}
+  #codeApp .code-title{flex:1 1 100%;min-width:0;flex-wrap:wrap;overflow-wrap:anywhere}
+  #codeApp .code-actions{flex:1 1 100%;flex-wrap:wrap}
+  #codeApp .code-actions .code-btn{flex:1 1 auto;min-height:40px;text-align:center}
+  #codeApp .code-body{flex:none;flex-direction:column;overflow:visible}
+  #codeApp .code-left{flex:none;height:60vh;height:60dvh;min-height:260px;border-right:0;border-bottom:1px solid #334155}
+  #codeApp .code-right{flex:none;min-height:320px;overflow:visible;scroll-margin-top:8px}
+  #codeApp .code-tabs{overflow-x:auto;white-space:nowrap}
+  #codeApp .code-tab{flex:none}
+  #codeApp .code-share{flex-wrap:wrap}
+}

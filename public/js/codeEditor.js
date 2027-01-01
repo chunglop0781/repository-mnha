@@ -535,3 +535,12 @@
     window.addEventListener('beforeunload', function (e) { if (text() !== saved) { e.preventDefault(); e.returnValue = ''; } });
     if (window.lucide) lucide.createIcons();
 })();
+
+// Điện thoại: bấm Chạy thì tự cuộn xuống khung kết quả
+(function () {
+    var run = document.getElementById('btnRun'), out = document.querySelector('#codeApp .code-right');
+    if (!run || !out) return;
+    run.addEventListener('click', function () {
+        if (window.matchMedia('(max-width:900px), (pointer:coarse) and (max-height:600px)').matches) out.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+})();
