@@ -42,6 +42,18 @@ const hex = (v) => {
 const px = (tw) => Math.max(0, Math.round(num(tw) / TWIPS_PER_PX));
 
 // ---------------------------------------------------------------- thuộc tính run / paragraph
+let THEME_FONTS = {};      // { major, minor } đọc từ word/theme/theme1.xml của file đang chuyển
+function readThemeFonts(zip) {
+    const out = {};
+    try {
+        const root = parseXml(zip.text('word/theme/theme1.xml') || '');
+        for (const k of ['major', 'minor']) {
+            const f = firstDesc(root, k + 'Font'), latin = f && child(f, 'latin'), name = latin && attr(latin, 'typeface');
+            if (name) out[k] = name;
+        }
+    } catch (_) { /* không có theme */ }
+    return out;
+}
 function parseRunProps(rPr) {
     const p = {};
     if (!rPr) return p;
@@ -60,7 +72,12 @@ function parseRunProps(rPr) {
     const sz = child(rPr, 'sz') || child(rPr, 'szCs');
     if (sz) { const n = num(valOf(sz)); if (n > 0) p.sizePt = n / 2; }
     const fonts = child(rPr, 'rFonts');
-    if (fonts) p.font = attr(fonts, 'ascii') || attr(fonts, 'hAnsi') || attr(fonts, 'cs') || attr(fonts, 'eastAsia') || undefined;
+    if (fonts) {
+        // asciiTheme="minorHAnsi" / "majorHAnsi" (mặc định của Word) được ưu tiên hơn tên phông ghi trực tiếp
+        const th = String(attr(fonts, 'asciiTheme') || attr(fonts, 'hAnsiTheme') || '');
+        p.font = THEME_FONTS[th.slice(0, 5)] || attr(fonts, 'ascii') || attr(fonts, 'hAnsi') || attr(fonts, 'cs') || attr(fonts, 'eastAsia') || undefined;
+    }
+    const vanish = child(rPr, 'vanish'); if (vanish) p.vanish = truthy(valOf(vanish));
     const hl = child(rPr, 'highlight');
     if (hl) { const v = String(valOf(hl) || ''); if (v && !/^none$/i.test(v)) p.highlight = v; }
     const shd = child(rPr, 'shd');
@@ -107,10 +124,28 @@ function parseParaProps(pPr) {
     if (shd) { const c = hex(attr(shd, 'fill')); if (c && c !== 'FFFFFF') p.fill = c; }
     const pBdr = child(pPr, 'pBdr');
     if (pBdr) p.hasBorder = true;
+    const tr = rightTab(pPr); if (tr) p.tabR = tr;
+    const tabs = kids(child(pPr, 'tabs'), 'tab').map((t) => ({ pos: num(attr(t, 'pos')), val: String(attr(t, 'val') || 'left'), leader: String(attr(t, 'leader') || 'none') }));
+    if (tabs.length) p.tabs = tabs;
     return p;
 }
 
 // ---------------------------------------------------------------- styles / numbering / relationships
+/** Tab căn PHẢI (mục lục…): { leader } — null nếu đoạn/style không khai báo. */
+function rightTab(pPr) {
+    const t = kids(child(pPr, 'tabs'), 'tab').find((x) => /^(right|end)$/.test(String(attr(x, 'val'))));
+    return t ? { leader: String(attr(t, 'leader') || 'none') } : null;
+}
+/** Cắt HTML inline tại dấu \u0002, đóng/mở lại thẻ đang mở để hai nửa đều hợp lệ. */
+function splitAtMark(html) {
+    const i = html.lastIndexOf('\u0002'), a = html.slice(0, i), open = [];
+    a.replace(/<(\/?)([a-zA-Z][\w-]*)[^>]*?(\/?)>/g, (m, end, tag, self) => {
+        if (end) open.pop(); else if (!self && !/^(br|hr|img)$/i.test(tag)) open.push([m, tag]);
+        return m;
+    });
+    return [a + open.slice().reverse().map((o) => '</' + o[1] + '>').join(''), open.map((o) => o[0]).join('') + html.slice(i + 1)];
+}
+
 function readStyles(zip) {
     const root = parseXml(zip.text('word/styles.xml') || '');
     const def = { run: {}, para: {} };
@@ -143,6 +178,7 @@ function readStyles(zip) {
             id, name: own.name, type: own.type,
             run: { ...base.run, ...own.run }, para: { ...base.para, ...own.para }
         };
+        if (base.para.tabs && own.para.tabs) out.para.tabs = base.para.tabs.concat(own.para.tabs);      // tab cộng dồn theo style
         cache.set(id, out);
         return out;
     }
@@ -167,6 +203,7 @@ function readNumbering(zip) {
             const lleft = lind ? (attr(lind, 'left') != null ? attr(lind, 'left') : attr(lind, 'start')) : null;
             levels[il] = {
                 fmt, text, start,
+                isLgl: !!child(lvl, 'isLgl'),
                 leftTw: lleft != null ? num(lleft) : null,
                 hangingTw: lind && attr(lind, 'hanging') != null ? num(attr(lind, 'hanging')) : null,
                 font: lrf ? (attr(lrf, 'ascii') || attr(lrf, 'hAnsi') || '') : ''
@@ -174,11 +211,19 @@ function readNumbering(zip) {
         }
         abstracts.set(String(id), levels);
     }
-    const nums = new Map();
+    const nums = new Map(), overrides = new Map();
     for (const n of descendants(root, 'num')) {
         const id = attr(n, 'numId');
         const aid = valOf(child(n, 'abstractNumId'));
-        if (id != null) nums.set(String(id), abstracts.get(String(aid)) || []);
+        if (id == null) continue;
+        const levels = (abstracts.get(String(aid)) || []).slice();
+        const restart = {};
+        for (const o of kids(n, 'lvlOverride')) {
+            const so = child(o, 'startOverride');
+            if (so) restart[num(attr(o, 'ilvl'), 0)] = num(valOf(so), 1);
+        }
+        nums.set(String(id), levels);
+        overrides.set(String(id), { abs: 'a' + aid, restart });
     }
     return {
         fmt: (numId, ilvl = 0) => {
@@ -186,6 +231,7 @@ function readNumbering(zip) {
             return (levels && levels[ilvl] && levels[ilvl].fmt) || 'decimal';
         },
         levels: (numId) => nums.get(String(numId)) || [],
+        info: (numId) => overrides.get(String(numId)) || null,
         level: (numId, ilvl = 0) => { const l = nums.get(String(numId)); return (l && l[ilvl]) || { fmt: 'decimal', text: '', start: 1 }; }
     };
 }
@@ -500,18 +546,38 @@ function symChar(font, code) {
     return String.fromCharCode(code);
 }
 
+const fieldKind = (instr) => { const m = /^\s*(PAGE|NUMPAGES)\b/i.exec(String(instr || '')); return m ? m[1].toLowerCase() : null; };
+const fieldSpan = (kind, html) => `<span class="mn-f-${kind}">${html}</span>`;
+
 function renderRun(run, ctx, baseProps) {
     const rPr = child(run, 'rPr');
-    let props = { ...baseProps, ...parseRunProps(rPr) };
     const rs = valOf(child(rPr || run, 'rStyle'));
-    if (rs && ctx.styles.styles.has(rs)) props = { ...ctx.styles.resolve(rs).run, ...props };
+    const charStyle = rs && ctx.styles.styles.has(rs) ? ctx.styles.resolve(rs).run : {};
+    const props = { ...baseProps, ...charStyle, ...parseRunProps(rPr) };
+    if (ctx.fidelity && props.vanish) return '';      // chữ ẩn: Word không hiện / không in
     const parts = [];
     for (const c of elementChildren(run)) {
         const ln = local(c.name);
-        if (ln === 't') parts.push(preserveSpaces(c.children.map((x) => x.text || '').join('')));
+        const fs = ctx.fields;   // chỉ có khi dựng đầu/chân trang ở chế độ Chuẩn Word
+        if (fs && ln === 'fldChar') {
+            const t = attr(c, 'fldCharType');
+            if (t === 'begin') fs.push({ instr: '', done: false });
+            else if (t === 'end') { const x = fs.pop(); const k = x && fieldKind(x.instr); if (k && !x.done) parts.push(fieldSpan(k, '1')); }
+        } else if (fs && ln === 'instrText' && fs.length) fs[fs.length - 1].instr += c.children.map((x) => x.text || '').join('');
+        else if (ln === 't') {
+            const text = preserveSpaces(c.children.map((x) => x.text || '').join(''));
+            const x = fs && fs[fs.length - 1], k = x && fieldKind(x.instr);
+            if (k) { if (!x.done) parts.push(fieldSpan(k, text)); x.done = true; } else parts.push(text);
+        }
         else if (ln === 'tab') parts.push('<span class="word-tab">\t</span>');
-        else if (ln === 'br') parts.push(attr(c, 'type') === 'page' ? '<hr class="word-pagebreak">' : '<br>');
+        else if (ln === 'br') parts.push(attr(c, 'type') === 'page' ? '<hr class="word-pagebreak">' : attr(c, 'type') === 'column' && ctx.inCols ? COLBREAK : '<br>');
         else if (ln === 'cr') parts.push('<br>');
+        else if (ctx.notes && (ln === 'footnoteReference' || ln === 'endnoteReference')) {
+            const kind = ln.slice(0, -'Reference'.length), no = ctx.notes.filter((x) => x.kind === kind).length + 1;
+            const mark = kind === 'footnote' ? String(no) : roman(no);
+            ctx.notes.push({ kind, id: String(attr(c, 'id')), mark });
+            parts.push('<sup>' + mark + '</sup>');
+        } else if (ctx.noteMark && (ln === 'footnoteRef' || ln === 'endnoteRef')) parts.push('<sup>' + ctx.noteMark + '</sup>');
         else if (ln === 'noBreakHyphen') parts.push('-');
         else if (ln === 'sym') {
             const code = parseInt(attr(c, 'char') || '', 16);
@@ -551,6 +617,8 @@ function renderInline(n, ctx, baseProps) {
             const href = rel && rel.target && /^(https?:|mailto:|tel:)/i.test(rel.target) ? rel.target : null;
             const inner = renderInline(c, ctx, baseProps);
             out += href ? `<a href="${escapeAttr(href)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : inner;
+        } else if (ln === 'fldSimple' && ctx.fields && fieldKind(attr(c, 'instr'))) {
+            out += fieldSpan(fieldKind(attr(c, 'instr')), renderInline(c, ctx, baseProps) || '1');
         } else if (ln === 'ins' || ln === 'smartTag' || ln === 'sdt' || ln === 'sdtContent' || ln === 'customXml' || ln === 'fldSimple' || ln === 'dir' || ln === 'bdo') {
             out += renderInline(c, ctx, baseProps);
         } else if (ln === 'del') {
@@ -598,7 +666,7 @@ function naturalLh(font) {
     if (/consolas|courier|mono/.test(f)) return 1.17;
     return 1.15;
 }
-function paraStyleAttr(info, forList) {
+function paraStyleAttr(info, forList, hasText) {
     const p = info.para, st = [];
     const align = String(p.align || '').toLowerCase();
     if (align === 'center') st.push('text-align:center');
@@ -613,7 +681,9 @@ function paraStyleAttr(info, forList) {
     if (p.indRightTw != null) st.push('margin-right:' + px(p.indRightTw) + 'px');
     // cỡ chữ + phông của dấu ¶ (Word dùng cho số thứ tự / bullet và dòng trống)
     const mk = p.markRun || {};
-    const fsz = mk.sizePt || (info.run && info.run.sizePt);
+    let fsz = mk.sizePt || (info.run && info.run.sizePt);
+    // Chuẩn Word: đoạn CÓ chữ thì dấu ¶ cỡ to không được kéo giãn mọi dòng của đoạn
+    if (FID_NOW && hasText && fsz) fsz = Math.min(fsz, (info.run && info.run.sizePt) || 12);   // 12pt = cỡ nền của khung
     if (fsz) st.push('font-size:' + Math.round(fsz * 100) / 100 + 'pt');
     const ffam = mk.font || (info.run && info.run.font);
     if (ffam) st.push('font-family:' + cssFont(ffam));
@@ -632,13 +702,94 @@ function paraStyleAttr(info, forList) {
     return st.length ? ` style="${escapeAttr(st.join(';'))}"` : '';
 }
 
+const COLBREAK = '<span class="word-colbreak" style="display:block;break-after:column"></span>';
+const LEADER = { dot: 'dotted', middleDot: 'dotted', hyphen: 'dashed', underscore: 'solid', heavy: 'solid' };
+/**
+ * Chuẩn Word: đặt chữ đúng điểm dừng tab bằng các khối có độ rộng tối thiểu (không cần script, đo được cả khi chia trang).
+ * Trả '' nếu đoạn không có điểm dừng riêng hoặc không áp được (canh giữa / phải, nhiều dòng).
+ */
+function layoutTabs(inner, info, ctx, tabMark) {
+    const p = info.para;
+    if (!ctx.fidelity || !inner.includes(tabMark) || /<hr|<div/.test(inner)) return '';
+    const m = ctx.page && ctx.page.marginsPx, textTw = m ? (ctx.page.widthPx - m.left - m.right) * TWIPS_PER_PX : 0;
+    const own = info.own.tabs || [], style = p.tabs && p.tabs !== own ? p.tabs : [];
+    const byPos = new Map();
+    for (const t of style.concat(own)) { if (t.val === 'clear') byPos.delete(t.pos); else if (t.val !== 'bar') byPos.set(t.pos, t); }
+    const stops = [...byPos.values()].sort((a, b) => a.pos - b.pos);
+    if (!stops.length) return '';
+    // chỉ một tab phải (mục lục, ô ký tên): để cách co giãn theo mép phải ở renderParagraph lo
+    if (info.para.tabR && inner.split(tabMark).length === 2 && !inner.includes('<br>')) return '';
+    // ngắt dòng thủ công: mỗi dòng tự tính tab từ đầu
+    const lines = [];
+    let rest0 = inner;
+    while (rest0.includes('<br>')) { const [l, r] = splitAtMark(rest0.replace('<br>', '\u0002')); lines.push(l); rest0 = r; }
+    lines.push(rest0);
+    return lines.map((line, i) => layoutLine(line, stops, info, tabMark, i === 0 ? null : 0, ctx.inCols ? 0 : textTw)).join('<br>');
+}
+function layoutLine(inner, stops, info, tabMark, firstOverride, textTw) {
+    const p = info.para;
+    const segs = [];
+    let rest = inner;
+    while (rest.includes(tabMark) && segs.length < 40) {
+        const [l, r] = splitAtMark(rest.replace(tabMark, '\u0002'));
+        segs.push(l); rest = r;
+    }
+    segs.push(rest);
+    const left = p.indLeftTw || 0, first = firstOverride != null ? firstOverride : p.firstLineTw != null ? p.firstLineTw : -(p.hangingTw || 0);
+    let at = left + first;      // vị trí (twips, tính từ lề chữ) nơi đoạn hiện tại bắt đầu
+    // Word cho tab phải vượt lề; khung xem cắt phần tràn nên kéo về đúng lề phải
+    const inside = (pos) => (textTw ? Math.min(pos, textTw - (p.indRightTw || 0)) : pos);
+    const out = [];
+    const box = (html, widthTw, align) => `<span style="display:inline-block;vertical-align:baseline;text-indent:0;white-space:pre-wrap;min-width:${Math.max(0, Math.round(widthTw / TWIPS_PER_PX * 10) / 10)}px;text-align:${align || 'left'}">${html}</span>`;
+    for (let i = 0; i < segs.length - 1; i++) {
+        const stop = stops.find((t) => t.pos > at) || { pos: (Math.floor(at / 720) + 1) * 720, val: 'left', leader: 'none' };
+        const leader = LEADER[stop.leader];
+        // chữ + đường dẫn cùng nằm trong một khối rộng đúng tới điểm dừng → dấu chấm chỉ lấp phần còn trống
+        const line = `<span${leader ? ' class="mn-leader"' : ''} style="flex:1;min-width:${leader ? '1em' : '0'}${leader ? ';margin:0 2px;border-bottom:1px ' + leader + ' currentColor' : ''}"></span>`;
+        const fill = (html, widthTw) => `<span style="display:inline-flex;text-align:left;align-items:baseline;vertical-align:baseline;text-indent:0;white-space:pre-wrap;min-width:${Math.max(0, Math.floor(widthTw / TWIPS_PER_PX * 10) / 10)}px">${html}</span>`;
+        if (/^(right|end|decimal)$/.test(stop.val)) {
+            out.push(fill(`<span>${segs[i]}</span>${line}<span>${segs[i + 1]}</span>`, inside(stop.pos) - at));
+            segs[i + 1] = '';
+            at = stop.pos;
+        } else if (stop.val === 'center') {
+            // hai nửa bằng nhau → phần giữa nằm đúng tâm; gộp luôn phần canh phải kế tiếp
+            const end = i + 2 < segs.length ? stops.find((t) => t.pos > stop.pos && /^(right|end)$/.test(t.val)) : null;
+            const width = end ? inside(end.pos) - at : 2 * (stop.pos - at);
+            const half = (html, align) => `<span style="flex:1 1 0;text-align:${align}">${html}</span>`;
+            out.push(fill(half(segs[i], 'left') + `<span>${segs[i + 1]}</span>` + half(end ? segs[i + 2] : '', 'right'), width));
+            segs[i + 1] = '';
+            if (end) { segs[i + 2] = ''; i += 1; }
+            at += width;
+        } else {
+            out.push(leader ? fill(`<span>${segs[i]}</span>${line}`, stop.pos - at) : box(segs[i], stop.pos - at));
+            at = stop.pos;
+        }
+    }
+    out.push(segs[segs.length - 1]);
+    return out.join('');
+}
+
 function renderParagraph(p, ctx) {
     const info = paragraphInfo(p, ctx);
     if (info.own.numId != null && info.own.numId !== '0') return { list: true, info };
-    const inner = renderInline(p, ctx, info.run);
+    let inner = renderInline(p, ctx, info.run);
+    // Chuẩn Word: đẩy phần sau tab cuối sang mép phải, kèm dấu chấm / gạch dẫn (mục lục, ô ký tên…)
+    const tabMark = '<span class="word-tab">\t</span>';
+    let tabbed = false;
+    const laid = layoutTabs(inner, info, ctx, tabMark);
+    if (laid) { inner = laid; tabbed = true; }
+    else if (ctx.fidelity && info.para.tabR && inner.includes(tabMark) && !inner.includes('word-pagebreak')) {
+        const at = inner.lastIndexOf(tabMark);
+        const [l, r] = splitAtMark(inner.slice(0, at) + '\u0002' + inner.slice(at + tabMark.length));
+        const line = { dot: 'dotted', middleDot: 'dotted', hyphen: 'dashed', underscore: 'solid', heavy: 'solid' }[info.para.tabR.leader];
+        inner = `<span style="display:flex;align-items:baseline"><span>${l}</span><span class="mn-leader" style="flex:1;min-width:1em;margin:0 2px${line ? ';border-bottom:1px ' + line + ' currentColor' : ''}"></span><span>${r}</span></span>`;
+        tabbed = true;
+    }
+    // đoạn chỉ có ảnh: bỏ khoảng hở chân chữ dưới ảnh (Word không có) để không lệch ngắt trang
+    if (ctx.fidelity && inner.includes('<img') && !inner.replace(/<[^>]*>/g, '').trim()) inner = inner.replace(/<img ([^>]*?)style="/g, '<img $1style="vertical-align:bottom;');
     const empty = !inner || !inner.replace(/<[^>]*>/g, '').replace(/&nbsp;|\u00a0/g, '').trim() && !/<(img|br|hr|math)\b/i.test(inner);
     const body = empty ? '<br>' : inner;
-    const attrs = paraStyleAttr(info) + (info.cls ? ` class="${info.cls}"` : '');
+    const attrs = paraStyleAttr(info, false, !empty) + (info.cls ? ` class="${info.cls}"` : '');
     // <hr> không được nằm trong <p>/<span> (trình duyệt tự cắt đoạn) → đặt ngắt trang ở mức khối
     const PB = '<hr class="word-pagebreak">';
     const stripped = body.replace(/<hr class="word-pagebreak">/g, '\u0001');
@@ -649,7 +800,9 @@ function renderParagraph(p, ctx) {
             return (has ? `<${info.tag}${attrs}>${seg}</${info.tag}>` : '') + (i < arr.length - 1 ? PB : '');
         }).join('') };
     }
-    return { html: (info.own.pageBreakBefore ? PB : '') + `<${info.tag}${attrs}>${body}</${info.tag}>` };
+    const sectEnd = ctx.sectBreaks && ctx.sectBreaks.has(child(child(p, 'pPr'), 'sectPr')) ? PB : '';
+    if (sectEnd && empty && !tabbed) return { html: sectEnd };
+    return { html: (info.own.pageBreakBefore ? PB : '') + `<${info.tag}${attrs}>${body}</${info.tag}>` + sectEnd };
 }
 
 /** Chế độ "Chuẩn Word" (ctx.fidelity): viền / lề ô / tô màu / căn dọc / độ rộng / gộp ô đúng như file Word (kể cả bảng lồng, style bảng). */
@@ -879,13 +1032,43 @@ function listLeftPx(ctx, info, lvl) {
 }
 /** Số thứ tự của mục kế tiếp (nối tiếp qua các đoạn xen giữa, đặt lại khi sang mức nông hơn). */
 function nextListNumber(ctx, numId, lvl) {
-    const key = String(numId);
+    // Chuẩn Word: các num dùng chung abstractNum thì đếm nối tiếp; startOverride đặt lại số ở lần gặp đầu tiên.
+    const info = ctx.fidelity && ctx.numbering.info ? ctx.numbering.info(numId) : null;
+    const key = info ? info.abs : String(numId);
     const c = ctx.counters.get(key) || [];
     const start = ctx.numbering.level(numId, lvl).start;
-    c[lvl] = c[lvl] == null ? start : c[lvl] + 1;
+    const seen = 'r' + numId + ':' + lvl;
+    if (info && info.restart[lvl] != null && !ctx.counters.has(seen)) { c[lvl] = info.restart[lvl]; ctx.counters.set(seen, true); }
+    else c[lvl] = c[lvl] == null ? start : c[lvl] + 1;
     c.length = lvl + 1;
     ctx.counters.set(key, c);
     return c[lvl];
+}
+function roman(n) {
+    let out = '';
+    for (const [v, r] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]) while (n >= v) { out += r; n -= v; }
+    return out;
+}
+function formatCount(n, fmt) {
+    const letter = () => String.fromCharCode(97 + (n - 1) % 26).repeat(Math.floor((n - 1) / 26) + 1);      // Word: z → aa, bb…
+    if (fmt === 'lowerLetter') return letter();
+    if (fmt === 'upperLetter') return letter().toUpperCase();
+    if (fmt === 'lowerRoman') return roman(n);
+    if (fmt === 'upperRoman') return roman(n).toUpperCase();
+    if (fmt === 'decimalZero') return n < 10 ? '0' + n : String(n);
+    return String(n);
+}
+/** Nhãn đúng theo lvlText ("Câu %1.", "Điều %1:", "%1.%2") — chỉ trả về khi CSS có sẵn không diễn tả được. */
+function listLabel(ctx, numId, lvl) {
+    const L = ctx.numbering.level(numId, lvl);
+    if (!ctx.fidelity || /^(bullet|none)$/i.test(L.fmt) || !L.text) return '';
+    if (new RegExp('^%' + (lvl + 1) + '[.)]$').test(L.text) && (L.text.endsWith('.') || LIST_PAREN[L.fmt])) return '';
+    const info = ctx.numbering.info(numId), c = ctx.counters.get(info ? info.abs : String(numId)) || [];
+    const label = L.text.replace(/%([1-9])/g, (all, d) => {
+        const i = d - 1, P = ctx.numbering.level(numId, i);
+        return formatCount(c[i] != null ? c[i] : P.start, L.isLgl ? 'decimal' : P.fmt);
+    });
+    return label.replace(/['"\\;{}<>&]/g, '').slice(0, 60);
 }
 
 function renderBlocks(nodes, ctx) {
@@ -909,15 +1092,20 @@ function renderBlocks(nodes, ctx) {
                     out.push(`<${kind.tag}${kind.tag === 'ol' && num0 > 1 ? ` start="${num0}"` : ''} style="margin:0;padding-left:${leftPx}px${css}">`);
                     listBase = leftPx;
                 }
-                const inner = renderInline(n, ctx, info.run);
+                let inner = renderInline(n, ctx, info.run);
+                // tab trong mục danh sách: chữ bắt đầu ở lề trái của mục
+                inner = layoutTabs(inner, { ...info, para: { ...info.para, indLeftTw: leftPx * TWIPS_PER_PX, firstLineTw: 0, tabR: null } }, ctx, '<span class="word-tab">\t</span>') || inner;
                 const lst = [];
                 if (leftPx !== listBase) lst.push(`margin-left:${leftPx - listBase}px`);
-                if (lvl > 0 || kind.tag === 'ul') lst.push(`list-style-type:${kind.css}`);
+                const label = listLabel(ctx, info.own.numId, lvl);
+                if (label) lst.push(`list-style-type:'${label}\u00a0'`);
+                else if (lvl > 0 || kind.tag === 'ul') lst.push(`list-style-type:${kind.css}`);
                 const pst = paraStyleAttr(info, true).replace(/^ style="|"$/g, '');
                 if (pst) lst.push(pst);
                 // hình nổi neo vào mục này: đặt khối neo (cao 0) NGAY ĐẦU <li> → toạ độ tính từ đỉnh mục, lùi về lề cột chữ (không bị lệch theo thụt lề danh sách)
                 const anchor = ctx.floats && ctx.floats.length ? `<div class="word-anchor" style="margin-left:-${leftPx}px">${ctx.floats.splice(0).join('')}</div>` : '';
-                out.push(`<li${lst.length ? ` style="${lst.join(';')}"` : ''}>${anchor}${inner || '<br>'}</li>`);
+                const val = ctx.fidelity && kind.tag === 'ol' ? ` value="${num0}"` : '';
+                out.push(`<li${val}${lst.length ? ` style="${lst.join(';')}"` : ''}>${anchor}${inner || '<br>'}</li>`);
                 if (ctx.boxes && ctx.boxes.length) {
                     closeList();
                     out.push(ctx.boxes.splice(0).join(''));
@@ -991,7 +1179,7 @@ function renderPart(zip, ctx, partPath) {
     if (!xml) return { html: '', watermark: null };
     const root = parseXml(xml);
     const base = partPath.replace(/^word\//, '');
-    const pctx = { ...ctx, rels: readRels(zip, base), boxes: [], floats: [], counters: new Map() };
+    const pctx = { ...ctx, rels: readRels(zip, base), boxes: [], floats: [], counters: new Map(), sectBreaks: null, fields: ctx.fidelity ? [] : null };
     const holder = firstDesc(root, 'hdr') || firstDesc(root, 'ftr') || root;
     const html = renderBlocks(elementChildren(holder), pctx);
     return { html, watermark: findWatermark(root) };
@@ -1000,19 +1188,91 @@ function headerFooter(zip, body, ctx) {
     const sect = child(body, 'sectPr') || descendants(body, 'sectPr').pop();
     const out = { header: '', footer: '', watermark: null };
     if (!sect) return out;
+    // Chuẩn Word: section không khai báo thì kế thừa section trước (Word làm vậy); "trang đầu khác" lấy theo section đầu.
+    const sects = ctx.fidelity ? sectionList(body) : [sect];
+    const pathOf = (ref) => { const rel = ref && ctx.rels.get(String(attr(ref, 'id'))); return rel ? relTargetPath(rel) : null; };
     const pick = (kind) => {
-        const refs = kids(sect, kind + 'Reference');
-        const ref = refs.find((r) => attr(r, 'type') === 'default') || refs[0];
-        if (!ref) return null;
-        const rel = ctx.rels.get(String(attr(ref, 'id')));
-        return rel ? relTargetPath(rel) : null;
+        let found = null;
+        for (const s of sects) {
+            const refs = kids(s, kind + 'Reference');
+            found = refs.find((r) => attr(r, 'type') === 'default') || (ctx.fidelity ? null : refs[0]) || found;
+        }
+        return pathOf(found);
     };
     try {
         const h = pick('header'), f = pick('footer');
         if (h) { const r = renderPart(zip, ctx, h); out.header = r.html; out.watermark = r.watermark; }
         if (f) { const r = renderPart(zip, ctx, f); out.footer = r.html; if (!out.watermark) out.watermark = r.watermark; }
+        const tp = ctx.fidelity && child(sects[0], 'titlePg');
+        if (tp && !/^(0|false|off)$/i.test(String(attr(tp, 'val')))) {
+            const first = (kind) => {
+                const p = pathOf(kids(sects[0], kind + 'Reference').find((r) => attr(r, 'type') === 'first'));
+                return p ? renderPart(zip, ctx, p).html : '';
+            };
+            out.first = { header: first('header'), footer: first('footer') };
+        }
     } catch (_) { /* header/footer hỏng không được làm mất thân bài */ }
     return out;
+}
+
+/** Mọi sectPr theo thứ tự trong thân bài (cái cuối là sectPr của w:body). */
+function sectionList(body) {
+    const list = [];
+    for (const p of descendants(body, 'p')) { const s = child(child(p, 'pPr'), 'sectPr'); if (s) list.push(s); }
+    const last = child(body, 'sectPr'); if (last) list.push(last);
+    return list;
+}
+
+function renderNotes(zip, ctx) {
+    if (!ctx.notes || !ctx.notes.length) return '';
+    const parts = {}, out = [];
+    for (const note of ctx.notes.slice()) {
+        const path = 'word/' + note.kind + 's.xml';
+        if (!(note.kind in parts)) {
+            const xml = zip.text(path);
+            parts[note.kind] = xml ? { nodes: descendants(parseXml(xml), note.kind), rels: readRels(zip, note.kind + 's.xml') } : null;
+        }
+        const part = parts[note.kind], node = part && part.nodes.find((x) => String(attr(x, 'id')) === note.id);
+        if (!node) continue;
+        const nctx = { ...ctx, rels: part.rels, boxes: [], floats: [], counters: new Map(), notes: null, noteMark: note.mark, sectBreaks: null };
+        out.push(renderBlocks(elementChildren(node), nctx));
+    }
+    return out.length ? '<hr style="width:33%;margin-left:0">' + out.join('') : '';
+}
+
+/** Chuẩn Word: mỗi section nhiều cột (w:cols) được bọc trong một khối chia cột. */
+function renderBody(body, ctx) {
+    const nodes = elementChildren(body);
+    if (!ctx.fidelity) return renderBlocks(nodes, ctx);
+    const groups = [];
+    let cur = [];
+    for (const n of nodes) {
+        if (local(n.name) === 'sectPr') continue;
+        cur.push(n);
+        const s = local(n.name) === 'p' && child(child(n, 'pPr'), 'sectPr');
+        if (s) { groups.push({ nodes: cur, sect: s }); cur = []; }
+    }
+    groups.push({ nodes: cur, sect: child(body, 'sectPr') });
+    if (!groups.some((g) => num(attr(child(g.sect, 'cols'), 'num'), 1) > 1)) return renderBlocks(nodes, ctx);
+    const PB = '<hr class="word-pagebreak">';
+    return groups.map((g) => {
+        const cols = child(g.sect, 'cols'), n = Math.min(12, num(attr(cols, 'num'), 1));
+        if (n <= 1) return renderBlocks(g.nodes, ctx);
+        ctx.inCols = true;
+        let html = renderBlocks(g.nodes, ctx), tail = '';
+        ctx.inCols = false;
+        if (html.endsWith(PB)) { html = html.slice(0, -PB.length); tail = PB; }
+        // cột rộng hẹp khác nhau: chỉ dựng đúng khi tài liệu có ngắt cột
+        const widths = kids(cols, 'col'), parts = html.split(COLBREAK);
+        if (!truthy(String(attr(cols, 'equalWidth') || '1')) && widths.length > 1 && parts.length === widths.length) {
+            return '<div class="word-cols" style="display:flex;align-items:flex-start">' + parts.map((part, i) => `<div style="flex:none;min-width:0;width:${px(attr(widths[i], 'w'))}px;margin-right:${px(attr(widths[i], 'space'))}px">${part}</div>`).join('') + '</div>' + tail;
+        }
+        // không có ngắt cột: trình chia trang (docxView) tự đo và rót chữ vào các cột theo đúng bề rộng
+        const uneven = !truthy(String(attr(cols, 'equalWidth') || '1')) && widths.length > 1 && parts.length === 1;
+        const bal = uneven ? ` word-cols-bal" data-cols="${widths.map((w) => px(attr(w, 'w')) + ':' + px(attr(w, 'space'))).join(',')}` : '';
+        const space = attr(cols, 'space'), rule = truthy(String(attr(cols, 'sep') || '0')) ? ';column-rule:1px solid #000' : '';
+        return `<div class="word-cols${bal}" style="column-count:${n};column-gap:${px(space != null ? space : 720)}px${rule}">${html}</div>${tail}`;
+    }).join('');
 }
 
 /** convertDocx(buffer) → { html, page, title, header, footer, watermark } */
@@ -1023,11 +1283,16 @@ function convertDocx(buf, opts) {
     const body = firstDesc(root, 'body');
     if (!body) throw Object.assign(new Error('File Word không có nội dung (thiếu w:body).'), { status: 400 });
     const page = pageSettings(body);
+    THEME_FONTS = readThemeFonts(zip);
     const ctx = {
         zip, rels: readRels(zip), styles: readStyles(zip), numbering: readNumbering(zip),
-        images: new Map(), boxes: [], floats: [], counters: new Map(), page, fidelity: !!(opts && opts.fidelity)
+        notes: opts && opts.fidelity ? [] : null, images: new Map(), boxes: [], floats: [], counters: new Map(), page, fidelity: !!(opts && opts.fidelity)
     };
-    const html = renderBlocks(elementChildren(body), ctx);
+    if (ctx.fidelity) {   // ngắt trang cuối mỗi section, trừ khi section SAU là "continuous"
+        const list = sectionList(body);
+        ctx.sectBreaks = new Set(list.filter((s, i) => list[i + 1] && attr(child(list[i + 1], 'type'), 'val') !== 'continuous'));
+    }
+    const html = renderBody(body, ctx) + renderNotes(zip, ctx);
     let title = '';
     try {
         const core = parseXml(zip.text('docProps/core.xml') || '');
@@ -1038,7 +1303,7 @@ function convertDocx(buf, opts) {
         throw Object.assign(new Error('Tài liệu Word quá lớn sau khi chuyển sang HTML (tối đa ' + Math.round(MAX_HTML_BYTES / 1048576) + 'MB). Hãy bớt ảnh hoặc chia nhỏ tài liệu.'), { status: 413 });
     }
     const hf = headerFooter(zip, body, ctx);
-    return { html, page, title, header: hf.header, footer: hf.footer, watermark: hf.watermark, fidelity: !!(opts && opts.fidelity) };
+    return { html, page, title, header: hf.header, footer: hf.footer, first: hf.first || null, watermark: hf.watermark, fidelity: !!(opts && opts.fidelity) };
 }
 
 module.exports = { convertDocx, pageSettings, parseRunProps, parseParaProps };

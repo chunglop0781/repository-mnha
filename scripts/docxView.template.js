@@ -172,6 +172,60 @@
         d.body.appendChild(t); var hh = t.offsetHeight; d.body.removeChild(t); return hh;
     }
     /** Chia nội dung của tài liệu d (đã dựng bằng buildDoc mode 'view'|'print') thành các tờ giấy. Trả { pages, destroy }. */
+    // Cột rộng hẹp khác nhau: tìm chiều cao nhỏ nhất đủ chứa, rót lần lượt từng cột, cắt đoạn văn theo dòng.
+    // Nội dung cao hơn một trang thì giữ cột đều (CSS) như cũ.
+    function balanceCols(d, src, cw, maxH) {
+        Array.prototype.forEach.call(src.querySelectorAll('.word-cols-bal'), function (box) {
+            var spec = box.getAttribute('data-cols').split(',').map(function (x) { return x.split(':').map(parseFloat); });
+            var holder = src.cloneNode(false); holder.removeAttribute('id');
+            holder.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;width:' + cw + 'px';
+            src.parentNode.appendChild(holder);
+            function split(el, col, H) {      // cắt đoạn: phần vừa cột ở lại col, trả về phần còn lại
+                var texts = [], total = 0, walker = d.createTreeWalker(el, 4), t;
+                while ((t = walker.nextNode())) { texts.push([t, total]); total += t.length; }
+                function at(k) { var i = texts.length - 1; while (i > 0 && texts[i][1] > k) i--; return [texts[i][0], k - texts[i][1]]; }
+                var top = col.getBoundingClientRect().top, lo = 0, hi = total, r = d.createRange();
+                while (lo < hi) {
+                    var mid = (lo + hi + 1) >> 1, p = at(mid); r.setStart(el, 0); r.setEnd(p[0], p[1]);
+                    if (r.getBoundingClientRect().bottom - top <= H + 0.5) lo = mid; else hi = mid - 1;
+                }
+                var all = el.textContent, cut = lo >= total ? total : all.lastIndexOf(' ', lo) + 1;
+                if (cut <= 0 || cut >= total) return null;
+                var q = at(cut), head = el.cloneNode(false); r.setStart(el, 0); r.setEnd(q[0], q[1]);
+                head.appendChild(r.extractContents()); head.style.marginBottom = '0'; el.style.textIndent = '0';
+                col.insertBefore(head, el);
+                return el;
+            }
+            function fill(H) {
+                holder.textContent = '';
+                var wrap = d.createElement('div'); wrap.className = 'word-cols'; wrap.style.cssText = 'display:flex;align-items:flex-start';
+                holder.appendChild(wrap);
+                var queue = Array.prototype.map.call(box.childNodes, function (n) { return n.cloneNode(true); }), fits = true;
+                spec.forEach(function (s, i) {
+                    var col = d.createElement('div'), last = i === spec.length - 1;
+                    col.style.cssText = 'display:flow-root;flex:none;min-width:0;width:' + s[0] + 'px;margin-right:' + (s[1] || 0) + 'px';
+                    wrap.appendChild(col);
+                    while (queue.length) {
+                        var el = queue[0]; col.appendChild(el);
+                        if (last || col.getBoundingClientRect().height <= H + 0.5) { queue.shift(); continue; }
+                        var rest = el.nodeName === 'P' ? split(el, col, H) : null;
+                        col.removeChild(el); if (rest) queue[0] = rest;
+                        break;
+                    }
+                    if (col.getBoundingClientRect().height > H + 0.5) fits = false;
+                });
+                return fits && !queue.length ? wrap : null;
+            }
+            var lo = 0, hi = maxH;
+            if (fill(hi)) {
+                while (hi - lo > 2) { var m = (lo + hi) / 2; if (fill(m)) hi = m; else lo = m; }
+                var done = fill(hi);
+                if (done) box.parentNode.replaceChild(done, box);
+            }
+            holder.remove();
+        });
+    }
+
     function paginate(d, res, mode) {
         var p = res.page || {}, m = p.marginsPx || { top: 96, right: 96, bottom: 96, left: 96 };
         var W = p.widthPx || 794, H = p.heightPx || 1123;
@@ -182,11 +236,13 @@
         // bỏ ngắt trang ngay đầu tài liệu (Word không sinh trang trắng ở đầu)
         while (src.firstElementChild && src.firstElementChild.matches('hr.word-pagebreak')) src.removeChild(src.firstElementChild);
         // đầu/chân trang dài hơn lề → đẩy vùng chữ xuống / lên như Word
-        var hh = measure(d, res.header, cw), fh = measure(d, res.footer, cw);
+        var fp = res.first || null;
+        var hh = Math.max(measure(d, res.header, cw), fp ? measure(d, fp.header, cw) : 0), fh = Math.max(measure(d, res.footer, cw), fp ? measure(d, fp.footer, cw) : 0);
         var top = hh ? Math.max(m.top, hdrD + hh + 4) : m.top, bot = fh ? Math.max(m.bottom, ftrD + fh + 4) : m.bottom;
         var bodyH = Math.max(160, H - top - bot);
         src.classList.add('mn-mc');
         src.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;width:' + cw + 'px;height:' + bodyH + 'px;column-width:' + cw + 'px;column-gap:' + GAP + 'px;column-fill:auto';
+        balanceCols(d, src, cw, bodyH);
         var sw = src.scrollWidth, n = Math.round((sw - cw) / (cw + GAP)) + 1;
         if (!(n >= 1)) n = 1; if (n > 800) n = 800;
         var wmHtmlStr = wmHtml(res.watermark, false, W, H, m.top, m.bottom);
@@ -200,11 +256,13 @@
         var frag = d.createDocumentFragment();
         for (var i = 0; i < n; i++) {
             var pg = d.createElement('div'); pg.className = 'mn-page'; pg.setAttribute('data-page', String(i + 1));
+            var hf = i === 0 && fp ? fp : res;   // "trang đầu khác"
             pg.innerHTML = wmHtmlStr +
-                (res.header ? '<div class="mn-ph wd-content" style="left:' + m.left + 'px;top:' + hdrD + 'px;width:' + cw + 'px">' + res.header + '</div>' : '') +
+                (hf.header ? '<div class="mn-ph wd-content" style="left:' + m.left + 'px;top:' + hdrD + 'px;width:' + cw + 'px">' + hf.header + '</div>' : '') +
                 '<div class="mn-clip" style="left:' + (m.left - 8) + 'px;top:' + top + 'px;width:' + (cw + 16) + 'px;height:' + (bodyH + 4) + 'px;overflow:hidden"></div>' +
-                (res.footer ? '<div class="mn-pf wd-content" style="left:' + m.left + 'px;bottom:' + ftrD + 'px;width:' + cw + 'px">' + res.footer + '</div>' : '') +
+                (hf.footer ? '<div class="mn-pf wd-content" style="left:' + m.left + 'px;bottom:' + ftrD + 'px;width:' + cw + 'px">' + hf.footer + '</div>' : '') +
                 '<div class="mn-brand">' + FOOTER_TEXT + '</div>';
+            [['.mn-f-page', i + 1], ['.mn-f-numpages', n]].forEach(function (f) { pg.querySelectorAll(f[0]).forEach(function (e) { e.textContent = String(f[1]); }); });
             clips[i] = pg.querySelector('.mn-clip'); pages.push(pg); frag.appendChild(pg);
         }
         host.appendChild(frag);
