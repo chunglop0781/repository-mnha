@@ -11,8 +11,8 @@
     function lines(text) { var n = String(text).split('\n').length, s = ''; for (var i = 1; i <= n; i++) s += i + '\n'; gutter.textContent = s; }
     codeEl.addEventListener('scroll', function () { gutter.scrollTop = codeEl.scrollTop; });
 
-    // Trình dịch của lần chạy Java/Python; lần chạy lưu trước bản này không có thông tin
-    function compilerOf(r) { return lang === 'java' || lang === 'python' ? r.compiler || 'không rõ (lần chạy cũ)' : ''; }
+    // Trình dịch của lần chạy Java/Python/SQL; lần chạy lưu trước bản này không có thông tin
+    function compilerOf(r) { return lang === 'java' || lang === 'python' || lang === 'sql' ? r.compiler || 'không rõ (lần chạy cũ)' : ''; }
     function label(ts, r) {
         var b = items[ts]; if (!b) return;
         var time = new Date(ts).toLocaleString('vi-VN');

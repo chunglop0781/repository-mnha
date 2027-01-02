@@ -640,7 +640,7 @@ exports.saveClientResult = wrap(async (req, res) => {   // kết quả chạy tr
     }
     // Environment sau lần chạy (mỗi dòng "tên\tmô tả"): có trường này thì trang lịch sử hiện dạng bốn khung như RStudio
     if (lang.key === 'r' && Array.isArray(b.env)) r.env = b.env.slice(0, 500).map((x) => String(x).slice(0, 300));
-    if ((lang.key === 'java' || lang.key === 'python') && b.compiler) r.compiler = String(b.compiler).slice(0, 60);   // trang lịch sử hiện trình dịch đã chạy
+    if ((lang.key === 'java' || lang.key === 'python' || lang.key === 'sql') && b.compiler) r.compiler = String(b.compiler).slice(0, 60);   // trang lịch sử hiện trình dịch đã chạy
     // Số đo tốc độ (chỉ lưu khi trình duyệt gửi số hợp lệ; các lần chạy cũ không có các trường này → không lưu null)
     const m = (v) => { const n = Number(v); return v != null && v !== '' && Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : undefined; };
     for (const [k, v] of [['durationMs', m(b.durationMs)], ['runMs', m(b.runMs)], ['waitMs', m(b.waitMs)], ['steps', m(b.steps)]]) if (v !== undefined) r[k] = v;

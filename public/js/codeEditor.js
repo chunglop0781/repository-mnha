@@ -253,6 +253,8 @@
     }
     var sqlGrid = window.SqlGrid && window.SqlGrid.grid, sqlTextToTables = window.SqlGrid && window.SqlGrid.fromText;   // dùng chung với trang lịch sử (public/js/sqlGrid.js)
     function sqlEngine() { var s = $('sqlEngine'); return s ? s.value : 'mysql'; }
+    // Tên bộ chạy SQL ghi vào lịch sử (trang SQL không nạp compiler/latest/index.js)
+    function sqlCompilerName(e) { return e === 'sqlite' ? 'SQLite (WebAssembly)' : e === 'mssql' ? 'SQL Server (SSMS) mô phỏng' : 'MySQL Workbench (engine MNHA)'; }
     var pickWarn = '', srcRun = null, srcSupply = null, srcConsoleIn = [];   // Java/Python: nhập dữ liệu ngay ở khung kết quả (như C++)
     function runSourceJs() {
         if (!P.runnable || !window.SourceJs || (P.contentUrl && bigText === null)) return;
@@ -307,7 +309,7 @@
                     : 'MySQL Workbench (chế độ cú pháp MySQL trên engine MNHA, không phải MySQL Server thật). Hỗ trợ DELIMITER, stored procedure, function, trigger và khoá ngoại ở mức cơ bản. Database được khôi phục từ GitHub trước khi chạy và lưu lại (CSV) ở codes/sql-db/.')) + '</pre></details>';
         }
         var output = '', sqlTables = [];
-        var compiler = window.LatestCompilers ? LatestCompilers.compilerName(P.lang, latestJava || cpython) : undefined;
+        var compiler = P.lang === 'sql' ? sqlCompilerName(window.SqlEngines ? sqlEngine() : 'mysql') : window.LatestCompilers ? LatestCompilers.compilerName(P.lang, latestJava || cpython) : undefined;
         var reports = ((javaSrc && javaSrc.note) ? [javaSrc.note] : []).concat((intermediate && intermediate.fileReports) || []);
         if (reports.length) {
             var head = reports.join('\n\n') + '\n\n----- KẾT QUẢ CHẠY PACKAGE -----\n';
