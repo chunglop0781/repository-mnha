@@ -19,7 +19,7 @@ block content
                 button(id="btnFoldAll", type="button", class="code-btn", title="Thu gọn mọi khối code (Ctrl+Shift+[ : thu gọn khối tại con trỏ)") Thu gọn tất cả
                 button(id="btnUnfoldAll", type="button", class="code-btn", title="Mở lại mọi khối (Ctrl+Shift+] : mở khối tại con trỏ)") Mở rộng tất cả
                 if runnable && !online && lang.key === "java"
-                    button(id="btnEngine", type="button", class="code-btn", data-lang=lang.key, title="Chọn trình biên dịch Java: JS mặc định, JDK 25 (khoảng 45 MB lần đầu), TeaVM (khoảng 8 MB) hoặc OpenJDK 27 (khoảng 45 MB)") Trình dịch: JS mặc định
+                    button(id="btnEngine", type="button", class="code-btn", data-lang=lang.key, title="Chọn trình biên dịch Java: JS mặc định hoặc OpenJDK 27 (khoảng 44 MB lần đầu)") Trình dịch: JS mặc định
                 if runnable && !online && lang.key === "python"
                     button(id="btnEngine", type="button", class="code-btn", data-lang=lang.key, title="Chọn trình chạy Python: Brython (nhẹ) hoặc CPython thật qua Pyodide (tải khoảng 13 MB ở lần đầu)") Trình dịch: Brython 3.15.1
                 if folderUrl

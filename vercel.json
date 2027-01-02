@@ -4,7 +4,7 @@
   "functions": {
     "api/index.js": {
       "includeFiles": "{views,public,models}/**",
-      "excludeFiles": "public/vendor/{teavm-java,jdk25,jdk27,pyodide}/**",
+      "excludeFiles": "public/vendor/{jdk27,pyodide}/**",
       "maxDuration": 60
     }
   },
@@ -18,7 +18,7 @@
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }]
     },
     {
-      "source": "/vendor/(teavm-java|jdk25|jdk27|jvm|pyodide)/(.*)",
+      "source": "/vendor/(jdk27|jvm|pyodide)/(.*)",
       "headers": [
         { "key": "Cross-Origin-Embedder-Policy", "value": "require-corp" },
         { "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" },

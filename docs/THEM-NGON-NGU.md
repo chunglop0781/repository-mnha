@@ -23,16 +23,14 @@ Giữ số dòng, thêm dấu đỏ `!` ở lề + gạch lượn sóng đỏ d�
 | Ngôn ngữ | Mặc định | Tuỳ chọn (nút "Trình dịch") |
 |---|---|---|
 | C++ | `cppJs.js` (nhẹ, chạy ngay) | — (đã bỏ Clang vì quá nặng; đừng thêm lại trình dịch nặng cho C++) |
-| Java | `compiler/java` | JDK 25 (CheerpJ 5.1, CDN) · TeaVM javac 25 (tự host) · OpenJDK 27 (WjASM v0.1.0, tự host) |
+| Java | `compiler/java` | OpenJDK 27 (WjASM v0.1.0, tự host) |
 | Python | Brython 3.15.1 (asyncio: compiler riêng) | — |
 
 - CheerpJ miễn phí cho cá nhân / giáo dục / phi thương mại, phải tải từ CDN của họ.
-- TeaVM: file ở `public/vendor/teavm-java/` (tạo bằng `scripts/vendor-teavm-java.js`, Apache-2.0 + GPLv2 Classpath). 
 - OpenJDK 27: `public/vendor/jdk27/` = java.js, java.wasm, jdk.bundle.gz từ github.com/Scorbutics/WjASM/releases/tag/v0.1.0 (kiểm bằng SHA256SUMS), jvm-host.js từ github.com/uhvesta/browser-jvm. GPLv2 + Classpath.
 - Python: Brython 3.15.1 (mặc định) · Pyodide 314.0.8 = CPython 3.14.2 (`public/vendor/pyodide/`, MPL-2.0).
 
 ## Cần test thêm
-- [ ] **JDK 25 chưa chạy thật lần nào** (môi trường sửa không tải được). Thử: hello world, Scanner, lỗi biên dịch, exception, nhiều file + package, lặp vô hạn (60 s), nút Dừng, iPhone/Safari.
 - [ ] Báo lỗi khi gõ dùng trình JS, chưa bắt hết như javac (vd. gọi sai tên phương thức của đối tượng `s.foo()`).
 - [ ] Python: `numpy`, `pandas`, `matplotlib`, `sqlite3`, `tkinter`, `turtle` chưa chạy.
 - [ ] Python: `except*` bắt lỗi chưa đúng như Python thật (lỗi của Brython).

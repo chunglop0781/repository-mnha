@@ -279,9 +279,9 @@
             .then(runSourceJsNow);
     }
     // Lỗi xảy ra TRƯỚC khi chạy (lỗi biên dịch, bị chặn tràn bộ nhớ...) cũng phải vào lịch sử như mọi lần chạy khác.
-    function saveFailedRun(source, message, consoleText) {
+    function saveFailedRun(source, message, consoleText, compiler) {
         var el = $('sv'); if (!el) { info.insertAdjacentHTML('beforeend', ' <span id="sv">Đang lưu lịch sử...</span>'); el = $('sv'); }
-        return api('POST', '/code/' + P.lang + '/client-result', { file: P.file, dir: P.dir, source: String(source || '').slice(0, 200 * 1024), console: String(consoleText == null ? message : consoleText).slice(0, 1024 * 1024), error: String(message || 'Có lỗi khi chạy').slice(0, 2000), durationMs: 0, exitCode: 1 })
+        return api('POST', '/code/' + P.lang + '/client-result', { file: P.file, dir: P.dir, source: String(source || '').slice(0, 200 * 1024), console: String(consoleText == null ? message : consoleText).slice(0, 1024 * 1024), error: String(message || 'Có lỗi khi chạy').slice(0, 2000), durationMs: 0, exitCode: 1, compiler: compiler })
             .then(function (x) { var e = $('sv'); if (e) e.textContent = 'Đã lưu: ' + x.saved; loadHistory(); })
             .catch(function (er) { var e = $('sv'); if (e) e.textContent = 'Lưu lịch sử lỗi: ' + er.message; });
     }
@@ -293,7 +293,7 @@
         var cpython = P.lang === 'python' && !P.online && window.LatestCompilers && LatestCompilers.pyEngine() === 'pyodide';
         if (!latestJava && !cpython && (P.lang === 'java' || P.lang === 'python')) {
             try { intermediate = SourceJs.compileIntermediate(P.lang, source, { dir: javaSrc && javaSrc.dir !== undefined ? javaSrc.dir : P.lang === 'java' && window.JavaSrcRoot ? JavaSrcRoot.chosenRel(P.dir) : (P.dir || ''), file: P.file || '', strictPackage: P.lang === 'java' && !P.online && !!window.JavaSrcRoot && JavaSrcRoot.explicit(P.dir), files: javaSrc ? javaSrc.files : undefined }); }
-            catch (e) { var em = (javaSrc && javaSrc.note ? javaSrc.note + '\n' : '') + e.message; termOut.textContent = em; setRunning(false); info.innerHTML = '<span class="bad">Lỗi biên dịch.</span>'; saveFailedRun(source, em, em); return; }
+            catch (e) { var em = (javaSrc && javaSrc.note ? javaSrc.note + '\n' : '') + e.message; termOut.textContent = em; setRunning(false); info.innerHTML = '<span class="bad">Lỗi biên dịch.</span>'; saveFailedRun(source, em, em, window.LatestCompilers && LatestCompilers.compilerName(P.lang, false)); return; }
             var panels = '';
             if (intermediate.warnings && intermediate.warnings.length) panels += '<details open><summary>Cảnh báo tương thích (' + intermediate.warnings.length + ')</summary><pre data-output-warnings></pre></details>';
             $('outFiles').innerHTML = panels;
@@ -307,6 +307,7 @@
                     : 'MySQL Workbench (chế độ cú pháp MySQL trên engine MNHA, không phải MySQL Server thật). Hỗ trợ DELIMITER, stored procedure, function, trigger và khoá ngoại ở mức cơ bản. Database được khôi phục từ GitHub trước khi chạy và lưu lại (CSV) ở codes/sql-db/.')) + '</pre></details>';
         }
         var output = '', sqlTables = [];
+        var compiler = window.LatestCompilers ? LatestCompilers.compilerName(P.lang, latestJava || cpython) : undefined;
         var reports = ((javaSrc && javaSrc.note) ? [javaSrc.note] : []).concat((intermediate && intermediate.fileReports) || []);
         if (reports.length) {
             var head = reports.join('\n\n') + '\n\n----- KẾT QUẢ CHẠY PACKAGE -----\n';
@@ -328,7 +329,7 @@
                   .then(function (x) { var el = $('dbsv'); if (el) { el.textContent = x.text + (pickWarn ? ' ' + pickWarn : ''); if (x.bad) el.className = 'bad'; } })
                   .catch(function (e) { var el = $('dbsv'); if (el) el.innerHTML = '<span class="bad">Lưu database lỗi: ' + esc(e.message) + '</span>'; });
             }
-            api('POST', '/code/' + P.lang + '/client-result', { file: P.file, dir: P.dir, source: source.slice(0, 200 * 1024), console: output.slice(0, 1024 * 1024), tables: sqlTables.length ? sqlTables : undefined, inputs: srcRun && srcRun.inputs && srcRun.inputs.length ? srcRun.inputs : undefined, error: r.error || null, durationMs: r.durationMs, exitCode: r.ok ? 0 : 1 })
+            api('POST', '/code/' + P.lang + '/client-result', { file: P.file, dir: P.dir, source: source.slice(0, 200 * 1024), compiler: compiler, console: output.slice(0, 1024 * 1024), tables: sqlTables.length ? sqlTables : undefined, inputs: srcRun && srcRun.inputs && srcRun.inputs.length ? srcRun.inputs : undefined, error: r.error || null, durationMs: r.durationMs, exitCode: r.ok ? 0 : 1 })
               .then(function (x) { var el=$('sv'); if(el) el.textContent='Đã lưu: '+x.saved; loadHistory(); }).catch(function(e){var el=$('sv');if(el)el.textContent='Lưu lịch sử lỗi: '+e.message;});
         }});
     }
@@ -339,7 +340,7 @@
         termOut.textContent = ''; $('outFiles').innerHTML = '';
         var sp = document.createElement('span'); sp.className = 't-err'; sp.textContent = window.MemScan.message(r) + '\n'; termOut.appendChild(sp);
         info.innerHTML = '<span class="bad">Tràn bộ nhớ — dòng ' + r.line + ' (không chạy code)</span>';
-        var mm = window.MemScan.message(r); saveFailedRun(text(), mm, mm + '\n');
+        var mm = window.MemScan.message(r); saveFailedRun(text(), mm, mm + '\n', 'Chưa dịch (bị chặn do tràn bộ nhớ)');
         return true;
     }
     function run() {
@@ -523,7 +524,7 @@
                 var a = document.createElement('a'); a.textContent = new Date(ts).toLocaleString('vi-VN') + '  (' + ts + '.json)';
                 a.onclick = function () {
                     api('GET', '/code/' + P.lang + '/results/' + ts).then(function (r) {
-                        termOut.textContent = ''; var sqlTb = P.lang === 'sql' ? ((Array.isArray(r.tables) && r.tables.length) ? r.tables : (r.error ? null : sqlTextToTables(r.console))) : null; if (sqlTb) sqlTb.forEach(function (t) { termOut.appendChild(sqlGrid(t)); }); else termOut.textContent = r.console || ''; info.innerHTML = 'Kết quả cũ — ' + esc(r.status) + (r.error ? ': ' + esc(r.error) : '') + (r.compile && r.compile.output ? '\n' + esc(r.compile.output) : '');
+                        termOut.textContent = ''; var sqlTb = P.lang === 'sql' ? ((Array.isArray(r.tables) && r.tables.length) ? r.tables : (r.error ? null : sqlTextToTables(r.console))) : null; if (sqlTb) sqlTb.forEach(function (t) { termOut.appendChild(sqlGrid(t)); }); else termOut.textContent = r.console || ''; info.innerHTML = 'Kết quả cũ — ' + esc(r.status) + (r.compiler ? ' · trình dịch: ' + esc(r.compiler) : '') + (r.error ? ': ' + esc(r.error) : '') + (r.compile && r.compile.output ? '\n' + esc(r.compile.output) : '');
                     });
                 };
                 h.appendChild(a);

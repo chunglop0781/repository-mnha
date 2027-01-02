@@ -11,11 +11,13 @@
     function lines(text) { var n = String(text).split('\n').length, s = ''; for (var i = 1; i <= n; i++) s += i + '\n'; gutter.textContent = s; }
     codeEl.addEventListener('scroll', function () { gutter.scrollTop = codeEl.scrollTop; });
 
+    // Trình dịch của lần chạy Java/Python; lần chạy lưu trước bản này không có thông tin
+    function compilerOf(r) { return lang === 'java' || lang === 'python' ? r.compiler || 'không rõ (lần chạy cũ)' : ''; }
     function label(ts, r) {
         var b = items[ts]; if (!b) return;
         var time = new Date(ts).toLocaleString('vi-VN');
         if (!r) { b.innerHTML = '<span class="f">' + esc(time) + '</span>'; return; }
-        b.innerHTML = '<span class="f">' + (r.origin ? '<span class="web" title="Code từ link trên mạng">🌐 </span>' : '') + esc(r.file || '(không tên)') + ' <span class="' + (r.status === 'ok' ? 'ok' : 'bad') + '">' + (r.status === 'ok' ? '✓' : '✗') + '</span></span><span class="t">' + esc(time) + '</span>';
+        b.innerHTML = '<span class="f">' + (r.origin ? '<span class="web" title="Code từ link trên mạng">🌐 </span>' : '') + esc(r.file || '(không tên)') + ' <span class="' + (r.status === 'ok' ? 'ok' : 'bad') + '">' + (r.status === 'ok' ? '✓' : '✗') + '</span></span><span class="t">' + esc(time) + '</span>' + (compilerOf(r) ? '<span class="t">⚙ ' + esc(compilerOf(r)) + '</span>' : '');
     }
     function screenText(r) {
         if (Array.isArray(r.screen) && r.screen.length) { var rows = r.screen.slice(); while (rows.length && !String(rows[rows.length - 1]).trim()) rows.pop(); return rows.join('\n'); }
@@ -92,6 +94,7 @@
         infoEl.innerHTML = 'File: <b>' + esc(r.file || '') + '</b> · ' + esc(new Date(r.timestamp || ts).toLocaleString('vi-VN')) + ' · ' +
             (r.status === 'ok' ? '<span class="ok">chạy xong</span>' : '<span class="bad">có lỗi</span>') +
             (r.exitCode != null ? ' (mã thoát ' + esc(r.exitCode) + ')' : '') +
+            (compilerOf(r) ? ' · trình dịch: <b>' + esc(compilerOf(r)) + '</b>' : '') +
             perfText(r) +
             (link ? ' · nguồn: <a href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">' + esc(link) + '</a>' : '');
     }

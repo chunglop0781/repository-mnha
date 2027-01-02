@@ -197,7 +197,7 @@
     return { main: main, files: files, used: c.used, errors: errors, source: m.source, segments: m.segments };
   }
 
-  /* Chỉ đường dẫn các file mà file đang chạy dùng tới (trực tiếp/gián tiếp) — cho TeaVM: javac thật tự báo lỗi. */
+  /* Chỉ đường dẫn các file mà file đang chạy dùng tới (trực tiếp/gián tiếp) (javac thật tự báo lỗi). */
   function deps(source, context) {
     var dir = String(context.dir || '').replace(/^\/+|\/+$/g, ''), file = String(context.file || 'Main.java').split('/').pop();
     var main = parse((dir ? dir + '/' : '') + file, source);

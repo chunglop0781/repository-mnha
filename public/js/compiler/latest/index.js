@@ -1,6 +1,4 @@
 /* Trình biên dịch Java "bản mới" (TUỲ CHỌN, nút #btnEngine; mặc định vẫn là compiler/java):
- *  - JDK 25: javac + HotSpot Zero thật (bản dựng wangyenshu/jabref-web), tự host ở public/vendor/jdk25.
- *  - TeaVM: javac 25 + TeaVM biên dịch ra WebAssembly, file ở public/vendor/teavm-java (scripts/vendor-teavm-java.js).
  *  - OpenJDK 27: javac + HotSpot thật (bản dựng WjASM v0.1.0), file ở public/vendor/jdk27.
  * Ngắt sau 60 giây chạy (không tính biên dịch và thời gian chờ nhập). Chi tiết: docs/THEM-NGON-NGU.md */
 (function (root) {
@@ -10,9 +8,14 @@
     function timeoutText() { return 'TimeoutError: chương trình chạy quá ' + limit() / 1000 + ' giây (vòng lặp vô hạn?)\n'; }
     function bare(src) { return String(src || '').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, function (m) { return m[0] === '/' ? ' ' : '""'; }); }
 
-    // ---------- chọn trình dịch: 'js' (mặc định) | 'jdk25' | 'teavm' | 'jdk27' ----------
-    var NAMES = { js: 'JS mặc định', jdk25: 'JDK 25', teavm: 'TeaVM (Java 25)', jdk27: 'OpenJDK 27' };
-    function engine() { try { var v = root.localStorage.getItem('mnha-engine-java'); return v === 'latest' ? 'jdk25' : NAMES[v] ? v : 'js'; } catch (e) { return 'js'; } }
+    // ---------- chọn trình dịch: 'js' (mặc định) | 'jdk27' — giá trị cũ đã bỏ (jdk25, teavm) về mặc định ----------
+    var NAMES = { js: 'JS mặc định', jdk27: 'OpenJDK 27' };
+    function engine() { try { return root.localStorage.getItem('mnha-engine-java') === 'jdk27' ? 'jdk27' : 'js'; } catch (e) { return 'js'; } }
+    // Tên ghi vào lịch sử: trình đã thật sự chạy (code xem trên mạng luôn chạy bằng trình mặc định)
+    function compilerName(lang, real) {
+        if (lang === 'java') return real ? NAMES.jdk27 : NAMES.js;
+        if (lang === 'python') return real ? 'CPython (Pyodide)' : 'Brython 3.15.1';
+    }
 
     // ---------- Java ----------
     // Tên lớp chứa main (kèm package) và tên file phải dùng
@@ -30,119 +33,23 @@
         return { main: (pkg ? pkg + '.' : '') + (main || file.slice(0, -5)), file: file };
     }
 
-    // ---------- TeaVM: javac 25 + TeaVM (WebAssembly, tự host, chạy bằng JIT của trình duyệt) ----------
-    var TEAVM = '/vendor/teavm-java/', INPUT_MAX = 65536;
-    var tea = null;   // {w, ready}: giữ trình biên dịch đã nạp cho lần chạy sau
+    var INPUT_MAX = 65536;
 
-    // Scanner của TeaVM đọc quá trước (đòi thêm dòng rồi mới xử lý) → thay bằng Scanner đọc từng dòng, cùng package với code người dùng
-    var SCANNER = "import java.io.*;\nimport java.util.*;\nimport java.util.regex.*;\npublic class Scanner implements Closeable {\n  private static BufferedReader std;\n  private final BufferedReader in;\n  private Pattern delim = Pattern.compile(\"\\\\s+\");\n  private String buf = \"\";\n  private boolean eof;\n  public Scanner(InputStream s) { if (s == System.in) { if (std == null) std = new BufferedReader(new InputStreamReader(s)); in = std; } else in = new BufferedReader(new InputStreamReader(s)); }\n  public Scanner(Reader r) { in = new BufferedReader(r); }\n  public Scanner(String s) { in = new BufferedReader(new StringReader(s)); }\n  public Scanner(File f) throws FileNotFoundException { this(new FileInputStream(f)); }\n  public Scanner useDelimiter(String p) { delim = Pattern.compile(p); return this; }\n  private boolean fill() { if (eof) return false; try { String l = in.readLine(); if (l == null) { eof = true; return false; } buf += l + \"\\n\"; return true; } catch (IOException e) { eof = true; return false; } }\n  private int[] find() {\n    while (true) {\n      Matcher m = delim.matcher(buf);\n      int start = m.lookingAt() ? m.end() : 0;\n      if (start < buf.length()) {\n        if (m.find(start)) return new int[] { start, m.start() };\n        if (!fill()) return new int[] { start, buf.length() };\n      } else if (!fill()) return null;\n    }\n  }\n  private String peek() { int[] t = find(); return t == null ? null : buf.substring(t[0], t[1]); }\n  private String take() { int[] t = find(); if (t == null) throw new NoSuchElementException(); String v = buf.substring(t[0], t[1]); buf = buf.substring(t[1]); return v; }\n  public boolean hasNext() { return find() != null; }\n  public String next() { return take(); }\n  public boolean hasNextLine() { return buf.length() > 0 || fill(); }\n  public String nextLine() { if (!hasNextLine()) throw new NoSuchElementException(\"No line found\"); int i = buf.indexOf('\\n'); String v = i < 0 ? buf : buf.substring(0, i); buf = i < 0 ? \"\" : buf.substring(i + 1); return v; }\n  private <T> T read(java.util.function.Function<String, T> f) { String v = peek(); if (v == null) throw new NoSuchElementException(); T r; try { r = f.apply(v); } catch (NumberFormatException e) { throw new InputMismatchException(\"For input string: \" + v); } take(); return r; }\n  private boolean can(java.util.function.Function<String, ?> f) { String v = peek(); if (v == null) return false; try { f.apply(v); return true; } catch (RuntimeException e) { return false; } }\n  private static Boolean bool(String v) { if (v.equalsIgnoreCase(\"true\")) return true; if (v.equalsIgnoreCase(\"false\")) return false; throw new InputMismatchException(\"For input string: \" + v); }\n  public int nextInt() { return read(Integer::parseInt); }\n  public long nextLong() { return read(Long::parseLong); }\n  public short nextShort() { return read(Short::parseShort); }\n  public byte nextByte() { return read(Byte::parseByte); }\n  public double nextDouble() { return read(Double::parseDouble); }\n  public float nextFloat() { return read(Float::parseFloat); }\n  public boolean nextBoolean() { return read(Scanner::bool); }\n  public java.math.BigInteger nextBigInteger() { return read(java.math.BigInteger::new); }\n  public java.math.BigDecimal nextBigDecimal() { return read(java.math.BigDecimal::new); }\n  public boolean hasNextInt() { return can(Integer::parseInt); }\n  public boolean hasNextLong() { return can(Long::parseLong); }\n  public boolean hasNextDouble() { return can(Double::parseDouble); }\n  public boolean hasNextFloat() { return can(Float::parseFloat); }\n  public boolean hasNextBoolean() { return can(Scanner::bool); }\n  public void close() {}\n}\n";
-    function teaFiles(files) {
-        var use = files.some(function (f) { return /\bScanner\b/.test(bare(f.content)); });
-        if (!use || files.some(function (f) { return /\b(class|record|enum|interface)\s+Scanner\b/.test(bare(f.content)); })) return files;
-        var pkgs = {}, out = files.map(function (f) {
-            pkgs[(bare(f.content).match(/^\s*package\s+([\w.]+)\s*;/m) || [])[1] || ''] = 1;
-            return { path: f.path, content: f.content.replace(/\bimport\s+java\.util\.Scanner\s*;/g, '').replace(/\bjava\.util\.Scanner\b/g, 'Scanner') };
-        });
-        Object.keys(pkgs).forEach(function (p) { out.push({ path: (p ? p.replace(/\./g, '/') + '/' : '') + 'Scanner.java', content: (p ? 'package ' + p + '; ' : '') + SCANNER }); });
-        return out;
-    }
-
-    function loadTea() {
-        if (tea) return tea;
-        var w = new Worker(TEAVM + 'worker.js?v=2'), t = tea = { w: w };
-        t.ready = new Promise(function (ok, no) {
-            w.onerror = function (e) { if (tea === t) tea = null; w.terminate(); no(new Error(e.message || 'không nạp được worker')); };
-            w.onmessage = function (ev) { if (ev.data.type === 'initialized') ok(); else if (ev.data.type === 'init-error') { if (tea === t) tea = null; w.terminate(); no(new Error(ev.data.error)); } };
-            w.postMessage({ cmd: 'init', baseUrl: new URL(TEAVM + 'teavm/', root.location.href).href });
-        });
-        t.ready.catch(function () { });
-        return t;
-    }
-
-    // TeaVM chỉ nhận TÊN file (kèm thư mục → "class X is public, should be declared in a file named X.java").
-    // Trả về danh sách gửi cho trình dịch + hàm đổi tên file trong thông báo lỗi về lại đường dẫn đầy đủ.
-    function flatFiles(files) {
-        var at = Object.create(null);
-        var list = files.map(function (f) { var n = f.path.split('/').pop(); (at[n] = at[n] || []).push(f.path); return { path: n, content: f.content }; });
-        return { list: list, restore: function (text) { return String(text).replace(/^([^\/:\n]+\.java)(?=:\d)/gm, function (m, n) { return at[n] && at[n].length === 1 ? at[n][0] : m; }); } };
-    }
-
-    function runTeaVM(opts, javaSrc, fileName) {
-        var over = false, timer = null, runMs = 0, startAt = 0, sab = null;
-        var src = javaSrc || {}, dir = src.dir || '', entry = javaEntry(opts.source, fileName);
-        var own = (dir ? dir + '/' : '') + fileName;
-        var handle = { inputs: [], stop: function () { finish('Đã dừng bởi người dùng.', !!tea); reload(); } };
-        function reload() { if (sab && !tea) loadTea(); }   // worker vừa bị huỷ → nạp + làm nóng lại ngay cho lần chạy sau
-        function finish(err, kill) {
-            if (over) return; over = true; clearTimeout(timer);
-            if (startAt) runMs += Date.now() - startAt;
-            if (kill && tea) { tea.w.terminate(); tea = null; }
-            opts.durationMs = runMs; opts.done({ ok: !err, error: err, durationMs: runMs });
-        }
-        function fail(msg) { opts.log(msg + '\n', 'err'); finish(msg, true); }
-        function pause() { clearTimeout(timer); if (startAt) runMs += Date.now() - startAt; startAt = 0; }
-        function resume() { startAt = Date.now(); clearTimeout(timer); timer = setTimeout(function () { opts.log(timeoutText(), 'err'); finish('Quá thời gian chạy.', true); reload(); }, Math.max(0, limit() - runMs)); }
-        function send(line) {
-            var flag = new Int32Array(sab, 0, 2), n = -1;
-            if (line !== null) { var b = new TextEncoder().encode(line + '\n').slice(0, INPUT_MAX); new Uint8Array(sab, 8).set(b); n = b.length; }
-            Atomics.store(flag, 1, n); Atomics.store(flag, 0, 1); Atomics.notify(flag, 0);
-        }
-        function start() {
-            var files = (src.files || []).filter(function (f) { return f.path !== own && !/(^|\/)\.\.(\/|$)/.test(f.path); });
-            // chỉ dịch file đang chạy + file nó dùng tới (file lỗi ở bài khác không chặn bài này)
-            if (files.length && root.JavaLink && root.JavaLink.deps) {
-                var need = root.JavaLink.deps(opts.source, { dir: dir, file: fileName, files: files });
-                files = files.filter(function (f) { return need.indexOf(f.path) >= 0; });
-            }
-            files.push({ path: (dir && src.files ? dir + '/' : '') + entry.file, content: opts.source });
-            var flat = flatFiles(teaFiles(files));
-            sab = new SharedArrayBuffer(8 + INPUT_MAX);
-            tea.w.onmessage = function (ev) {
-                var d = ev.data; if (over) return;
-                if (d.type === 'out') opts.log(d.text, d.err ? 'err' : undefined);
-                else if (d.type === 'start') resume();
-                else if (d.type === 'need') {
-                    pause();
-                    opts.needInput({ prompt: '' }, function (line) {
-                        if (over) return;
-                        if (line === null || line === undefined) { opts.log('^D (EOF)\n', 'in'); line = null; }
-                        else { line = String(line); handle.inputs.push(line); opts.log(line + '\n', 'in'); }
-                        resume(); send(line);
-                    });
-                } else if (d.type === 'result') {
-                    if (d.stderr) opts.log(flat.restore(d.stderr) + '\n', 'err');
-                    finish(d.ok ? null : (d.runMs === undefined ? 'Lỗi biên dịch.' : 'Chương trình kết thúc do lỗi.'));
-                }
-            };
-            clearTimeout(timer); timer = setTimeout(function () { fail('Biên dịch quá 2 phút.'); }, 120000);
-            tea.w.postMessage({ cmd: 'run', source: opts.source, mainClass: entry.main, files: flat.list, sab: sab });
-        }
-        Promise.resolve().then(function () {
-            if (over) return;
-            if (!root.crossOriginIsolated) { opts.log('TeaVM cần cô lập trang: hãy lưu code rồi tải lại trang (F5).\n', 'err'); return finish('Trang chưa được cô lập.'); }
-            opts.status && opts.status('Đang nạp trình biên dịch TeaVM...');
-            clearTimeout(timer); timer = setTimeout(function () { fail('Tải trình biên dịch quá 5 phút.'); }, LOAD_LIMIT_MS);
-            return loadTea().ready.then(function () { if (!over) start(); });
-        }).catch(function (e) { fail('Không chạy được TeaVM: ' + e.message); });
-        return handle;
-    }
-
-    // ---------- JDK 25 / JDK 27 (OpenJDK thật, tự host, public/vendor/jvm/mnha-worker.js) ----------
-    var WASM = { jdk25: '/vendor/jdk25/openjdk25.wasm', jdk27: '/vendor/jdk27/java.wasm' };
-    var jvm = null, jvmName = '';   // một JVM thường trú cho cả tab; đổi trình dịch thì bỏ JVM cũ để trả RAM
+    // ---------- OpenJDK 27 (tự host, public/vendor/jvm/mnha-worker.js) ----------
+    var WASM = '/vendor/jdk27/java.wasm';
+    var jvm = null;   // một JVM thường trú cho cả tab
     function dropJvm() { if (jvm) { jvm.terminate(); jvm = null; } }
-    function loadJvm(name) {
-        if (jvm && jvmName === name) return jvm;
-        dropJvm(); jvmName = name;
-        jvm = new Worker('/vendor/jvm/mnha-worker.js?jdk=' + name.slice(3));
+    function loadJvm() {
+        if (jvm) return jvm;
+        jvm = new Worker('/vendor/jvm/mnha-worker.js?v=27');
         jvm.onerror = function () { this.terminate(); if (jvm === this) jvm = null; };
         jvm.postMessage({ type: 'load' });
         return jvm;
     }
 
-    function runJdk(name, opts, javaSrc, fileName) {
+    function runJdk(opts, javaSrc, fileName) {
         var over = false, timer = null, runMs = 0, startAt = 0, w = null, clean = false, sent = false;
-        var label = NAMES[name], src = javaSrc || {}, dir = src.dir || '', entry = javaEntry(opts.source, fileName);
+        var label = NAMES.jdk27, src = javaSrc || {}, dir = src.dir || '', entry = javaEntry(opts.source, fileName);
         var own = (dir ? dir + '/' : '') + fileName;
         var handle = { inputs: [], stop: function () { finish('Đã dừng bởi người dùng.'); } };
         function finish(err) {
@@ -155,7 +62,7 @@
         // Dừng / quá giờ: bảo JVM tự dừng chương trình (giữ JVM, không tốn thêm RAM); không được thì mới khởi động lại
         function stopRun() {
             var old = w;
-            function restart() { if (old === jvm) { dropJvm(); loadJvm(name); } }
+            function restart() { if (old === jvm) { dropJvm(); loadJvm(); } }
             if (!sent) return;
             old.stopping = new Promise(function (ok) {
                 var kill = setTimeout(function () { restart(); ok(); }, 3000);
@@ -176,10 +83,10 @@
         Promise.resolve(jvm && jvm.stopping).then(function () {
             if (over) return;
             if (!root.crossOriginIsolated) return fail(label + ' cần cô lập trang: hãy lưu code rồi tải lại trang (F5).');
-            return fetch(WASM[name], { method: 'HEAD' }).then(function (r) {
+            return fetch(WASM, { method: 'HEAD' }).then(function (r) {
                 if (over) return;
-                if (!r.ok) return fail('Máy chủ thiếu file của ' + label + ' (' + WASM[name] + ').');
-                w = loadJvm(name); sent = true;
+                if (!r.ok) return fail('Máy chủ thiếu file của ' + label + ' (' + WASM + ').');
+                w = loadJvm(); sent = true;
                 w.onerror = function (e) { fail('Không chạy được ' + label + ': ' + (e.message || 'trình duyệt dừng worker (có thể hết bộ nhớ)')); };
                 w.onmessage = function (ev) {
                     var d = ev.data; if (over) return;
@@ -188,7 +95,7 @@
                     else if (d.type === 'out') opts.log(d.text);
                     else if (d.type === 'err') opts.log(d.text, 'err');
                     else if (d.type === 'need') ask();
-                    else if (d.type === 'done') { clean = true; if (d.broken && w === jvm) { dropJvm(); loadJvm(name); } finish(d.error); }
+                    else if (d.type === 'done') { clean = true; if (d.broken && w === jvm) { dropJvm(); loadJvm(); } finish(d.error); }
                 };
                 timer = setTimeout(function () { fail('Tải/biên dịch ' + label + ' quá 5 phút.'); }, LOAD_LIMIT_MS);
                 var files = (src.files || []).filter(function (f) { return f.path !== own && !/(^|\/)\.\.(\/|$)/.test(f.path); });
@@ -281,14 +188,14 @@
             btn.onclick = function () { try { root.localStorage.setItem('mnha-engine-python', pyEngine() === 'js' ? 'pyodide' : 'js'); } catch (e) { } show(); };
             return show();
         }
-        var order = ['js', 'jdk25', 'teavm', 'jdk27'];
-        // cookie để máy chủ gửi COOP/COEP cho trang (TeaVM dùng SharedArrayBuffer)
+        var order = ['js', 'jdk27'];
+        // cookie để máy chủ gửi COOP/COEP cho trang (OpenJDK 27 dùng SharedArrayBuffer)
         var paint = function () {
             setTimeout(preload, 0);
-            var v = engine(), iso = v !== 'js';   // các trình dịch thật cần SharedArrayBuffer
-            doc.cookie = 'mnha_teavm=' + (iso ? '1; Max-Age=31536000' : '; Max-Age=0') + '; Path=/code; SameSite=Lax';
+            var v = engine(), iso = v !== 'js';   // OpenJDK 27 cần SharedArrayBuffer
+            doc.cookie = 'mnha_jdk=' + (iso ? '1; Max-Age=31536000' : '; Max-Age=0') + '; Path=/code; SameSite=Lax';
             btn.textContent = 'Trình dịch: ' + NAMES[v] + (iso && !root.crossOriginIsolated ? ' (tải lại trang)' : '');
-            if (jvm && jvmName !== v) dropJvm();
+            if (v === 'js') dropJvm();
         };
         btn.onclick = function () { try { root.localStorage.setItem('mnha-engine-java', order[(order.indexOf(engine()) + 1) % order.length]); } catch (e) { } paint(); };
         paint();
@@ -311,11 +218,10 @@
         var btn = root.document.getElementById('btnEngine'); if (!btn) return;
         if (btn.getAttribute('data-lang') === 'python') { if (pyEngine() === 'js') warmBrython(); else if (root.crossOriginIsolated) loadPy(); }
         else if (!root.crossOriginIsolated) return;
-        else if (engine() === 'teavm') loadTea();
-        else if (WASM[engine()]) loadJvm(engine());
+        else if (engine() === 'jdk27') loadJvm();
     }
     if (root.document) { bindButton(root.document); preload(); }
 
-    root.LatestCompilers = { engine: engine, pyEngine: pyEngine, python: runPyodide, java: function (o, s, f) { var e = engine(); return e === 'teavm' ? runTeaVM(o, s, f) : runJdk(e === 'jdk27' ? e : 'jdk25', o, s, f); }, javaEntry: javaEntry };
+    root.LatestCompilers = { engine: engine, pyEngine: pyEngine, python: runPyodide, java: runJdk, compilerName: compilerName, javaEntry: javaEntry };
     if (typeof module !== 'undefined') module.exports = root.LatestCompilers;
 })(typeof window !== 'undefined' ? window : globalThis);
